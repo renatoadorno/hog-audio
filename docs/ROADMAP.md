@@ -38,6 +38,7 @@ O que falta para virar um player completo:
 - **Não há playlists.**
 - **A fila é mínima:** só se acrescenta ao fim, sem "tocar a seguir", sem reordenar, sem
   aleatório e sem repetição.
+- **Não há streaming:** o Qobuz e o Spotify entram depois da biblioteca local (Fase 6).
 
 ## Princípios que não mudam
 
@@ -45,8 +46,8 @@ O que falta para virar um player completo:
   continua intacto e verificado (`make verify*`). A regra das exceções foi decidida em
   11/10/2026 ([ADR 0002 do core](../rust/docs/adr/0002-arquivo-com-perda-sem-perda-do-app.md)):
   o app nunca altera uma amostra do que o decodificador entrega, e a perda aceita é só a do
-  arquivo. O player diz sempre na tela quando não está bit-perfect: arquivo com perda e, quando
-  existirem, modo compartilhado ou resample.
+  arquivo. O player diz sempre na tela quando não está bit-perfect: arquivo ou streaming com
+  perda e, quando existirem, modo compartilhado ou resample.
 - **Fora, mesmo assim:** equalizador, ReplayGain aplicado ao sinal e crossfade.
 - **Não existe gapless no modo exclusivo.** Cada troca de faixa solta e retoma o device, e pode
   trocar o rate do DAC. A UI não promete o que o core não entrega (ver
@@ -230,46 +231,100 @@ Ordem ainda livre:
 - **Editar tags** de uma faixa ou de um álbum.
 - **Atalhos de teclado** para a navegação e a busca.
 
+## Fase 6: Qobuz e Spotify
+
+Decidido em 11/10/2026: o app vai integrar o Qobuz e o Spotify. O código vem depois da
+biblioteca local (Fases 1 a 4), mas a interface já é desenhada para recebê-los, como no app
+Música da Apple:
+- cada serviço tem o seu catálogo na barra lateral;
+- a biblioteca junta os arquivos do Mac com os favoritos dos serviços;
+- um filtro separa as origens.
+
+O que cada serviço entrega, levantado em 08 e 09/2026 e a reconferir no spec:
+- **Qobuz:**
+  - FLAC sem perda e sem DRM, até 24 bit e 192 kHz;
+  - `track/getFileUrl` devolve uma URL HTTP assinada, e tocar e baixar usam a mesma API;
+  - toca bit-perfect pelas regras de hoje: um rate acima do que o device aceita continua
+    recusado;
+  - no core, `rust/src/source.rs` só abre `file://` (`ExtAudioFileOpenURL`). Abrir da rede pede
+    `AudioFileOpenWithCallbacks` com `ExtAudioFileWrapAudioFileID`, que mantém a negociação e a
+    leitura como estão.
+- **Spotify:**
+  - pelo librespot, só Ogg Vorbis 320 kbps, sempre 44,1 kHz, com perda: o sem perda do Spotify
+    não chega a clientes de terceiros;
+  - exige conta Premium;
+  - o librespot decodifica sozinho, então é uma fonte nova no core, fora do `ExtAudioFile`;
+  - vale a regra da Fase 0.1: o app não altera uma amostra do que o decodificador entrega, e a
+    normalização e o volume em software do librespot ficam desligados;
+  - o fork do spotifast já tem uma saída exclusiva provada por dump (branch
+    `macos-exclusive-output`), que serve de referência.
+
+Em aberto:
+- **Termos de uso.** Usar a API do Qobuz fora do cliente oficial extrapola os termos, e o risco
+  é a conta; os players comerciais entram por parceria. O librespot também não é oficial.
+  Decidir antes do spec.
+- O login: as credenciais no Keychain, e o OAuth do Spotify no navegador do sistema, sem webview.
+- Se favoritar no app grava no serviço (favorito no Qobuz, salvo no Spotify) ou só no índice
+  local.
+- O mesmo álbum em mais de uma origem:
+  - a proposta do protótipo é uma entrada só, na melhor origem (neste Mac, depois Qobuz, depois
+    Spotify), com "também no Spotify" embaixo;
+  - falta decidir como casar os álbuns: por tags, ISRC ou UPC.
+- Baixar do Qobuz para ouvir sem rede, e onde os arquivos ficam.
+- O buffer de rede, e o que acontece quando a rede cai no meio da faixa no modo exclusivo.
+- Se a Fase 0.2 (modo compartilhado) muda alguma coisa para o Spotify, que já é com perda.
+
 ## Fora, ou só muito depois
 
 - Equalizador, ReplayGain e crossfade, que quebram o bit-perfect.
 - Gapless, que é impossível sem reescrever o core.
-- Streaming (Qobuz e outros) e scrobble do Last.fm, que ficam para depois de a biblioteca local
-  estar pronta.
+- Outros serviços de streaming além do Qobuz e do Spotify.
+- Scrobble do Last.fm.
 
 ## O que isso muda na interface
 
-A janela atual é uma tela só: a reprodução com a fila ao lado. A biblioteca e as playlists pedem
-navegação, e a tela de reprodução passa a dividir espaço com elas. As perguntas que o design
-precisa responder antes do código:
+A janela atual é uma tela só: a reprodução com a fila ao lado. A biblioteca, as playlists e os
+serviços de streaming pedem navegação, e a tela de reprodução passa a dividir espaço com eles.
+O desenho está no protótipo visual (https://claude.ai/artifact/8FixeuGM4QkPp8km6H9wWT).
 
-- **Como navegar:** barra lateral (Biblioteca, Playlists), abas no topo ou outra forma.
-- **Onde fica a reprodução enquanto se navega:**
-  - uma barra de transporte fixa, embaixo ou em cima, que abre a tela atual inteira;
-  - a tela atual numa coluna que encolhe;
-  - alternar entre "biblioteca" e "tocando agora".
-- **Onde fica a fila:** no painel à direita, como hoje, num painel lateral que abre e fecha, ou
-  numa tela própria.
-- **Como fica a página do álbum,** que é a tela mais usada num player de álbuns.
-- **Como o fundo desfocado e a capa grande** convivem com as telas novas.
-- **Onde ficam o modo exclusivo e os selos da Fase 0:** o botão de ligar e desligar o hog, e
-  como a tela avisa "com perda", "resample" e "compartilhado".
+Escolhido pelo usuário em 11/10/2026:
+- **Disposição A:**
+  - barra lateral à esquerda e barra de reprodução fixa embaixo;
+  - a barra de reprodução abre a tela de reprodução atual inteira: capa grande, fundo desfocado
+    e a fila ao lado;
+  - a fila também abre num painel à direita, sem sair da biblioteca.
+- **Página do álbum com cabeçalho largo:**
+  - no topo, uma faixa de cor com a capa, o título, o selo de qualidade e os botões em linha;
+  - embaixo, as faixas na largura toda.
+- **Biblioteca única, como no app Música:**
+  - na barra lateral, uma seção por serviço para navegar no catálogo (Qobuz: Início e
+    Novidades; Spotify: Início);
+  - a seção Biblioteca junta os arquivos do Mac com os álbuns e as playlists favoritos dos
+    serviços;
+  - o filtro "Tudo · Neste Mac · Qobuz · Spotify" separa as origens, na biblioteca e na busca.
+
+Proposto no protótipo, a confirmar:
+- A capa que vem de um serviço leva o nome dele num selo.
+- Os selos de qualidade:
+  - sem perda, num selo cheio (`24/96`);
+  - com perda, num selo vazado (`Vorbis 320`, `AAC 339`);
+  - acima do que o device aceita, em âmbar, com o motivo na página do álbum.
+- Na busca em "Tudo", cada álbum aparece uma vez, na melhor origem.
+- A primeira execução oferece conectar uma conta, além de escolher pastas.
+
+Ainda em aberto:
+- Onde ficam o botão de ligar e desligar o hog e os avisos de "compartilhado" e "resample" (Fase
+  0.2).
+- Como o fundo desfocado e a capa grande aparecem fora da tela de reprodução.
 
 ## Próximo passo
 
-Primeiro, a Fase 0.1 com o `agente-core-audio`: a spec de AAC e MP3 está escrita
-(`docs/superpowers/specs/2026-10-11-audio-com-perda-design.md`), e o próximo passo é o plano. A
-0.2 vem depois.
+A Fase 0.1 (AAC e MP3) está implementada e mesclada na `main`. A 0.2, o modo exclusivo ligável,
+vem depois, com o `agente-core-audio`.
 
-Em paralelo, sem código, segue o protótipo visual da interface
-(https://claude.ai/artifact/8FixeuGM4QkPp8km6H9wWT), com opções lado a lado para escolher e
-refinar:
-- a disposição da janela;
-- a navegação;
-- a biblioteca;
-- a página do álbum;
-- a fila;
-- as playlists.
+Em paralelo, sem código, o protótipo visual segue com a disposição escolhida. Falta refinar:
+- as telas do Qobuz e do Spotify: início, álbum do catálogo e busca;
+- o lugar do hog e dos avisos da Fase 0.2.
 
-Depois de escolhido o desenho, cada fase vira um spec e um plano. A implementação continua em
-SwiftUI.
+Depois, cada fase vira um spec e um plano, começando pela biblioteca persistente (Fase 1). A
+implementação continua em SwiftUI.

@@ -6,7 +6,7 @@ Duas naturezas diferentes moram aqui, e confundi-las é caro: uma descreve o pro
 ## `ROADMAP.md` — o que vem a seguir
 
 As próximas features do player, por fase (core da reprodução, biblioteca persistente,
-navegação, fila, playlists), e as perguntas de interface a responder antes do código:
+navegação, fila, playlists, Qobuz e Spotify), e o desenho da interface escolhido no protótipo:
 [ROADMAP.md](ROADMAP.md).
 
 ## `adr/` — decisões vivas
