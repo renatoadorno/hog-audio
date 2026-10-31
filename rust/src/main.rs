@@ -435,16 +435,27 @@ fn run() -> i32 {
     );
 
     let mut lost_device = false;
+    let mut output = engine.output_device_name();
     while !interrupted() && engine.state() == PlayerState::Playing {
         std::thread::sleep(std::time::Duration::from_millis(50));
         engine.poll_finished();
+        if !engine.status().device_suspect() {
+            continue;
+        }
         // Confirmada a perda, o engine já parou e soltou o device: o laço sai porque o estado
         // deixa de ser Playing.
-        if engine.status().device_suspect()
-            && let Some(problem) = engine.recover()
-        {
+        if let Some(problem) = engine.recover() {
             eprintln!("erro: {problem}");
             lost_device = true;
+        }
+        // Só o compartilhado segue a saída padrão.
+        let now = engine.output_device_name();
+        if now.is_some() && now != output {
+            println!(
+                "saída    : seguiu para {}",
+                now.as_deref().unwrap_or_default()
+            );
+            output = now;
         }
     }
 

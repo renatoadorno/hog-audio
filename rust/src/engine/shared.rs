@@ -4,7 +4,10 @@
 
 use coreaudio_sys::AudioObjectID;
 
-use super::{Engine, EngineInner, PlayFailure, VolumeOutcome, VolumeStart, begin_explicit_volume};
+use super::{
+    Engine, EngineInner, PlayFailure, VolumeOutcome, VolumeStart, begin_explicit_volume,
+    negotiate_on,
+};
 use crate::device::{HoggedDevice, OutputDevice, process_name};
 use crate::recovery::{Problem, describe_shared};
 use crate::transitions::{Command, PlayerState, next_state};
@@ -111,6 +114,12 @@ impl Engine {
 
     /// Solta o device com a soltura final e fica pausado sem device, na posição em que estava.
     pub(super) fn drop_shared_device(&self, inner: &mut EngineInner) {
+        self.release_shared_device(inner);
+        self.enter_released_state(inner);
+    }
+
+    /// A soltura final do device, guardando a posição, sem mudar o estado. Devolve a posição.
+    fn release_shared_device(&self, inner: &mut EngineInner) -> u64 {
         let position = self.position_frames(inner);
         // Sem adotar o volume: no compartilhado ele nunca vira pedido.
         let _ = self.release_device(inner, false);
@@ -119,11 +128,71 @@ impl Engine {
         inner.decision = None;
         inner.client = None;
         inner.rate_changed_outside = false;
+        inner.start_frame = position;
+        self.status.hold_position(position);
+        position
+    }
+
+    fn enter_released_state(&self, inner: &mut EngineInner) {
         let target = next_state(inner.state, Command::DeviceReleased).unwrap_or(inner.state);
         inner.state = target;
         self.status.set_state(target);
-        inner.start_frame = position;
-        self.status.hold_position(position);
+    }
+
+    /// A saída padrão para onde seguir: só com o device do compartilhado na mão, e só quando
+    /// ela assentou noutro device.
+    pub(super) fn default_output_to_follow(&self, inner: &EngineInner) -> Option<OutputDevice> {
+        let held = inner.hogged.as_ref().filter(|held| held.is_shared())?;
+        let held_id = held.device_id();
+        self.probe
+            .default_output()
+            .filter(|target| target.id != held_id)
+    }
+
+    /// Tocando, a reprodução continua no device novo, da mesma posição. Pausado ou no fim, o
+    /// device atual é solto, e o próximo Play adquire o novo. Só a recusa do device novo é
+    /// problema: o player para na posição, com o motivo.
+    pub(super) fn follow_default_output(
+        &self,
+        inner: &mut EngineInner,
+        target: OutputDevice,
+    ) -> Option<String> {
+        if inner.state != PlayerState::Playing {
+            self.drop_shared_device(inner);
+            return None;
+        }
+        let from = self.release_shared_device(inner);
+        let name = target.name.clone();
+        let Err(reason) = self.start_shared_on(inner, target, from) else {
+            return None;
+        };
+        inner.device = None;
+        inner.decision = None;
+        self.enter_released_state(inner);
+        let message = format!(
+            "não consegui seguir a saída padrão para {name}: {reason}; a reprodução pausou"
+        );
+        self.status.publish_problem(message.clone());
+        Some(message)
+    }
+
+    /// Negocia com `device` e parte dele, de `from`.
+    fn start_shared_on(
+        &self,
+        inner: &mut EngineInner,
+        device: OutputDevice,
+        from: u64,
+    ) -> Result<(), String> {
+        let file_format = inner
+            .source
+            .as_ref()
+            .map(crate::source::AudioSource::format)
+            .ok_or_else(|| "nenhum arquivo carregado".to_string())?;
+        let decision = negotiate_on(&device, &file_format, inner.mode)?;
+        inner.device = Some(device);
+        inner.decision = Some(decision);
+        self.start_common(inner, true, from)
+            .map_err(PlayFailure::into_message)
     }
 
     /// O Play de quem está pausado com o device do compartilhado na mão.
@@ -236,6 +305,9 @@ mod tests {
             };
             self.hold_for_test(state, exclusive, watch, &path);
             let mut inner = self.lock();
+            inner.mode = crate::output_mode::OutputMode::Shared;
+            inner.source =
+                Some(crate::source::AudioSource::open(&path).expect("a fixture deveria abrir"));
             inner.hogged = Some(crate::device::HoggedDevice::with_shared_baseline_for_test(
                 baseline,
             ));
@@ -433,6 +505,202 @@ mod tests {
             engine.loaded_path_for_test(),
             Some(crate::fixtures::path("t96_24.flac"))
         );
+    }
+
+    const OUTRA_SAIDA: u32 = 77;
+
+    /// Plugar o fone: a saída padrão muda para outro device, e o listener avisa.
+    fn mudar_para_outra_saida(sonda: &SondaFalsa) {
+        sonda.mudar_saida_padrao(Some(saida_de_teste(
+            OUTRA_SAIDA,
+            "Fones de Ouvido Externos",
+        )));
+        sonda.avisar_saida_padrao();
+    }
+
+    #[test]
+    fn a_saida_padrao_que_muda_no_compartilhado_e_suspeita() {
+        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
+        mudar_para_outra_saida(&sonda);
+
+        engine.poll_finished();
+
+        assert!(engine.status().device_suspect());
+        assert_eq!(
+            sonda.leituras_da_saida_padrao(),
+            0,
+            "o poll não lê a saída padrão; quem lê é o recover"
+        );
+    }
+
+    #[test]
+    fn no_exclusivo_a_saida_padrao_que_muda_e_ignorada() {
+        let (engine, sonda, _watch) = engine_retendo(PlayerState::Playing);
+        mudar_para_outra_saida(&sonda);
+
+        engine.poll_finished();
+        assert!(!engine.status().device_suspect());
+        assert_eq!(engine.recover(), None);
+
+        assert!(engine.holds_device_for_test());
+        assert_eq!(engine.state(), PlayerState::Playing);
+        assert_eq!(sonda.leituras_da_saida_padrao(), 0);
+    }
+
+    /// Sem hardware, a saída nova recusa a faixa na negociação: é o que prova que o player
+    /// soltou o device atual e tentou o novo, a partir da posição.
+    #[test]
+    fn tocando_a_saida_padrao_nova_que_recusa_a_faixa_pausa_na_posicao() {
+        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
+        mudar_para_outra_saida(&sonda);
+        engine.poll_finished();
+
+        let aviso = engine
+            .recover()
+            .expect("a recusa da saída nova deveria ser avisada");
+
+        assert!(
+            aviso.contains("Fones de Ouvido Externos") && aviso.contains("pausou"),
+            "{aviso}"
+        );
+        assert!(
+            aviso.contains("formato atual"),
+            "a razão é a da negociação: {aviso}"
+        );
+        assert_eq!(engine.state(), PlayerState::Paused);
+        assert_eq!(engine.status().state(), PlayerState::Paused);
+        assert!(
+            !engine.holds_device_for_test(),
+            "o device anterior foi solto"
+        );
+        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
+        assert!((posicao_publicada(&engine) - (ORIGEM + ENTREGUES) as f64).abs() < 0.5);
+        assert_eq!(
+            engine.current_device_id_for_test(),
+            None,
+            "o próximo Play consulta a saída padrão de novo"
+        );
+        assert_eq!(engine.status().problem_seq(), 1);
+    }
+
+    #[test]
+    fn pausado_a_saida_padrao_nova_solta_o_device_na_posicao() {
+        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Paused);
+        mudar_para_outra_saida(&sonda);
+        engine.poll_finished();
+
+        assert_eq!(engine.recover(), None, "seguir a saída não é problema");
+
+        assert!(!engine.holds_device_for_test());
+        assert_eq!(engine.state(), PlayerState::Paused);
+        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
+        assert_eq!(engine.current_device_id_for_test(), None);
+        assert_eq!(engine.status().problem_seq(), 0);
+    }
+
+    #[test]
+    fn no_fim_da_faixa_a_saida_padrao_nova_solta_o_device_e_fica_no_fim() {
+        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Finished);
+        mudar_para_outra_saida(&sonda);
+        engine.poll_finished();
+
+        assert_eq!(engine.recover(), None);
+
+        assert!(!engine.holds_device_for_test());
+        assert_eq!(engine.state(), PlayerState::Finished);
+    }
+
+    #[test]
+    fn o_device_que_sumiu_vence_a_saida_padrao_que_mudou() {
+        let (engine, sonda, watch) = engine_compartilhado(PlayerState::Playing);
+        mudar_para_outra_saida(&sonda);
+        sonda.mudar(LiveSignals {
+            alive: Some(false),
+            ..sinais_compartilhados()
+        });
+        watch.record(Watched::Alive);
+        engine.poll_finished();
+
+        let aviso = engine.recover().expect("a perda deveria ser confirmada");
+
+        assert!(aviso.contains("desconectado"), "{aviso}");
+        assert_eq!(engine.state(), PlayerState::Paused);
+        assert!(!engine.holds_device_for_test());
+        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
+        assert_eq!(
+            sonda.leituras_da_saida_padrao(),
+            0,
+            "nem chegou a ler a saída"
+        );
+    }
+
+    /// Ao desplugar o fone, o aviso da saída padrão pode chegar antes do da perda.
+    #[test]
+    fn o_device_que_some_enquanto_a_saida_padrao_assenta_ainda_vence() {
+        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
+        mudar_para_outra_saida(&sonda);
+        sonda.sinais_ao_ler_a_saida(LiveSignals {
+            alive: Some(false),
+            ..sinais_compartilhados()
+        });
+        engine.poll_finished();
+
+        let aviso = engine.recover().expect("a perda deveria vencer");
+
+        assert!(
+            aviso.contains("desconectado") && !aviso.contains("Fones"),
+            "{aviso}"
+        );
+        assert_eq!(engine.state(), PlayerState::Paused);
+        assert!(!engine.holds_device_for_test());
+        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
+        assert_eq!(sonda.leituras_da_saida_padrao(), 1);
+    }
+
+    #[test]
+    fn a_saida_padrao_que_assenta_no_mesmo_device_nao_muda_nada() {
+        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
+        sonda.avisar_saida_padrao();
+        engine.poll_finished();
+
+        assert_eq!(engine.recover(), None);
+
+        assert!(engine.holds_device_for_test());
+        assert_eq!(engine.state(), PlayerState::Playing);
+        assert_eq!(sonda.leituras_da_saida_padrao(), 1);
+    }
+
+    #[test]
+    fn sem_aviso_da_saida_padrao_o_recover_nao_a_le() {
+        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
+        engine.status().set_device_suspect(true);
+
+        assert_eq!(engine.recover(), None);
+
+        assert!(engine.holds_device_for_test());
+        assert_eq!(sonda.leituras_da_saida_padrao(), 0);
+    }
+
+    /// Pausado pelo rate trocado, o player ainda segura o device: a saída nova o solta.
+    #[test]
+    fn pausado_pelo_rate_trocado_a_saida_padrao_nova_ainda_solta_o_device() {
+        let (engine, sonda, watch) = engine_compartilhado(PlayerState::Playing);
+        sonda.mudar(LiveSignals {
+            nominal_rate: Some(48_000.0),
+            ..sinais_compartilhados()
+        });
+        watch.record(Watched::NominalRate);
+        engine.poll_finished();
+        engine.recover().expect("o rate trocado pausa");
+
+        mudar_para_outra_saida(&sonda);
+        engine.poll_finished();
+        assert!(engine.status().device_suspect());
+        assert_eq!(engine.recover(), None);
+
+        assert!(!engine.holds_device_for_test());
+        assert_eq!(engine.state(), PlayerState::Paused);
+        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
     }
 
     fn device_de_volume_alto() -> crate::device::OutputDevice {

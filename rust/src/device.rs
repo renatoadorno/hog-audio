@@ -186,13 +186,48 @@ impl PendingVolume {
     }
 }
 
-/// Descreve o device de saída padrão.
-pub fn query_default_output_device() -> Result<OutputDevice, String> {
-    let id: AudioObjectID = get_property(
+/// Entre as duas leituras da saída padrão que precisam bater: mais que os cerca de 100 ms que o
+/// macOS leva para devolvê-la depois de um hog solto (spec da 0.2).
+const DEFAULT_OUTPUT_SETTLE: Duration = Duration::from_millis(150);
+
+/// A saída padrão que muda sem parar por mais que isto não tem para onde seguir.
+const DEFAULT_OUTPUT_LIMIT: Duration = Duration::from_secs(1);
+
+fn default_output_id() -> Result<AudioObjectID, OSStatus> {
+    get_property(
         kAudioObjectSystemObject,
         &property_address(kAudioHardwarePropertyDefaultOutputDevice, SCOPE_GLOBAL),
     )
-    .map_err(|s| {
+}
+
+/// A saída padrão depois de assentar: a mesma em duas leituras seguidas, com
+/// `DEFAULT_OUTPUT_SETTLE` entre elas. Uma notificação no meio adianta a leitura seguinte.
+/// `None` se ela não assentou dentro do prazo.
+pub fn settled_default_output(watch: Option<&WatchState>) -> Option<AudioObjectID> {
+    let mut last = None;
+    let mut settled = None;
+    wait_until(
+        || {
+            let now = default_output_id()
+                .ok()
+                .filter(|&id| id != kAudioObjectUnknown);
+            if now.is_some() && now == last {
+                settled = now;
+                return Check::Ready;
+            }
+            last = now;
+            Check::NotYet
+        },
+        watch.map(|watch| (watch, Watched::DefaultOutput)),
+        DEFAULT_OUTPUT_SETTLE,
+        DEFAULT_OUTPUT_LIMIT,
+    );
+    settled
+}
+
+/// Descreve o device de saída padrão.
+pub fn query_default_output_device() -> Result<OutputDevice, String> {
+    let id = default_output_id().map_err(|s| {
         format!(
             "não encontrei o device de saída padrão: {}",
             os_status_text(s)
@@ -202,7 +237,11 @@ pub fn query_default_output_device() -> Result<OutputDevice, String> {
     if id == kAudioObjectUnknown {
         return Err("não encontrei o device de saída padrão".to_string());
     }
+    query_output_device(id)
+}
 
+/// Descreve um device de saída: o que ele aceita e como está agora.
+pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
     let name = get_string_property(
         id,
         &property_address(kAudioObjectPropertyName, SCOPE_GLOBAL),
@@ -1141,6 +1180,64 @@ mod tests {
         )
         .expect("ler o volume do device")
     }
+
+    /// Outra saída que o macOS aceita como padrão, além de `atual`.
+    fn outra_saida(atual: AudioObjectID) -> Option<AudioObjectID> {
+        let devices: Vec<AudioObjectID> = get_property_array(
+            kAudioObjectSystemObject,
+            &property_address(kAudioHardwarePropertyDevices, SCOPE_GLOBAL),
+        )
+        .ok()?;
+        devices.into_iter().filter(|&id| id != atual).find(|&id| {
+            get_property::<u32>(
+                id,
+                &property_address(kAudioDevicePropertyDeviceCanBeDefaultDevice, SCOPE_OUTPUT),
+            )
+            .is_ok_and(|pode| pode != 0)
+        })
+    }
+
+    /// Só lê: a primeira leitura nunca vale sozinha, porque logo depois de um hog solto ela
+    /// ainda é a saída para onde o macOS desviou o som.
+    #[test]
+    fn a_saida_padrao_so_vale_na_segunda_leitura_igual() {
+        let inicio = Instant::now();
+
+        let assentada = settled_default_output(None);
+
+        assert!(
+            inicio.elapsed() >= DEFAULT_OUTPUT_SETTLE,
+            "{:?}",
+            inicio.elapsed()
+        );
+        assert!(assentada.is_some());
+        assert_eq!(assentada, default_output_id().ok());
+    }
+
+    #[test]
+    #[ignore = "precisa de duas saídas de áudio; troca a saída padrão por um instante, sem som"]
+    fn a_saida_padrao_trocada_avisa_e_assenta_no_device_novo() {
+        let watch = crate::device_watch::default_output_watch().expect("deveria registrar");
+        let original = settled_default_output(Some(&watch)).expect("a saída padrão");
+        let Some(outra) = outra_saida(original) else {
+            eprintln!("pulando: só há uma saída de áudio");
+            return;
+        };
+        let endereco = property_address(kAudioHardwarePropertyDefaultOutputDevice, SCOPE_GLOBAL);
+        let vista = watch.generation(Watched::DefaultOutput);
+
+        let trocou = set_property(kAudioObjectSystemObject, &endereco, &outra);
+        let avisou = watch.wait_for_change(Watched::DefaultOutput, vista, Duration::from_secs(2));
+        let assentou = settled_default_output(Some(&watch));
+        set_property(kAudioObjectSystemObject, &endereco, &original);
+        let voltou = settled_default_output(Some(&watch));
+
+        assert_eq!(trocou, 0, "o macOS recusou a troca da saída padrão");
+        assert!(avisou, "a troca da saída padrão não gerou notificação");
+        assert_eq!(assentou, Some(outra));
+        assert_eq!(voltou, Some(original), "a saída padrão deveria ter voltado");
+    }
+
     #[test]
     fn a_espera_do_volume_desconta_o_trabalho_feito_depois_da_escrita() {
         let escrita = Instant::now();

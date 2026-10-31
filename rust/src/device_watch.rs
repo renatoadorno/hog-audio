@@ -11,7 +11,7 @@
 //! - Os listeners nunca são removidos. O `AudioHardware.h` não garante que
 //!   `AudioObjectRemovePropertyListener` espere um callback em andamento, e liberar o contexto
 //!   depois de remover abriria um uso após liberação. O registro é permanente, um por device
-//!   (id mais UID), e o contexto de cada um é vazado de propósito.
+//!   (id mais UID) e um para a saída padrão, e o contexto de cada um é vazado de propósito.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -38,9 +38,11 @@ pub enum Watched {
     Mute,
     PhysicalFormat,
     Devices,
+    /// Do sistema, não do device: mora no `WatchState` de `default_output_watch`.
+    DefaultOutput,
 }
 
-const WATCHED_COUNT: usize = 8;
+const WATCHED_COUNT: usize = 9;
 
 impl Watched {
     fn index(self) -> usize {
@@ -53,6 +55,7 @@ impl Watched {
             Watched::Mute => 5,
             Watched::PhysicalFormat => 6,
             Watched::Devices => 7,
+            Watched::DefaultOutput => 8,
         }
     }
 
@@ -67,6 +70,7 @@ impl Watched {
             kAudioDevicePropertyMute => Some(Watched::Mute),
             kAudioStreamPropertyPhysicalFormat => Some(Watched::PhysicalFormat),
             kAudioHardwarePropertyDevices => Some(Watched::Devices),
+            kAudioHardwarePropertyDefaultOutputDevice => Some(Watched::DefaultOutput),
             _ => None,
         }
     }
@@ -95,6 +99,10 @@ impl Watched {
             ),
             Watched::Devices => (
                 kAudioHardwarePropertyDevices,
+                kAudioObjectPropertyScopeGlobal,
+            ),
+            Watched::DefaultOutput => (
+                kAudioHardwarePropertyDefaultOutputDevice,
                 kAudioObjectPropertyScopeGlobal,
             ),
         };
@@ -301,6 +309,24 @@ pub fn watch(device: AudioObjectID, stream: AudioObjectID) -> Result<Arc<WatchSt
     Ok(state)
 }
 
+/// O `WatchState` da saída padrão, que é do sistema e não de um device. O listener é registrado
+/// na primeira chamada e serve a todas as seguintes; uma falha no registro é tentada de novo na
+/// próxima chamada. O mutex fica seguro durante a chamada ao HAL pelo mesmo motivo do registro
+/// dos devices.
+pub fn default_output_watch() -> Result<Arc<WatchState>, String> {
+    static REGISTERED: Mutex<Option<Arc<WatchState>>> = Mutex::new(None);
+    let mut registered = REGISTERED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(state) = registered.as_ref() {
+        return Ok(Arc::clone(state));
+    }
+    let state = Arc::new(WatchState::new());
+    // Vazada como em `register_device`; se o registro falhar, só a memória fica.
+    let context = Arc::into_raw(Arc::clone(&state));
+    listen(kAudioObjectSystemObject, Watched::DefaultOutput, context)?;
+    *registered = Some(Arc::clone(&state));
+    Ok(state)
+}
+
 pub fn is_alive(device: AudioObjectID) -> bool {
     get_property::<u32>(device, &Watched::Alive.address()).is_ok_and(|alive| alive != 0)
 }
@@ -406,6 +432,10 @@ mod tests {
             (kAudioDevicePropertyMute, Watched::Mute),
             (kAudioStreamPropertyPhysicalFormat, Watched::PhysicalFormat),
             (kAudioHardwarePropertyDevices, Watched::Devices),
+            (
+                kAudioHardwarePropertyDefaultOutputDevice,
+                Watched::DefaultOutput,
+            ),
         ];
         for (selector, esperado) in pares {
             let state = Arc::new(WatchState::new());
@@ -533,6 +563,15 @@ mod tests {
         )
         .expect("o HAL deveria responder sobre o run loop");
         assert!(run_loop.is_null(), "o HAL continua no run loop principal");
+    }
+
+    /// Registrar um listener no objeto de sistema não toma device nenhum.
+    #[test]
+    fn a_saida_padrao_tem_um_registro_so() {
+        let primeiro = default_output_watch().expect("deveria registrar");
+        let segundo = default_output_watch().expect("deveria reaproveitar");
+
+        assert!(Arc::ptr_eq(&primeiro, &segundo));
     }
 
     #[test]

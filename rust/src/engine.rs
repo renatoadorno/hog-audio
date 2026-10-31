@@ -18,7 +18,7 @@ use crate::device::{
     HoggedDevice, OutputDevice, PendingVolume, live_signals, process_name,
     query_default_output_device,
 };
-use crate::device_watch::WatchState;
+use crate::device_watch::{WatchState, Watched};
 use crate::format::{self, Decision, SampleRateRange};
 use crate::output_mode::OutputMode;
 use crate::playback::Playback;
@@ -135,6 +135,11 @@ pub(crate) trait DeviceProbe: Send + Sync {
     fn signals(&self, device: AudioObjectID, stream: AudioObjectID) -> LiveSignals;
     /// Volume e mudo do device agora; `None` onde não há o controle ou a leitura falhou.
     fn volume(&self, device: AudioObjectID) -> (Option<f32>, Option<bool>);
+    /// A saída padrão depois de assentar, descrita. `None` se ela não assentou ou sumiu antes
+    /// da descrição.
+    fn default_output(&self) -> Option<OutputDevice>;
+    /// Os listeners da saída padrão. Sem eles, o compartilhado não a segue.
+    fn default_output_watch(&self) -> Option<Arc<WatchState>>;
 }
 
 struct HalProbe;
@@ -147,6 +152,16 @@ impl DeviceProbe for HalProbe {
     fn volume(&self, device: AudioObjectID) -> (Option<f32>, Option<bool>) {
         crate::device::live_volume(device)
     }
+
+    fn default_output(&self) -> Option<OutputDevice> {
+        let watch = self.default_output_watch();
+        let id = crate::device::settled_default_output(watch.as_deref())?;
+        crate::device::query_output_device(id).ok()
+    }
+
+    fn default_output_watch(&self) -> Option<Arc<WatchState>> {
+        crate::device_watch::default_output_watch().ok()
+    }
 }
 
 pub struct Engine {
@@ -154,6 +169,9 @@ pub struct Engine {
     inner: Mutex<EngineInner>,
     timings: TimingLog,
     probe: Box<dyn DeviceProbe>,
+    /// Registrado na criação e permanente. No exclusivo o aviso é ignorado: é o próprio hog que
+    /// faz o macOS trocar a saída padrão.
+    default_watch: Option<Arc<WatchState>>,
 }
 
 struct EngineInner {
@@ -199,6 +217,10 @@ struct EngineInner {
     watchdog: Option<(u64, Instant)>,
     /// Sem listeners, o poll confere o device ao vivo de tempos em tempos.
     last_live_check: Option<Instant>,
+    /// A geração da saída padrão já examinada pelo poll.
+    default_seen: u64,
+    /// No compartilhado, o poll viu a saída padrão mudar: o `recover` decide se segue.
+    follow_pending: bool,
 }
 
 impl Engine {
@@ -207,8 +229,10 @@ impl Engine {
     }
 
     pub(crate) fn with_probe(probe: Box<dyn DeviceProbe>) -> Self {
+        let default_watch = probe.default_output_watch();
         Self {
             probe,
+            default_watch,
             status: Arc::new(SharedStatus::new()),
             inner: Mutex::new(EngineInner {
                 state: PlayerState::Idle,
@@ -239,6 +263,8 @@ impl Engine {
                 volume_seen: 0,
                 watchdog: None,
                 last_live_check: None,
+                default_seen: 0,
+                follow_pending: false,
             }),
             timings: TimingLog::default(),
         }
@@ -618,16 +644,39 @@ impl Engine {
     }
 
     /// Confirma a perda do device ao vivo e, confirmada, solta o que restou dele e volta a
-    /// Loaded com a faixa. Devolve a mensagem do problema, ou `None` se o device está bem.
+    /// Loaded com a faixa. No compartilhado, sem perda, segue a saída padrão que mudou. Devolve
+    /// a mensagem do problema, ou `None` se não houve problema.
     pub fn recover(&self) -> Option<String> {
         let mut inner = self.lock();
         self.status.set_device_suspect(false);
-        let problem = self.live_problem(&inner)?;
+        let follow = std::mem::take(&mut inner.follow_pending);
+        if let Some(problem) = self.new_live_problem(&inner) {
+            return self.answer_live_problem(&mut inner, problem);
+        }
+        if !follow {
+            return None;
+        }
+        let target = self.default_output_to_follow(&inner)?;
+        // O device que sumiu vence a saída padrão que mudou: ao desplugar o fone os dois avisos
+        // chegam juntos, e o da perda pode vir depois.
+        if let Some(problem) = self.new_live_problem(&inner) {
+            return self.answer_live_problem(&mut inner, problem);
+        }
+        self.follow_default_output(&mut inner, target)
+    }
+
+    /// O veredito ao vivo, menos o rate trocado por fora que já pausou o player.
+    fn new_live_problem(&self, inner: &EngineInner) -> Option<Problem> {
+        self.live_problem(inner)
+            .filter(|&problem| !(inner.rate_changed_outside && problem == Problem::RateChanged))
+    }
+
+    fn answer_live_problem(&self, inner: &mut EngineInner, problem: Problem) -> Option<String> {
         // Só o compartilhado produz este, e ele pausa sem soltar o device.
         if problem == Problem::RateChanged {
-            return self.pause_for_rate_change(&mut inner);
+            return self.pause_for_rate_change(inner);
         }
-        Some(self.handle_device_loss(&mut inner, problem))
+        Some(self.handle_device_loss(inner, problem))
     }
 
     /// O veredito ao vivo do device retido: `None` se nada está retido ou se ele continua
@@ -700,16 +749,18 @@ impl Engine {
                 .last_live_check
                 .is_none_or(|checked| checked.elapsed() >= LIVE_CHECK_WITHOUT_WATCH),
         };
+        let moved = self.default_output_moved(inner);
         let stalled = inner.state == PlayerState::Playing && self.frames_stalled(inner);
-        if !notified && !stalled {
+        if !notified && !stalled && !moved {
             return;
         }
         inner.last_live_check = Some(Instant::now());
         // O rate trocado por fora que já pausou o player não é suspeita de novo até o Play.
-        let new_problem = self.live_problem(inner).is_some_and(|problem| {
-            !(inner.rate_changed_outside && problem == Problem::RateChanged)
-        });
-        if new_problem {
+        // A saída padrão nova é lida pelo `recover`, fora da main thread: assentar leva tempo.
+        if moved {
+            inner.follow_pending = true;
+        }
+        if moved || self.new_live_problem(inner).is_some() {
             self.status.set_device_suspect(true);
         } else if stalled {
             // Rearma: se continuar parado, confere de novo depois de outro `STALL_LIMIT`.
@@ -767,6 +818,18 @@ impl Engine {
             inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
         }
         self.status.set_volume(scalar);
+    }
+
+    /// A saída padrão mudou desde o último poll, e o device retido é do compartilhado. A geração
+    /// é consumida nos dois modos: no exclusivo o aviso é ignorado.
+    fn default_output_moved(&self, inner: &mut EngineInner) -> bool {
+        let Some(watch) = self.default_watch.as_ref() else {
+            return false;
+        };
+        let generation = watch.generation(Watched::DefaultOutput);
+        let moved = generation != inner.default_seen;
+        inner.default_seen = generation;
+        moved && holding_shared(inner)
     }
 
     fn frames_stalled(&self, inner: &mut EngineInner) -> bool {
@@ -959,6 +1022,14 @@ impl Engine {
         self.lock().mode
     }
 
+    /// O nome do device negociado agora. Muda quando o compartilhado segue a saída padrão.
+    pub fn output_device_name(&self) -> Option<String> {
+        self.lock()
+            .device
+            .as_ref()
+            .map(|device| device.name.clone())
+    }
+
     /// `from_frame` é o frame do arquivo em que a produtora começa a ler.
     fn start_common(
         &self,
@@ -981,6 +1052,12 @@ impl Engine {
         from_frame: u64,
     ) -> Result<(), PlayFailure> {
         let mode = inner.mode;
+        // Antes de consultar a saída padrão: uma troca dela durante a partida é seguida no poll.
+        let default_seen = self
+            .default_watch
+            .as_ref()
+            .filter(|_| mode == OutputMode::Shared)
+            .map(|watch| watch.generation(Watched::DefaultOutput));
         // Incondicional, mesmo vindo de Loaded (onde nada está retido — vira no-op). O match
         // de `play()` só chega aqui a partir de Loaded ou Finished; vindo de Finished um
         // HoggedDevice antigo pode continuar registrado (o fim da faixa só chama
@@ -1282,6 +1359,9 @@ impl Engine {
         inner.watch = watch;
         inner.watchdog = None;
         inner.last_live_check = None;
+        if let Some(seen) = default_seen {
+            inner.default_seen = seen;
+        }
         self.status.set_device_suspect(false);
         self.status.clear_problem();
         if let Some(warning) = volume_warning {
@@ -1403,7 +1483,6 @@ fn start_position(inner: &EngineInner) -> u64 {
 }
 
 fn volume_generation(watch: &WatchState) -> u64 {
-    use crate::device_watch::Watched;
     watch.generation(Watched::Volume) + watch.generation(Watched::Mute)
 }
 
@@ -1828,9 +1907,53 @@ pub(crate) mod testing {
         leituras: Arc<std::sync::atomic::AtomicUsize>,
         volume: Arc<Mutex<(Option<f32>, Option<bool>)>>,
         leituras_de_volume: Arc<std::sync::atomic::AtomicUsize>,
+        saida_padrao: Arc<Mutex<Option<OutputDevice>>>,
+        leituras_da_saida: Arc<std::sync::atomic::AtomicUsize>,
+        saida_watch: Arc<WatchState>,
+        /// Os sinais que o device passa a ter quando a saída padrão é lida: o fone que some
+        /// enquanto ela assenta.
+        sinais_ao_ler_a_saida: Arc<Mutex<Option<LiveSignals>>>,
+    }
+
+    /// O id do device retido nos testes: o de um `HoggedDevice` que nunca passou por aquisição.
+    pub(crate) const DEVICE_DE_TESTE: AudioObjectID = coreaudio_sys::kAudioObjectUnknown;
+
+    /// Uma saída sem formato atual legível: a negociação do compartilhado a recusa antes de
+    /// qualquer chamada ao HAL.
+    pub(crate) fn saida_de_teste(id: AudioObjectID, nome: &str) -> OutputDevice {
+        OutputDevice {
+            id,
+            stream_id: coreaudio_sys::kAudioObjectUnknown,
+            name: nome.to_string(),
+            uid: nome.to_string(),
+            caps: crate::format::DeviceCaps::default(),
+            physical_formats: Vec::new(),
+            nominal_rate: 44_100.0,
+            volume: 0.5,
+            current_family: None,
+        }
     }
 
     impl SondaFalsa {
+        pub(crate) fn mudar_saida_padrao(&self, saida: Option<OutputDevice>) {
+            *self.saida_padrao.lock().expect("sonda") = saida;
+        }
+
+        /// O que o listener da saída padrão faria.
+        pub(crate) fn avisar_saida_padrao(&self) {
+            self.saida_watch
+                .record(crate::device_watch::Watched::DefaultOutput);
+        }
+
+        pub(crate) fn sinais_ao_ler_a_saida(&self, sinais: LiveSignals) {
+            *self.sinais_ao_ler_a_saida.lock().expect("sonda") = Some(sinais);
+        }
+
+        pub(crate) fn leituras_da_saida_padrao(&self) -> usize {
+            self.leituras_da_saida
+                .load(std::sync::atomic::Ordering::SeqCst)
+        }
+
         pub(crate) fn mudar(&self, sinais: LiveSignals) {
             *self.sinais.lock().expect("sonda") = sinais;
         }
@@ -1860,6 +1983,19 @@ pub(crate) mod testing {
             self.leituras_de_volume
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             *self.volume.lock().expect("sonda")
+        }
+
+        fn default_output(&self) -> Option<OutputDevice> {
+            self.leituras_da_saida
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some(sinais) = self.sinais_ao_ler_a_saida.lock().expect("sonda").take() {
+                self.mudar(sinais);
+            }
+            self.saida_padrao.lock().expect("sonda").clone()
+        }
+
+        fn default_output_watch(&self) -> Option<Arc<WatchState>> {
+            Some(Arc::clone(&self.saida_watch))
         }
     }
 
@@ -1897,13 +2033,21 @@ pub(crate) mod testing {
         engine_retendo_em(estado, &crate::fixtures::path("t44_16.flac"))
     }
 
-    /// Uma sonda que começa com estes sinais e com o volume em 50%, sem mudo.
+    /// Uma sonda que começa com estes sinais, com o volume em 50%, sem mudo, e com a saída
+    /// padrão no device retido.
     pub(crate) fn sonda(sinais: LiveSignals) -> SondaFalsa {
         SondaFalsa {
             sinais: Arc::new(Mutex::new(sinais)),
             leituras: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             volume: Arc::new(Mutex::new((Some(0.5), Some(false)))),
             leituras_de_volume: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            saida_padrao: Arc::new(Mutex::new(Some(saida_de_teste(
+                DEVICE_DE_TESTE,
+                "a mesma saída",
+            )))),
+            leituras_da_saida: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            saida_watch: Arc::new(WatchState::new()),
+            sinais_ao_ler_a_saida: Arc::new(Mutex::new(None)),
         }
     }
 
