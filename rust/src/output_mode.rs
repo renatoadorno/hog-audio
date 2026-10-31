@@ -8,3 +8,13 @@ pub enum OutputMode {
     Exclusive,
     Shared,
 }
+
+impl OutputMode {
+    /// Como as mensagens chamam o modo.
+    pub fn label(self) -> &'static str {
+        match self {
+            OutputMode::Exclusive => "exclusivo",
+            OutputMode::Shared => "compartilhado",
+        }
+    }
+}

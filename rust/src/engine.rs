@@ -30,6 +30,7 @@ use crate::transitions::{Command, PlayerState, next_state};
 use crate::volume::{VolumeRequest, VolumeUnit, apply_ceiling};
 
 mod shared;
+mod switch;
 use shared::SharedSession;
 
 /// O mesmo padrão da CLI: sem `--volume` explícito, o device é baixado para no máximo isto.
@@ -136,8 +137,9 @@ pub(crate) trait DeviceProbe: Send + Sync {
     /// Volume e mudo do device agora; `None` onde não há o controle ou a leitura falhou.
     fn volume(&self, device: AudioObjectID) -> (Option<f32>, Option<bool>);
     /// A saída padrão depois de assentar, descrita. `None` se ela não assentou ou sumiu antes
-    /// da descrição.
-    fn default_output(&self) -> Option<OutputDevice>;
+    /// da descrição. Com `returning_to`, espera antes o macOS devolvê-la a esse device, que
+    /// acabou de ter o hog solto.
+    fn default_output(&self, returning_to: Option<AudioObjectID>) -> Option<OutputDevice>;
     /// Os listeners da saída padrão. Sem eles, o compartilhado não a segue.
     fn default_output_watch(&self) -> Option<Arc<WatchState>>;
 }
@@ -153,8 +155,16 @@ impl DeviceProbe for HalProbe {
         crate::device::live_volume(device)
     }
 
-    fn default_output(&self) -> Option<OutputDevice> {
+    fn default_output(&self, returning_to: Option<AudioObjectID>) -> Option<OutputDevice> {
         let watch = self.default_output_watch();
+        if let Some(device) = returning_to {
+            // Se ela não voltar no prazo, fica a que o usuário escolheu.
+            crate::device::wait_for_default_output(
+                device,
+                watch.as_deref(),
+                crate::device::DEFAULT_OUTPUT_RETURN_LIMIT,
+            );
+        }
         let id = crate::device::settled_default_output(watch.as_deref())?;
         crate::device::query_output_device(id).ok()
     }
@@ -594,6 +604,7 @@ impl Engine {
         let mut inner = self.lock();
         inner.path = Some(path.to_string());
         inner.hogged = Some(HoggedDevice::with_baseline_for_test(baseline));
+        self.status.set_hog_held(true);
         inner.watch_seen = watch.device_generation();
         inner.volume_seen = volume_generation(&watch);
         inner.watch = Some(watch);
@@ -1004,20 +1015,6 @@ impl Engine {
         restore.and(shared_rate)
     }
 
-    /// Escolhe o modo das próximas aquisições. A negociação feita para o outro modo é
-    /// esquecida, e a próxima partida negocia de novo com a saída padrão.
-    pub fn set_output_mode(&self, mode: OutputMode) {
-        let mut inner = self.lock();
-        if inner.mode == mode {
-            return;
-        }
-        inner.mode = mode;
-        if inner.hogged.is_none() {
-            inner.device = None;
-            inner.decision = None;
-        }
-    }
-
     pub fn output_mode(&self) -> OutputMode {
         self.lock().mode
     }
@@ -1351,6 +1348,7 @@ impl Engine {
         inner.start_frame = 0;
         inner.rate_changed_outside = false;
         inner.client = Some(client);
+        self.status.set_hog_held(!hogged.is_shared());
         inner.hogged = Some(hogged);
         inner.playback = Some(playback);
         inner.producer = Some(producer);
@@ -1432,6 +1430,7 @@ impl Engine {
         }
         inner.playback = None;
         inner.hogged = None;
+        self.status.set_hog_held(false);
         inner.watch = None;
         inner.watchdog = None;
         restore
@@ -1913,6 +1912,8 @@ pub(crate) mod testing {
         /// Os sinais que o device passa a ter quando a saída padrão é lida: o fone que some
         /// enquanto ela assenta.
         sinais_ao_ler_a_saida: Arc<Mutex<Option<LiveSignals>>>,
+        /// O device cuja volta a última leitura da saída padrão esperou.
+        volta_esperada: Arc<Mutex<Option<AudioObjectID>>>,
     }
 
     /// O id do device retido nos testes: o de um `HoggedDevice` que nunca passou por aquisição.
@@ -1954,6 +1955,10 @@ pub(crate) mod testing {
                 .load(std::sync::atomic::Ordering::SeqCst)
         }
 
+        pub(crate) fn volta_esperada(&self) -> Option<AudioObjectID> {
+            *self.volta_esperada.lock().expect("sonda")
+        }
+
         pub(crate) fn mudar(&self, sinais: LiveSignals) {
             *self.sinais.lock().expect("sonda") = sinais;
         }
@@ -1985,9 +1990,10 @@ pub(crate) mod testing {
             *self.volume.lock().expect("sonda")
         }
 
-        fn default_output(&self) -> Option<OutputDevice> {
+        fn default_output(&self, returning_to: Option<AudioObjectID>) -> Option<OutputDevice> {
             self.leituras_da_saida
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            *self.volta_esperada.lock().expect("sonda") = returning_to;
             if let Some(sinais) = self.sinais_ao_ler_a_saida.lock().expect("sonda").take() {
                 self.mudar(sinais);
             }
@@ -2048,6 +2054,100 @@ pub(crate) mod testing {
             leituras_da_saida: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             saida_watch: Arc::new(WatchState::new()),
             sinais_ao_ler_a_saida: Arc::new(Mutex::new(None)),
+            volta_esperada: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub(crate) const ORIGEM: u64 = 10_000;
+    pub(crate) const ENTREGUES: u64 = 4_410;
+
+    pub(crate) fn sinais_compartilhados() -> LiveSignals {
+        LiveSignals {
+            hog_owner: Some(-1),
+            ..sinais_ok()
+        }
+    }
+
+    /// Um engine tocando no compartilhado, com o ring tendo entregado `ENTREGUES` frames a
+    /// partir de `ORIGEM`.
+    pub(crate) fn engine_compartilhado(
+        estado: PlayerState,
+    ) -> (Engine, SondaFalsa, Arc<WatchState>) {
+        let sonda = sonda(sinais_compartilhados());
+        let engine = Engine::with_probe(Box::new(sonda.clone()));
+        let watch = Arc::new(WatchState::new());
+        engine.hold_for_test(
+            estado,
+            baseline_de_teste(),
+            Arc::clone(&watch),
+            &faixa_de_teste(),
+        );
+        {
+            let mut inner = engine.lock();
+            inner.hogged = Some(HoggedDevice::with_shared_baseline_for_test(
+                crate::recovery::SharedBaseline {
+                    nominal_rate: 44_100.0,
+                    physical: formato_de_teste(),
+                },
+            ));
+        }
+        engine.status().set_hog_held(false);
+        engine.hold_position_for_test(OutputMode::Shared);
+        (engine, sonda, watch)
+    }
+
+    /// O mesmo, segurando o hog no exclusivo.
+    pub(crate) fn engine_exclusivo(estado: PlayerState) -> (Engine, SondaFalsa, Arc<WatchState>) {
+        let (engine, sonda, watch) = engine_retendo(estado);
+        engine.hold_position_for_test(OutputMode::Exclusive);
+        (engine, sonda, watch)
+    }
+
+    pub(crate) fn posicao_publicada(engine: &Engine) -> f64 {
+        engine.status().elapsed_seconds() * 44_100.0
+    }
+
+    fn faixa_de_teste() -> String {
+        crate::fixtures::path("t44_16.flac")
+    }
+
+    fn baseline_de_teste() -> crate::recovery::Baseline {
+        crate::recovery::Baseline {
+            pid: PID_DE_TESTE,
+            nominal_rate: 44_100.0,
+            physical: formato_de_teste(),
+        }
+    }
+
+    impl Engine {
+        /// O modo, a faixa aberta, o device negociado e um ring que já entregou `ENTREGUES`
+        /// frames a partir de `ORIGEM`.
+        fn hold_position_for_test(&self, mode: OutputMode) {
+            /// Com o ring à frente do device: o que a produtora leu e ainda não saiu não conta.
+            const ESCRITOS: u64 = 8_820;
+            let mut inner = self.lock();
+            inner.mode = mode;
+            self.status.set_output_mode(mode);
+            inner.source =
+                Some(AudioSource::open(&faixa_de_teste()).expect("a fixture deveria abrir"));
+            inner.device = Some(saida_de_teste(DEVICE_DE_TESTE, "device de teste"));
+            let client = AudioStreamBasicDescription {
+                mSampleRate: 44_100.0,
+                mFormatID: coreaudio_sys::kAudioFormatLinearPCM,
+                mFormatFlags: coreaudio_sys::kAudioFormatFlagIsFloat,
+                mBytesPerPacket: 8,
+                mFramesPerPacket: 1,
+                mBytesPerFrame: 8,
+                mChannelsPerFrame: 2,
+                mBitsPerChannel: 32,
+                mReserved: 0,
+            };
+            let playback = Playback::new(1 << 20, &client, false, self.status());
+            playback.ring.write(&vec![0u8; ESCRITOS as usize * 8]);
+            playback.ring.read(&mut vec![0u8; ENTREGUES as usize * 8]);
+            inner.playback = Some(Arc::new(playback));
+            inner.origin_frame = ORIGEM;
+            self.status.set_track_from(264_600, 44_100.0, ORIGEM);
         }
     }
 
@@ -2058,16 +2158,7 @@ pub(crate) mod testing {
         let sonda = sonda(sinais_ok());
         let engine = Engine::with_probe(Box::new(sonda.clone()));
         let watch = Arc::new(WatchState::new());
-        engine.hold_for_test(
-            estado,
-            crate::recovery::Baseline {
-                pid: PID_DE_TESTE,
-                nominal_rate: 44_100.0,
-                physical: formato_de_teste(),
-            },
-            Arc::clone(&watch),
-            caminho,
-        );
+        engine.hold_for_test(estado, baseline_de_teste(), Arc::clone(&watch), caminho);
         (engine, sonda, watch)
     }
 }

@@ -120,20 +120,29 @@ impl Engine {
 
     /// A soltura final do device, guardando a posição, sem mudar o estado. Devolve a posição.
     fn release_shared_device(&self, inner: &mut EngineInner) -> u64 {
-        let position = self.position_frames(inner);
-        // Sem adotar o volume: no compartilhado ele nunca vira pedido.
-        let _ = self.release_device(inner, false);
-        let _ = self.end_shared_session(inner);
+        let (position, _) = self.release_at_position(inner);
         inner.device = None;
         inner.decision = None;
+        position
+    }
+
+    /// Solta o device do modo em vigor e guarda a posição, sem mudar o estado nem esquecer o
+    /// device negociado; no compartilhado, é a soltura final. Devolve a posição e o que a
+    /// restauração relatou.
+    pub(super) fn release_at_position(&self, inner: &mut EngineInner) -> (u64, Result<(), String>) {
+        let position = self.position_frames(inner);
+        // Sem adotar o volume: no compartilhado ele nunca vira pedido, e a troca de modo o leva
+        // por conta própria.
+        let released = self.release_device(inner, false);
+        let ended = self.end_shared_session(inner);
         inner.client = None;
         inner.rate_changed_outside = false;
         inner.start_frame = position;
         self.status.hold_position(position);
-        position
+        (position, released.and(ended))
     }
 
-    fn enter_released_state(&self, inner: &mut EngineInner) {
+    pub(super) fn enter_released_state(&self, inner: &mut EngineInner) {
         let target = next_state(inner.state, Command::DeviceReleased).unwrap_or(inner.state);
         inner.state = target;
         self.status.set_state(target);
@@ -145,7 +154,7 @@ impl Engine {
         let held = inner.hogged.as_ref().filter(|held| held.is_shared())?;
         let held_id = held.device_id();
         self.probe
-            .default_output()
+            .default_output(None)
             .filter(|target| target.id != held_id)
     }
 
@@ -163,7 +172,7 @@ impl Engine {
         }
         let from = self.release_shared_device(inner);
         let name = target.name.clone();
-        let Err(reason) = self.start_shared_on(inner, target, from) else {
+        let Err(reason) = self.start_on(inner, target, from) else {
             return None;
         };
         inner.device = None;
@@ -176,8 +185,8 @@ impl Engine {
         Some(message)
     }
 
-    /// Negocia com `device` e parte dele, de `from`.
-    fn start_shared_on(
+    /// Negocia com `device` no modo escolhido e parte dele, de `from`.
+    pub(super) fn start_on(
         &self,
         inner: &mut EngineInner,
         device: OutputDevice,
@@ -252,88 +261,11 @@ pub(super) fn begin_apply_shared_volume(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::super::testing::*;
     use super::super::{Engine, LoadFailure};
-    use crate::device_watch::{WatchState, Watched};
-    use crate::playback::Playback;
-    use crate::recovery::{LiveSignals, SharedBaseline};
+    use crate::device_watch::Watched;
+    use crate::recovery::LiveSignals;
     use crate::transitions::PlayerState;
-
-    const ORIGEM: u64 = 10_000;
-    const ENTREGUES: u64 = 4_410;
-    /// Com o ring à frente do device: o que a produtora leu e ainda não saiu não conta.
-    const ESCRITOS: u64 = 8_820;
-
-    fn sinais_compartilhados() -> LiveSignals {
-        LiveSignals {
-            hog_owner: Some(-1),
-            ..sinais_ok()
-        }
-    }
-
-    /// Um engine tocando no compartilhado, com o ring tendo entregado `ENTREGUES` frames a
-    /// partir de `ORIGEM`.
-    fn engine_compartilhado(estado: PlayerState) -> (Engine, SondaFalsa, Arc<WatchState>) {
-        let sonda = sonda(sinais_compartilhados());
-        let engine = Engine::with_probe(Box::new(sonda.clone()));
-        let watch = Arc::new(WatchState::new());
-        engine.hold_shared_for_test(
-            estado,
-            SharedBaseline {
-                nominal_rate: 44_100.0,
-                physical: formato_de_teste(),
-            },
-            Arc::clone(&watch),
-        );
-        (engine, sonda, watch)
-    }
-
-    impl Engine {
-        fn hold_shared_for_test(
-            &self,
-            state: PlayerState,
-            baseline: SharedBaseline,
-            watch: Arc<WatchState>,
-        ) {
-            let path = crate::fixtures::path("t44_16.flac");
-            let exclusive = crate::recovery::Baseline {
-                pid: PID_DE_TESTE,
-                nominal_rate: baseline.nominal_rate,
-                physical: baseline.physical,
-            };
-            self.hold_for_test(state, exclusive, watch, &path);
-            let mut inner = self.lock();
-            inner.mode = crate::output_mode::OutputMode::Shared;
-            inner.source =
-                Some(crate::source::AudioSource::open(&path).expect("a fixture deveria abrir"));
-            inner.hogged = Some(crate::device::HoggedDevice::with_shared_baseline_for_test(
-                baseline,
-            ));
-            let client = coreaudio_sys::AudioStreamBasicDescription {
-                mSampleRate: 44_100.0,
-                mFormatID: coreaudio_sys::kAudioFormatLinearPCM,
-                mFormatFlags: coreaudio_sys::kAudioFormatFlagIsFloat,
-                mBytesPerPacket: 8,
-                mFramesPerPacket: 1,
-                mBytesPerFrame: 8,
-                mChannelsPerFrame: 2,
-                mBitsPerChannel: 32,
-                mReserved: 0,
-            };
-            let playback = Playback::new(1 << 20, &client, false, self.status());
-            playback.ring.write(&vec![0u8; ESCRITOS as usize * 8]);
-            playback.ring.read(&mut vec![0u8; ENTREGUES as usize * 8]);
-            inner.playback = Some(Arc::new(playback));
-            inner.origin_frame = ORIGEM;
-            self.status.set_track_from(264_600, 44_100.0, ORIGEM);
-        }
-    }
-
-    fn posicao_publicada(engine: &Engine) -> f64 {
-        engine.status().elapsed_seconds() * 44_100.0
-    }
 
     #[test]
     fn rate_trocado_por_fora_pausa_sem_soltar_o_device() {
@@ -768,7 +700,9 @@ mod tests {
         let device = crate::device::query_default_output_device().expect("device");
         let (faixa, rate_da_faixa) = faixa_noutro_rate(device.nominal_rate);
         let engine = Engine::new();
-        engine.set_output_mode(crate::output_mode::OutputMode::Shared);
+        engine
+            .set_output_mode(crate::output_mode::OutputMode::Shared)
+            .expect("sem device, só registra");
         engine.load(&faixa).expect("deveria carregar");
         engine.play().expect("deveria tocar no compartilhado");
         (engine, device.id, device.nominal_rate, rate_da_faixa)

@@ -383,7 +383,10 @@ fn run() -> i32 {
     let engine = Engine::new();
     engine.set_requested_volume(options.volume.clone(), options.ceiling);
     engine.set_tuning(options.tuning.clone());
-    engine.set_output_mode(options.mode);
+    if let Err(error) = engine.set_output_mode(options.mode) {
+        eprintln!("erro: {error}");
+        return 1;
+    }
 
     let track = match engine.load(&options.path) {
         Ok(track) => track,

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry};
+use crate::output_mode::OutputMode;
 use crate::queue::{QueueAction, next_playable, on_navigate, on_next, on_previous};
 use crate::source::AudioSource;
 use crate::transitions::PlayerState;
@@ -26,6 +27,10 @@ pub struct Snapshot {
     pub device_suspect: bool,
     /// Avança a cada problema novo; o texto vem de `last_problem`.
     pub problem_seq: u64,
+    /// O modo escolhido, que o botão mostra.
+    pub output_mode: OutputMode,
+    /// O device está seguro em modo exclusivo agora, que o selo mostra.
+    pub hog_held: bool,
 }
 
 /// `id` é a identidade da linha: único no processo e nunca reaproveitado, nem depois de
@@ -332,7 +337,22 @@ impl HogPlayer {
             queue_version: status.queue_version(),
             device_suspect: status.device_suspect(),
             problem_seq: status.problem_seq(),
+            output_mode: status.output_mode(),
+            hog_held: status.hog_held(),
         }
+    }
+
+    /// Troca o modo na hora (ADR 0003 do core). Tocando, a reprodução continua da mesma posição
+    /// no modo novo, com o mesmo volume; pausado, indo para o compartilhado, o hog sai na hora.
+    /// `PlayerError::Device` quando o modo novo recusou a faixa: o player fica pausado na
+    /// posição. O core não guarda a escolha entre sessões; quem guarda é a interface.
+    pub fn set_output_mode(&self, mode: OutputMode) -> Result<(), PlayerError> {
+        let _command = self.command_lock();
+        self.ensure_running()?;
+        self.engine.reset_timings();
+        self.engine
+            .set_output_mode(mode)
+            .map_err(|message| PlayerError::Device { message })
     }
 
     /// Confirma ao vivo a suspeita que o `snapshot` levantou e, confirmada, para e solta o
@@ -589,6 +609,38 @@ mod tests {
         assert_eq!(player.snapshot().current_index, Some(0));
         assert_eq!(player.snapshot().state, PlayerState::Loaded);
         assert_eq!(player.engine.loaded_path_for_test(), Some(segunda));
+    }
+
+    #[test]
+    fn o_modo_e_o_hog_seguro_atravessam_a_fronteira() {
+        use crate::engine::testing::engine_exclusivo;
+        let (engine, _sonda, _watch) = engine_exclusivo(PlayerState::Paused);
+        let player = HogPlayer::with_engine(engine);
+        let antes = player.snapshot();
+        assert_eq!(antes.output_mode, OutputMode::Exclusive);
+        assert!(antes.hog_held);
+
+        player
+            .set_output_mode(OutputMode::Shared)
+            .expect("pausado, a troca não adquire nada");
+
+        let depois = player.snapshot();
+        assert_eq!(depois.output_mode, OutputMode::Shared);
+        assert!(!depois.hog_held, "o hog saiu na hora");
+        assert_eq!(depois.state, PlayerState::Paused);
+    }
+
+    #[test]
+    fn trocar_de_modo_depois_do_shutdown_e_recusado() {
+        let player = HogPlayer::new();
+        player
+            .shutdown()
+            .expect("shutdown em idle deveria funcionar");
+
+        assert!(matches!(
+            player.set_output_mode(OutputMode::Shared),
+            Err(PlayerError::State { .. })
+        ));
     }
 
     #[test]

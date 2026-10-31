@@ -186,12 +186,16 @@ impl PendingVolume {
     }
 }
 
-/// Entre as duas leituras da saída padrão que precisam bater: mais que os cerca de 100 ms que o
-/// macOS leva para devolvê-la depois de um hog solto (spec da 0.2).
+/// Entre as duas leituras da saída padrão que precisam bater. A volta dela depois de um hog
+/// solto não depende desta folga: quem soltou espera a volta com `wait_for_default_output`.
 const DEFAULT_OUTPUT_SETTLE: Duration = Duration::from_millis(150);
 
 /// A saída padrão que muda sem parar por mais que isto não tem para onde seguir.
 const DEFAULT_OUTPUT_LIMIT: Duration = Duration::from_secs(1);
+
+/// Quanto a troca para o compartilhado espera o macOS devolver a saída padrão ao device solto.
+/// Medido em 31/10/2026 no MacBook Air M1: ela já voltou quando a soltura do hog termina.
+pub const DEFAULT_OUTPUT_RETURN_LIMIT: Duration = Duration::from_secs(1);
 
 fn default_output_id() -> Result<AudioObjectID, OSStatus> {
     get_property(
@@ -223,6 +227,24 @@ pub fn settled_default_output(watch: Option<&WatchState>) -> Option<AudioObjectI
         DEFAULT_OUTPUT_LIMIT,
     );
     settled
+}
+
+/// Depois de um hog solto, o macOS devolve a saída padrão ao device. Espera até ela voltar a
+/// `device`, até `limit`; `false` se não voltou.
+pub fn wait_for_default_output(
+    device: AudioObjectID,
+    watch: Option<&WatchState>,
+    limit: Duration,
+) -> bool {
+    wait_until(
+        || match default_output_id() {
+            Ok(id) if id == device => Check::Ready,
+            _ => Check::NotYet,
+        },
+        watch.map(|watch| (watch, Watched::DefaultOutput)),
+        Duration::from_millis(10),
+        limit,
+    )
 }
 
 /// Descreve o device de saída padrão.
@@ -989,6 +1011,13 @@ impl HoggedDevice {
         Ok(())
     }
 
+    /// A troca de modo nunca muda o volume que se ouve (ADR 0003 do core): a soltura deixa o
+    /// volume como está, em vez de devolver o de antes do hog. Rate, formato e hog voltam como
+    /// sempre.
+    pub fn keep_current_volume(&mut self) {
+        self.original_volume = -1.0;
+    }
+
     /// Registra o callback e abre o fluxo.
     ///
     /// # Safety
@@ -1197,8 +1226,7 @@ mod tests {
         })
     }
 
-    /// Só lê: a primeira leitura nunca vale sozinha, porque logo depois de um hog solto ela
-    /// ainda é a saída para onde o macOS desviou o som.
+    /// Só lê: a primeira leitura nunca vale sozinha, porque a saída pode estar mudando.
     #[test]
     fn a_saida_padrao_so_vale_na_segunda_leitura_igual() {
         let inicio = Instant::now();
@@ -1236,6 +1264,38 @@ mod tests {
         assert!(avisou, "a troca da saída padrão não gerou notificação");
         assert_eq!(assentou, Some(outra));
         assert_eq!(voltou, Some(original), "a saída padrão deveria ter voltado");
+    }
+
+    /// Mede o que a troca do exclusivo para o compartilhado espera: o tempo até o macOS devolver
+    /// a saída padrão ao device depois de soltar o hog. Toma o device sem IOProc, sem som.
+    #[test]
+    #[ignore = "toma o device em exclusivo por um instante, sem som; mede a volta da saída padrão"]
+    fn a_saida_padrao_volta_ao_device_depois_de_soltar_o_hog() {
+        let watch = crate::device_watch::default_output_watch().expect("deveria registrar");
+        let device = query_default_output_device().expect("device");
+        let engine = crate::engine::Engine::new();
+        engine
+            .load(&crate::fixtures::path("t44_16.flac"))
+            .expect("deveria carregar");
+        engine.start_offline().expect("deveria tomar o device");
+        let desviada = default_output_id().ok();
+        let inicio = Instant::now();
+
+        engine.shutdown().expect("deveria soltar o device");
+        let soltura = inicio.elapsed();
+        let voltou = wait_for_default_output(device.id, Some(&watch), Duration::from_secs(3));
+        let volta = inicio.elapsed();
+
+        eprintln!(
+            "saída padrão: {} sob o hog era {desviada:?}; soltura em {soltura:?}; de volta em \
+             {volta:?}",
+            device.id
+        );
+        assert!(voltou, "a saída padrão não voltou ao device em 3 s");
+        assert!(
+            volta - soltura < DEFAULT_OUTPUT_RETURN_LIMIT,
+            "a troca para o compartilhado espera no máximo {DEFAULT_OUTPUT_RETURN_LIMIT:?}"
+        );
     }
 
     #[test]
@@ -1671,6 +1731,45 @@ mod tests {
         assert!(
             (depois - original).abs() < 0.01,
             "volume deveria voltar a {original}, está em {depois}"
+        );
+    }
+
+    /// A troca de modo solta o exclusivo com o volume que se ouvia, e não com o de antes do hog.
+    #[test]
+    #[ignore = "precisa de um device de saída real; toma o device e baixa o volume por um instante"]
+    fn a_soltura_que_mantem_o_volume_nao_devolve_o_de_antes_do_hog() {
+        let device = query_default_output_device().expect("device");
+        if device.volume < 0.02 {
+            eprintln!("pulando: device sem controle de volume ou já no mínimo");
+            return;
+        }
+        let original = device.volume;
+        let alvo = original / 2.0;
+        let idx = device
+            .caps
+            .physical_formats
+            .iter()
+            .position(|f| same_rate(f.sample_rate, device.nominal_rate))
+            .expect("formato no rate atual");
+
+        {
+            let mut hogged = HoggedDevice::new();
+            hogged
+                .acquire(&device, device.nominal_rate, &device.physical_formats[idx])
+                .expect("acquire");
+            hogged.set_volume(alvo).expect("set_volume");
+            hogged.keep_current_volume();
+            hogged.finish().expect("a soltura deveria funcionar");
+            assert_eq!(hog_owner(device.id), Some(-1), "o hog saiu");
+        }
+
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let depois = volume_do_hardware(device.id);
+        let endereco = property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT);
+        set_property(device.id, &endereco, &original);
+        assert!(
+            (depois - alvo).abs() < 0.01,
+            "o volume deveria ficar em {alvo}, está em {depois} (antes do hog: {original})"
         );
     }
 }

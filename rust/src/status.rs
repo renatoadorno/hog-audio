@@ -8,6 +8,7 @@
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use crate::output_mode::OutputMode;
 use crate::transitions::PlayerState;
 
 pub struct SharedStatus {
@@ -29,6 +30,10 @@ pub struct SharedStatus {
     problem_seq: AtomicU64,
     /// Mutex próprio, que o IOProc nunca toca: só o engine escreve e só a interface lê.
     problem: Mutex<Option<String>>,
+    /// O modo escolhido, que o botão mostra.
+    shared_mode: AtomicBool,
+    /// O device está seguro em modo exclusivo agora, que o selo mostra.
+    hog_held: AtomicBool,
 }
 
 fn state_to_u8(state: PlayerState) -> u8 {
@@ -72,7 +77,30 @@ impl SharedStatus {
             device_suspect: AtomicBool::new(false),
             problem_seq: AtomicU64::new(0),
             problem: Mutex::new(None),
+            shared_mode: AtomicBool::new(false),
+            hog_held: AtomicBool::new(false),
         }
+    }
+
+    pub fn set_output_mode(&self, mode: OutputMode) {
+        self.shared_mode
+            .store(mode == OutputMode::Shared, Ordering::Release);
+    }
+
+    pub fn output_mode(&self) -> OutputMode {
+        if self.shared_mode.load(Ordering::Acquire) {
+            OutputMode::Shared
+        } else {
+            OutputMode::Exclusive
+        }
+    }
+
+    pub fn set_hog_held(&self, held: bool) {
+        self.hog_held.store(held, Ordering::Release);
+    }
+
+    pub fn hog_held(&self) -> bool {
+        self.hog_held.load(Ordering::Acquire)
     }
 
     pub fn set_state(&self, state: PlayerState) {
