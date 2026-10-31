@@ -1,10 +1,11 @@
 mod support;
 
+use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 use hog_player_model::display::{NO_TRACK_TITLE, clock_state, display_state};
 use hog_player_model::metadata::TrackMetadata;
 use hog_player_model::port::Format;
-use support::snapshot;
+use support::{snapshot, snapshot_in_mode};
 
 fn faixa() -> Format {
     Format {
@@ -79,6 +80,46 @@ fn pausado_ainda_segura_o_device() {
     assert!(!d.is_playing);
     assert!(d.can_play);
     assert!(d.technical_line.contains("hog ativo"));
+}
+
+#[test]
+fn no_compartilhado_o_selo_diz_compartilhado_e_nunca_hog_nem_bit_perfect() {
+    for estado in [
+        PlayerState::Playing,
+        PlayerState::Paused,
+        PlayerState::Finished,
+    ] {
+        let d = display_state(
+            &snapshot_in_mode(estado, OutputMode::Shared, false),
+            Some(&tags()),
+            Some(&faixa()),
+        );
+        assert!(d.technical_line.contains("compartilhado"), "{estado:?}");
+        assert!(!d.technical_line.contains("hog ativo"), "{estado:?}");
+        assert!(!d.technical_line.contains("bit-perfect"), "{estado:?}");
+    }
+}
+
+#[test]
+fn o_selo_do_compartilhado_so_aparece_com_a_faixa_em_uso() {
+    let d = display_state(
+        &snapshot_in_mode(PlayerState::Loaded, OutputMode::Shared, false),
+        Some(&tags()),
+        Some(&faixa()),
+    );
+    assert!(!d.technical_line.contains("compartilhado"));
+}
+
+/// Pausado no compartilhado e trocado para o exclusivo: nada é tomado até o Play.
+#[test]
+fn sem_o_hog_seguro_o_exclusivo_nao_tem_selo() {
+    let d = display_state(
+        &snapshot_in_mode(PlayerState::Paused, OutputMode::Exclusive, false),
+        Some(&tags()),
+        Some(&faixa()),
+    );
+    assert!(!d.technical_line.contains("hog ativo"));
+    assert!(!d.technical_line.contains("compartilhado"));
 }
 
 #[test]

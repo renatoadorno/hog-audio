@@ -2,6 +2,7 @@
 //! a implementação para o `HogPlayer` só repassa, sem regra nenhuma.
 
 use hog_audio::api::{HogPlayer, PlayerError, QueueItem, Snapshot, TrackFormat, TransitionTimings};
+use hog_audio::output_mode::OutputMode;
 
 pub trait Player: Send + Sync + 'static {
     fn append_tracks(&self, paths: Vec<String>) -> u32;
@@ -17,6 +18,7 @@ pub trait Player: Send + Sync + 'static {
     fn pause(&self) -> Result<(), PlayerError>;
     fn set_volume(&self, scalar: f32) -> Result<(), PlayerError>;
     fn snapshot(&self) -> Snapshot;
+    fn set_output_mode(&self, mode: OutputMode) -> Result<(), PlayerError>;
     fn recover(&self) -> Result<bool, PlayerError>;
     fn last_problem(&self) -> Option<String>;
     fn last_timings(&self) -> TransitionTimings;
@@ -62,6 +64,9 @@ impl Player for HogPlayer {
     }
     fn snapshot(&self) -> Snapshot {
         HogPlayer::snapshot(self)
+    }
+    fn set_output_mode(&self, mode: OutputMode) -> Result<(), PlayerError> {
+        HogPlayer::set_output_mode(self, mode)
     }
     fn recover(&self) -> Result<bool, PlayerError> {
         HogPlayer::recover(self)

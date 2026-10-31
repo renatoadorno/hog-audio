@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use hog_audio::api::{PlayerError, QueueItem, Snapshot, TrackFormat, TransitionTimings};
+use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 use hog_player_model::controller::{Config, Controller, LogSink};
 use hog_player_model::entry::QueueEntryInfo;
@@ -108,6 +109,8 @@ pub struct FakeState {
     /// Segura o `navigate` depois de registrar os passos em `navegacoes`: a navegação em curso,
     /// com a próxima ainda esperando a vez.
     pub portao_da_navegacao: Option<Arc<Gate>>,
+    /// O modo escolhido, como o engine guarda.
+    pub modo: OutputMode,
 }
 
 impl Default for FakeState {
@@ -148,6 +151,7 @@ impl Default for FakeState {
             fila_ocupada: false,
             navegacoes: Vec::new(),
             portao_da_navegacao: None,
+            modo: OutputMode::Exclusive,
         }
     }
 }
@@ -439,7 +443,20 @@ impl Player for FakePlayer {
             queue_version: s.versao_fila,
             device_suspect: s.suspeita_de_device,
             problem_seq: s.seq_problema,
+            output_mode: s.modo,
+            hog_held: s.modo == OutputMode::Exclusive
+                && matches!(
+                    s.estado,
+                    PlayerState::Playing | PlayerState::Paused | PlayerState::Finished
+                ),
         }
+    }
+
+    fn set_output_mode(&self, mode: OutputMode) -> Result<(), PlayerError> {
+        let mut s = self.lock();
+        s.chamadas.push(format!("modo {}", mode.label()));
+        s.modo = mode;
+        Ok(())
     }
 
     fn recover(&self) -> Result<bool, PlayerError> {

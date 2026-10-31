@@ -2,6 +2,7 @@
 //! testáveis sem hardware. O relógio fica à parte porque muda a cada tique.
 
 use hog_audio::api::Snapshot;
+use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 
 use crate::format::{format_time, quality_detail};
@@ -32,12 +33,6 @@ pub fn display_state(
 ) -> DisplayState {
     const REWIND_THRESHOLD_SECONDS: f64 = 3.0;
     let playing = snapshot.state == PlayerState::Playing;
-    // Em Loaded o hog ainda não foi tomado; em Finished o device continua retido, e é quando
-    // "por que o Mac segue mudo" mais surpreende.
-    let holds_device = matches!(
-        snapshot.state,
-        PlayerState::Playing | PlayerState::Paused | PlayerState::Finished
-    );
     let technical_line = format
         .map(|format| {
             let mut parts = vec![quality_detail(
@@ -46,8 +41,8 @@ pub fn display_state(
                 format.bitrate_kbps,
                 &format.codec,
             )];
-            if holds_device {
-                parts.push("hog ativo".to_string());
+            if let Some(seal) = seal(snapshot) {
+                parts.push(seal.to_string());
             }
             if snapshot.underruns > 0 {
                 parts.push(format!("{} underruns", snapshot.underruns));
@@ -75,6 +70,21 @@ pub fn display_state(
         is_playing: playing,
         technical_line,
     }
+}
+
+/// "hog ativo" com o device seguro no exclusivo; "compartilhado" com a faixa em uso no
+/// compartilhado, que nunca se declara bit-perfect (ADR 0003 do core).
+fn seal(snapshot: &Snapshot) -> Option<&'static str> {
+    if snapshot.hog_held {
+        return Some("hog ativo");
+    }
+    // Em Finished o device continua retido, e é quando "por que o Mac segue mudo" mais
+    // surpreende; pausado sem device, a faixa ainda está em uso.
+    let in_use = matches!(
+        snapshot.state,
+        PlayerState::Playing | PlayerState::Paused | PlayerState::Finished
+    );
+    (snapshot.output_mode == OutputMode::Shared && in_use).then_some("compartilhado")
 }
 
 #[derive(Clone, Debug, PartialEq)]
