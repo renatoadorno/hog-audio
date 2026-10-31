@@ -128,23 +128,27 @@ Para depois, com data de 11/10/2026:
 O que muda: uma opção para tocar sem tomar o device. O som passa pelo mixer do sistema, e os
 outros apps continuam tocando.
 
-Adiada em 11/10/2026: começa depois da 0.1. A análise do código já apontou dois caminhos de
-saída para o modo compartilhado:
-- o mesmo IOProc sem hog, que é simples, mas toca na velocidade errada se outro app trocar o
-  rate nominal no meio da faixa, e não segue a troca de saída (plugar o fone);
-- uma output unit (AUHAL), que converte para o que o device estiver fazendo e pode seguir a saída
-  padrão, num caminho separado do hog.
+Decidido em 31/10/2026
+([ADR 0003 do core](../rust/docs/adr/0003-modo-compartilhado-ao-lado-do-exclusivo.md), issue
+#4). O objetivo é ligar e desligar o modo exclusivo mantendo a maior qualidade possível no
+compartilhado:
+- **Saída:** o mesmo IOProc de hoje, sem tomar o hog. A AUHAL foi descartada, porque
+  resamplearia em silêncio.
+- **Rate:** o da faixa, como no exclusivo. O rate que o device não suporta continua recusado, e
+  o formato físico não é tocado. Se outro app trocar o rate, o player pausa e avisa.
+- **Volume:** o do hardware, que é o do sistema. No compartilhado, sem restaurar no fim e sem
+  aplicar o teto no Play.
+- **Troca de modo:** na hora, mantendo a posição. Por isso o seek no decodificador entra
+  primeiro.
+- **Opção:** um botão global ao lado do selo "hog", lembrado entre sessões, com o exclusivo
+  como padrão.
+- **Saída padrão:** o compartilhado a segue (plugar o fone leva o som junto); o exclusivo, não.
+- **Device perdido no compartilhado:** só quando ele some ou outro app o toma em modo
+  exclusivo. O player pausa na mesma posição; desplugar o fone não leva o som para as caixas.
+- **Volume na troca de modo:** a troca nunca muda o volume que se ouve.
 
-Em aberto:
-- O caminho de saída no modo compartilhado: sem hog, pelo mixer do macOS, e se o player ainda
-  troca o rate nominal do device ou deixa o sistema resamplear.
-- O volume: o do hardware, como hoje, ou o do sistema e do app.
-- Onde fica a opção: preferência global, por device ou um botão perto do selo "hog". Ela vale
-  na próxima faixa ou na hora, tocando.
-- O que muda na recuperação de device perdido e no `device_watch`, que hoje assumem que o app é
-  dono do device.
-- Se o modo compartilhado permite gapless, já que não há troca de rate entre faixas.
-- O que acontece com o protótipo GPUI (`apps/gpui`), que usa a API pública do core.
+Ficam de fora da 0.2: o resample, o gapless, a detecção de outros apps tocando e a opção por
+device. O protótipo GPUI acompanha a API nova, como na 0.1.
 
 ## Fase 1: biblioteca persistente
 
@@ -313,18 +317,18 @@ Proposto no protótipo, a confirmar:
 - A primeira execução oferece conectar uma conta, além de escolher pastas.
 
 Ainda em aberto:
-- Onde ficam o botão de ligar e desligar o hog e os avisos de "compartilhado" e "resample" (Fase
-  0.2).
+- Onde ficam, na disposição A, o botão do modo e o selo "compartilhado". Na tela atual, a Fase
+  0.2 os põe ao lado do selo "hog". O aviso de "resample" espera a decisão do resample.
 - Como o fundo desfocado e a capa grande aparecem fora da tela de reprodução.
 
 ## Próximo passo
 
 A Fase 0.1 (AAC e MP3) está implementada e mesclada na `main`. A 0.2, o modo exclusivo ligável,
-vem depois, com o `agente-core-audio`.
+está decidida (ADR 0003 do core, issue #4); o próximo passo é o spec e o plano.
 
 Em paralelo, sem código, o protótipo visual segue com a disposição escolhida. Falta refinar:
 - as telas do Qobuz e do Spotify: início, álbum do catálogo e busca;
-- o lugar do hog e dos avisos da Fase 0.2.
+- o lugar do botão do modo e do selo "compartilhado" na disposição A.
 
 Depois, cada fase vira um spec e um plano, começando pela biblioteca persistente (Fase 1). A
 implementação continua em SwiftUI.
