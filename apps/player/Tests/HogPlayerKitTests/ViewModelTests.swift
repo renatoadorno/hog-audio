@@ -55,6 +55,9 @@ final class FakePlayer: HogPlayerProtocol, @unchecked Sendable {
     // voltar.
     var avisoAoTocar: String?
     var portaoDoPlay: DispatchSemaphore?
+    // O modo escolhido, como o engine guarda: muda mesmo quando a troca falha.
+    var modo: OutputMode = .exclusive
+    var falhaAoTrocarDeModo: Error?
 
     private func track() -> TrackFormat {
         TrackFormat(sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, channels: 2,
@@ -179,7 +182,15 @@ final class FakePlayer: HogPlayerProtocol, @unchecked Sendable {
                          underruns: 0, volumeScalar: volumeReal, muted: mudo,
                          currentIndex: indiceAtual, queueLen: UInt32(itens.count),
                          queueVersion: versaoFila, deviceSuspect: suspeitaDeDevice,
-                         problemSeq: seqProblema)
+                         problemSeq: seqProblema, outputMode: modo,
+                         hogHeld: modo == .exclusive
+                             && [.playing, .paused, .finished].contains(estado))
+    }
+    func setOutputMode(mode: OutputMode) throws {
+        lock.lock(); defer { lock.unlock() }
+        chamadas.append("modo \(mode == .shared ? "compartilhado" : "exclusivo")")
+        modo = mode
+        if let falha = falhaAoTrocarDeModo { throw falha }
     }
     func recover() throws -> Bool {
         lock.lock(); defer { lock.unlock() }

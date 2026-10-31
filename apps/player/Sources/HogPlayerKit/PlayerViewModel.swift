@@ -46,6 +46,7 @@ public final class PlayerViewModel {
     @ObservationIgnored private var serializedCommand: Task<Void, Never>?
 
     private let player: any HogPlayerProtocol
+    private let outputModePreference: OutputModePreference
     private let loadEntry: @Sendable (String) async -> QueueEntryInfo
     @ObservationIgnored private var metadata: TrackMetadata?
     @ObservationIgnored private var format: TrackFormat?
@@ -90,14 +91,22 @@ public final class PlayerViewModel {
     /// vez de enfileirar outra carga; `nil` quando nenhuma está esperando.
     @ObservationIgnored private var pendingNavigation: NavigationRequest?
 
+    /// `outputModePreference` em memória por padrão: só o app guarda a escolha no `UserDefaults`.
     public init(
         player: any HogPlayerProtocol,
+        outputModePreference: OutputModePreference = .inMemory(),
         loadEntry: @escaping @Sendable (String) async -> QueueEntryInfo = loadQueueEntry(path:),
         metadataLoader: @escaping @Sendable (URL) async -> TrackMetadata = loadMetadata(from:)
     ) {
         self.player = player
+        self.outputModePreference = outputModePreference
         self.loadEntry = loadEntry
         self.metadataLoader = metadataLoader
+        // Nada está carregado ainda: o core só registra o modo, sem tocar no device.
+        let saved = outputModePreference.load()
+        if saved != player.snapshot().outputMode {
+            try? player.setOutputMode(mode: saved)
+        }
         let snapshot = player.snapshot()
         self.display = displayState(snapshot: snapshot, metadata: nil, format: nil)
         self.clock = clockState(snapshot: snapshot)
@@ -110,7 +119,7 @@ public final class PlayerViewModel {
     }
 
     public convenience init() {
-        self.init(player: HogPlayer())
+        self.init(player: HogPlayer(), outputModePreference: .userDefaults())
     }
 
     public func startPolling() {
@@ -604,6 +613,39 @@ public final class PlayerViewModel {
             // segurança agiu, é aqui, ao fim do comando, que o slider precisa reler o valor
             // real do hardware.
             if let scalar = player.snapshot().volumeScalar {
+                volume = Double(scalar)
+            }
+            refresh()
+        }
+        serializedCommand = task
+        pendingCommand = task
+    }
+
+    /// Alterna entre o exclusivo e o compartilhado, na hora (ADR 0003 do core). Encadeado com o
+    /// transporte, porque a troca solta e toma o device. O modo alternado é o que o core tem
+    /// quando chega a vez deste comando, para cliques seguidos não se anularem pela tela velha.
+    public func toggleOutputMode() {
+        guard !shuttingDown else { return }
+        let queuedAt = ContinuousClock.now
+        let previous = serializedCommand
+        transportCommandsInFlight += 1
+        let task = Task {
+            defer { transportCommandsInFlight -= 1 }
+            await previous?.value
+            guard !shuttingDown else { return }
+            let target: OutputMode = player.snapshot().outputMode == .shared ? .exclusive : .shared
+            do {
+                try await timed("troca de modo", queuedAt: queuedAt) { [player] in
+                    try player.setOutputMode(mode: target)
+                }
+                clearErrorFromBeforeCommand()
+            } catch {
+                errorMessage = "\(error)"
+            }
+            // Mesmo recusada, a escolha fica no core: guarda-se a dele.
+            let snapshot = player.snapshot()
+            outputModePreference.save(snapshot.outputMode)
+            if let scalar = snapshot.volumeScalar {
                 volume = Double(scalar)
             }
             refresh()

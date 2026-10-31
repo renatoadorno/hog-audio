@@ -17,6 +17,21 @@ public struct DisplayState: Equatable, Sendable {
     public let canGoPrevious: Bool
     public let isPlaying: Bool
     public let technicalLine: String
+    /// O modo escolhido, que o botão ao lado do selo mostra e alterna.
+    public let outputMode: OutputMode
+    public let outputModeLabel: String
+    public let outputModeHelp: String
+}
+
+/// "hog ativo" com o device seguro no exclusivo; "compartilhado" com a faixa em uso no
+/// compartilhado, que nunca se declara bit-perfect (ADR 0003 do core).
+private func seal(snapshot: Snapshot) -> String? {
+    if snapshot.hogHeld { return "hog ativo" }
+    // Em Finished o device continua retido, e é quando "por que o Mac segue mudo" mais
+    // surpreende; pausado sem device, a faixa ainda está em uso.
+    let emUso = [.playing, .paused, .finished].contains(snapshot.state)
+    if snapshot.outputMode == .shared, emUso { return "compartilhado" }
+    return nil
 }
 
 /// Traduz o estado do engine para o que a tela mostra. É função pura de propósito: a interface
@@ -28,10 +43,7 @@ public func displayState(
     format: TrackFormat?
 ) -> DisplayState {
     let tocando = snapshot.state == .playing
-    // Em Loaded a negociação já rodou, mas o hog só é tomado no play. Em Finished o
-    // `poll_finished` do lado Rust só chama `AudioDeviceStop` — o device continua retido, e
-    // é exatamente o estado em que a surpresa de "por que o Mac segue mudo" é maior.
-    let comDevice = [.playing, .paused, .finished].contains(snapshot.state)
+    let compartilhado = snapshot.outputMode == .shared
 
     var tecnica = ""
     if let format {
@@ -43,7 +55,7 @@ public func displayState(
                 codec: format.codec
             ),
         ]
-        if comDevice { partes.append("hog ativo") }
+        if let selo = seal(snapshot: snapshot) { partes.append(selo) }
         if snapshot.underruns > 0 { partes.append("\(snapshot.underruns) underruns") }
         tecnica = partes.joined(separator: " · ")
     }
@@ -60,7 +72,14 @@ public func displayState(
             $0 > 0 || snapshot.elapsedSeconds >= 3.0
         } ?? false,
         isPlaying: tocando,
-        technicalLine: tecnica
+        technicalLine: tecnica,
+        outputMode: snapshot.outputMode,
+        outputModeLabel: compartilhado ? "Modo compartilhado" : "Modo exclusivo",
+        outputModeHelp: compartilhado
+            ? "Modo compartilhado: os outros apps tocam junto, e a reprodução nunca é "
+                + "bit-perfect. Clique para voltar ao exclusivo."
+            : "Modo exclusivo: o player toma o device só para si, bit-perfect. Clique para "
+                + "o compartilhado, em que os outros apps tocam junto."
     )
 }
 

@@ -30,17 +30,57 @@ private let tags = TrackMetadata(
     album: "Death of a Bachelor", artwork: nil
 )
 
+/// Por padrão, o exclusivo com o hog seguro nos estados em que o device fica retido.
 private func snap(
     _ state: PlayerState,
     elapsed: Double = 0,
     underruns: UInt64 = 0,
     current: UInt32? = 0,
-    queueLen: UInt32 = 1
+    queueLen: UInt32 = 1,
+    mode: OutputMode = .exclusive,
+    hogHeld: Bool? = nil
 ) -> Snapshot {
-    Snapshot(state: state, elapsedSeconds: elapsed, totalSeconds: 208.7,
-             underruns: underruns, volumeScalar: 0.5, muted: false,
-             currentIndex: current, queueLen: queueLen, queueVersion: 0,
-             deviceSuspect: false, problemSeq: 0)
+    let retido = [.playing, .paused, .finished].contains(state)
+    return Snapshot(state: state, elapsedSeconds: elapsed, totalSeconds: 208.7,
+                    underruns: underruns, volumeScalar: 0.5, muted: false,
+                    currentIndex: current, queueLen: queueLen, queueVersion: 0,
+                    deviceSuspect: false, problemSeq: 0, outputMode: mode,
+                    hogHeld: hogHeld ?? (mode == .exclusive && retido))
+}
+
+@Test func noCompartilhadoOSeloDizCompartilhadoENuncaHogNemBitPerfect() {
+    for estado in [PlayerState.playing, .paused, .finished] {
+        let d = displayState(snapshot: snap(estado, mode: .shared), metadata: tags, format: faixa)
+        #expect(d.technicalLine.contains("compartilhado"), "\(estado)")
+        #expect(!d.technicalLine.contains("hog ativo"), "\(estado)")
+        #expect(!d.technicalLine.contains("bit-perfect"), "\(estado)")
+    }
+}
+
+@Test func oSeloDoCompartilhadoSoApareceComAFaixaEmUso() {
+    let d = displayState(snapshot: snap(.loaded, mode: .shared), metadata: tags, format: faixa)
+    #expect(!d.technicalLine.contains("compartilhado"))
+}
+
+/// Pausado no compartilhado e trocado para o exclusivo: nada é tomado até o Play.
+@Test func semOHogSeguroOExclusivoNaoTemSelo() {
+    let d = displayState(snapshot: snap(.paused, hogHeld: false), metadata: tags, format: faixa)
+    #expect(!d.technicalLine.contains("hog ativo"))
+    #expect(!d.technicalLine.contains("compartilhado"))
+}
+
+@Test func oBotaoMostraOModoEscolhido() {
+    let exclusivo = displayState(snapshot: snap(.playing), metadata: tags, format: faixa)
+    #expect(exclusivo.outputMode == .exclusive)
+    #expect(exclusivo.outputModeLabel == "Modo exclusivo")
+    #expect(exclusivo.outputModeHelp.contains("compartilhado"))
+
+    let compartilhado = displayState(
+        snapshot: snap(.loaded, mode: .shared), metadata: nil, format: nil
+    )
+    #expect(compartilhado.outputMode == .shared)
+    #expect(compartilhado.outputModeLabel == "Modo compartilhado")
+    #expect(compartilhado.outputModeHelp.contains("nunca é bit-perfect"))
 }
 
 @Test func tocandoMostraPausar() {
@@ -61,7 +101,8 @@ private func snap(
     let vazio = Snapshot(state: .idle, elapsedSeconds: 0, totalSeconds: 0,
                          underruns: 0, volumeScalar: 0.5, muted: false,
                          currentIndex: nil, queueLen: 0, queueVersion: 0,
-                         deviceSuspect: false, problemSeq: 0)
+                         deviceSuspect: false, problemSeq: 0, outputMode: .exclusive,
+                         hogHeld: false)
     let d = displayState(snapshot: vazio, metadata: nil, format: nil)
     #expect(!d.canPlay)
     #expect(!d.canPause)

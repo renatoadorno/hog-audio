@@ -123,13 +123,28 @@ struct ContentView: View {
             ClockView(model: model)
             transport
             VolumeControl(model: model)
-            if !model.display.technicalLine.isEmpty {
-                Text(model.display.technicalLine)
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+            HStack(spacing: 6) {
+                if !model.display.technicalLine.isEmpty {
+                    Text(model.display.technicalLine)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                outputModeButton
             }
         }
+    }
+
+    /// Ao lado do selo: mostra o modo escolhido e alterna entre os dois.
+    private var outputModeButton: some View {
+        Button(action: model.toggleOutputMode) {
+            Image(systemName: model.display.outputMode == .shared ? "lock.open" : "lock.fill")
+                .font(.caption2)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .help(model.display.outputModeHelp)
+        .accessibilityLabel(model.display.outputModeLabel)
     }
 
     private var trackInfo: some View {
