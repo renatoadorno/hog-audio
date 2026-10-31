@@ -6,6 +6,7 @@ use coreaudio_sys::{
 };
 
 use hog_audio::engine::{DEFAULT_CEILING, DeviceReport, Engine, LoadedTrack, VolumeOutcome};
+use hog_audio::output_mode::OutputMode;
 use hog_audio::ring::aligned_read_size;
 use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, parse as parse_curve};
@@ -80,14 +81,18 @@ fn describe_format(f: &AudioStreamBasicDescription) -> String {
 /// Sem esta linha não há como saber, olhando a saída, se o que tocou passou pelo filtro ou
 /// foi entregue byte a byte — e essa é a diferença que o projeto inteiro existe para tornar
 /// explícita.
-fn print_tuning_report(curve: Option<&Curve>, lossy: bool) {
-    println!("{}", tuning_line(curve, lossy));
+fn print_tuning_report(curve: Option<&Curve>, lossy: bool, mode: OutputMode) {
+    println!("{}", tuning_line(curve, lossy, mode));
 }
 
 /// A faixa com perda nunca é chamada de bit-perfect, mesmo com o PCM do decodificador intacto
-/// (ADR 0002 do core).
-fn tuning_line(curve: Option<&Curve>, lossy: bool) -> String {
+/// (ADR 0002 do core), e o modo compartilhado também não (ADR 0003 do core).
+fn tuning_line(curve: Option<&Curve>, lossy: bool, mode: OutputMode) -> String {
     match curve {
+        None if mode == OutputMode::Shared => {
+            "afinação : desligada — saída idêntica ao decodificador (modo compartilhado)"
+                .to_string()
+        }
         None if lossy => {
             "afinação : desligada — saída idêntica ao decodificador (arquivo com perda)".to_string()
         }
@@ -103,6 +108,12 @@ fn tuning_line(curve: Option<&Curve>, lossy: bool) -> String {
             )
         }
     }
+}
+
+/// No compartilhado o volume é o do sistema, e o teto não existe: quem pediu um precisa saber.
+fn ceiling_notice(mode: OutputMode, ceiling_given: bool) -> Option<String> {
+    (mode == OutputMode::Shared && ceiling_given)
+        .then(|| "aviso    : --max-volume não tem efeito no compartilhado".to_string())
 }
 
 fn print_device_report(report: &DeviceReport) {
@@ -184,13 +195,39 @@ fn print_volume_outcome(outcome: &VolumeOutcome, explicit_request: bool, ceiling
     }
 }
 
+/// O que a aquisição fez com o volume. No compartilhado sem `--volume`, nada foi escrito: o
+/// volume é o do sistema.
+fn report_volume(engine: &Engine, options: &Options) {
+    let Some(outcome) = engine.volume_outcome() else {
+        return;
+    };
+    let explicit_request = options.volume.is_some();
+    if options.mode == OutputMode::Shared && !explicit_request {
+        if outcome.scalar < 0.0 {
+            println!("volume   : device sem controle de volume");
+        } else {
+            println!(
+                "volume   : {} (o do sistema; sem teto no compartilhado)",
+                describe_volume_outcome(&outcome)
+            );
+        }
+    } else {
+        print_volume_outcome(&outcome, explicit_request, options.ceiling);
+    }
+    if let Some(notice) = ceiling_notice(options.mode, options.ceiling_given) {
+        println!("{notice}");
+    }
+}
+
 fn usage() -> i32 {
     eprint!(
-        "uso: hog-audio [--info] [--volume V] [--max-volume V] [--tuning CURVA]\n\
+        "uso: hog-audio [--info] [--shared] [--volume V] [--max-volume V] [--tuning CURVA]\n\
          \x20              [--dump ARQUIVO] [--start-at N] <arquivo>\n\n\
          \x20 Reproduz o arquivo tomando o DAC em modo exclusivo, travado no sample\n\
          \x20 rate e no bit depth do próprio arquivo. Ctrl+C interrompe.\n\n\
          \x20 --info          mostra o que seria negociado, sem tocar no device\n\
+         \x20 --shared        toca sem tomar o device: os outros apps tocam junto, no\n\
+         \x20                 rate da faixa, e a saída nunca é bit-perfect\n\
          \x20 --volume V      volume da reprodução: 35, 35% ou -18dB\n\
          \x20 --max-volume V  teto aplicado quando --volume é omitido (padrão 50%)\n\
          \x20 --tuning CURVA  aplica a curva de afinação; sem isto a saída é bit-perfect\n\
@@ -198,7 +235,8 @@ fn usage() -> i32 {
          \x20 --pause-at N    no modo dump, simula uma pausa depois de N frames\n\
          \x20 --start-at N    começa no frame N do arquivo, contado no rate dele\n\n\
          \x20 O volume é ajustado depois de tomar o device e antes de sair som, e é\n\
-         \x20 devolvido ao valor anterior ao terminar.\n"
+         \x20 devolvido ao valor anterior ao terminar. No compartilhado, o volume é o\n\
+         \x20 do sistema: só --volume o muda, e nada é devolvido.\n"
     );
     2
 }
@@ -212,6 +250,8 @@ struct Options {
     pause_at: Option<usize>,
     tuning: Option<Curve>,
     start_at: Option<u64>,
+    mode: OutputMode,
+    ceiling_given: bool,
 }
 
 fn parse_args() -> Result<Options, i32> {
@@ -225,6 +265,8 @@ fn parse_args() -> Result<Options, i32> {
         pause_at: None,
         tuning: None,
         start_at: None,
+        mode: OutputMode::Exclusive,
+        ceiling_given: false,
     };
 
     let mut i = 0;
@@ -232,6 +274,7 @@ fn parse_args() -> Result<Options, i32> {
         let arg = args[i].clone();
         match arg.as_str() {
             "--info" => options.info_only = true,
+            "--shared" => options.mode = OutputMode::Shared,
             "-h" | "--help" => return Err(usage()),
             "--dump" => {
                 i += 1;
@@ -308,6 +351,7 @@ fn parse_args() -> Result<Options, i32> {
                     return Err(2);
                 } else {
                     options.ceiling = parsed.value;
+                    options.ceiling_given = true;
                 }
             }
             _ if options.path.is_empty() => options.path = arg,
@@ -339,6 +383,7 @@ fn run() -> i32 {
     let engine = Engine::new();
     engine.set_requested_volume(options.volume.clone(), options.ceiling);
     engine.set_tuning(options.tuning.clone());
+    engine.set_output_mode(options.mode);
 
     let track = match engine.load(&options.path) {
         Ok(track) => track,
@@ -349,10 +394,17 @@ fn run() -> i32 {
     };
 
     print_track_report(&options.path, &track);
+    if options.mode == OutputMode::Shared {
+        println!("modo     : compartilhado — os outros apps tocam junto; nunca bit-perfect");
+    }
     if let Some(report) = engine.device_report() {
         print_device_report(&report);
     }
-    print_tuning_report(engine.tuning().as_ref(), track.bit_depth.is_none());
+    print_tuning_report(
+        engine.tuning().as_ref(),
+        track.bit_depth.is_none(),
+        options.mode,
+    );
     if options.info_only {
         return 0;
     }
@@ -369,22 +421,14 @@ fn run() -> i32 {
     }
 
     if let Some(path) = options.dump.as_ref() {
-        return run_dump(
-            &engine,
-            path,
-            options.volume.is_some(),
-            options.ceiling,
-            options.pause_at,
-        );
+        return run_dump(&engine, path, &options);
     }
 
     if let Err(error) = engine.play() {
         eprintln!("erro: {error}");
         return 1;
     }
-    if let Some(outcome) = engine.volume_outcome() {
-        print_volume_outcome(&outcome, options.volume.is_some(), options.ceiling);
-    }
+    report_volume(&engine, &options);
     println!(
         "tocando  : {:.1} s — Ctrl+C interrompe",
         track.total_seconds
@@ -422,20 +466,19 @@ fn run() -> i32 {
     if lost_device {
         return 1;
     }
-    println!("fim      : device restaurado");
+    match options.mode {
+        OutputMode::Exclusive => println!("fim      : device restaurado"),
+        // O rate só volta se o device ainda estiver no que o player pôs.
+        OutputMode::Shared => println!("fim      : device solto"),
+    }
     if by_user { 130 } else { 0 }
 }
 
 /// Consome o ring exatamente como o IOProc faria, mas grava em disco. O pipeline é o mesmo —
 /// decodificador, ring buffer, alinhamento de frame — porque um atalho que apenas
 /// decodificasse pularia justamente as partes onde estiveram os bugs mais caros.
-fn run_dump(
-    engine: &Engine,
-    path: &str,
-    explicit_request: bool,
-    ceiling: f64,
-    pause_at: Option<usize>,
-) -> i32 {
+fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
+    let pause_at = options.pause_at;
     let (playback, client) = match engine.start_offline() {
         Ok(pair) => pair,
         Err(error) => {
@@ -445,9 +488,7 @@ fn run_dump(
     };
     // O dump adquire o device e aplica o volume de verdade, igual à reprodução: omitir esta
     // linha esconderia algo que de fato aconteceu no hardware.
-    if let Some(outcome) = engine.volume_outcome() {
-        print_volume_outcome(&outcome, explicit_request, ceiling);
-    }
+    report_volume(engine, options);
 
     let mut file = match std::fs::File::create(path) {
         Ok(file) => file,
@@ -510,7 +551,7 @@ mod tests {
     #[test]
     fn sem_afinacao_o_arquivo_sem_perda_sai_bit_perfect() {
         assert_eq!(
-            tuning_line(None, false),
+            tuning_line(None, false, OutputMode::Exclusive),
             "afinação : desligada — saída bit-perfect"
         );
     }
@@ -520,8 +561,29 @@ mod tests {
     #[test]
     fn sem_afinacao_a_faixa_com_perda_nao_se_diz_bit_perfect() {
         assert_eq!(
-            tuning_line(None, true),
+            tuning_line(None, true, OutputMode::Exclusive),
             "afinação : desligada — saída idêntica ao decodificador (arquivo com perda)"
+        );
+    }
+
+    // ADR 0003 do core: o compartilhado nunca se declara bit-perfect, porque outro som pode
+    // entrar a qualquer momento.
+    #[test]
+    fn no_compartilhado_nenhuma_faixa_se_diz_bit_perfect() {
+        for lossy in [false, true] {
+            let linha = tuning_line(None, lossy, OutputMode::Shared);
+            assert!(!linha.contains("bit-perfect"), "{linha}");
+            assert!(linha.contains("compartilhado"), "{linha}");
+        }
+    }
+
+    #[test]
+    fn o_teto_so_e_aviso_no_compartilhado_quando_foi_pedido() {
+        assert_eq!(ceiling_notice(OutputMode::Exclusive, true), None);
+        assert_eq!(ceiling_notice(OutputMode::Shared, false), None);
+        assert!(
+            ceiling_notice(OutputMode::Shared, true)
+                .is_some_and(|aviso| aviso.contains("--max-volume"))
         );
     }
 }
