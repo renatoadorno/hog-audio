@@ -20,13 +20,17 @@ use crate::device::{
 };
 use crate::device_watch::WatchState;
 use crate::format::{self, Decision, SampleRateRange};
+use crate::output_mode::OutputMode;
 use crate::playback::Playback;
-use crate::recovery::{LiveSignals, Problem, describe, request_applies, verdict};
+use crate::recovery::{LiveSignals, Problem, describe, request_applies, shared_verdict, verdict};
 use crate::source::AudioSource;
 use crate::status::SharedStatus;
 use crate::timings::{Phase, PhaseTimings, TimingLog};
 use crate::transitions::{Command, PlayerState, next_state};
 use crate::volume::{VolumeRequest, VolumeUnit, apply_ceiling};
+
+mod shared;
+use shared::SharedSession;
 
 /// O mesmo padrão da CLI: sem `--volume` explícito, o device é baixado para no máximo isto.
 pub const DEFAULT_CEILING: f64 = 0.5;
@@ -167,8 +171,19 @@ struct EngineInner {
     /// O device em que o volume foi pedido. `None` vale para qualquer um (o `--volume`).
     volume_uid: Option<String>,
     tuning: Option<Curve>,
-    /// O frame do arquivo em que o próximo Play a partir de Loaded começa.
+    /// O frame do arquivo em que o próximo Play a partir de Loaded começa, ou o de quem ficou
+    /// pausado sem device.
     start_frame: u64,
+    /// O frame do arquivo em que a reprodução atual começou.
+    origin_frame: u64,
+    /// O modo escolhido; o que está em vigor é o do device retido.
+    mode: OutputMode,
+    /// O rate de antes do player, guardado na primeira aquisição no compartilhado. Atravessa as
+    /// faixas, para a soltura final devolver o rate de antes de tudo.
+    shared_session: Option<SharedSession>,
+    /// No compartilhado, outro app trocou o rate e o player pausou: o aviso já saiu, e o
+    /// próximo Play impõe o rate de novo.
+    rate_changed_outside: bool,
     ceiling: f64,
     volume_outcome: Option<VolumeOutcome>,
     queue: Vec<QueueEntry>,
@@ -210,6 +225,10 @@ impl Engine {
                 volume_uid: None,
                 tuning: None,
                 start_frame: 0,
+                origin_frame: 0,
+                mode: OutputMode::Exclusive,
+                shared_session: None,
+                rate_changed_outside: false,
                 ceiling: DEFAULT_CEILING,
                 volume_outcome: None,
                 queue: Vec::new(),
@@ -358,22 +377,26 @@ impl Engine {
         // Reaproveitar exige confirmar ao vivo que o device continua vivo e nosso: o auto-avanço
         // e a navegação passam por aqui, e nenhum deles pode seguir tocando em outro device por
         // conta própria.
-        let held_device = {
+        let (held_device, mode) = {
             let mut inner = self.lock();
+            let mode = inner.mode;
             if inner.hogged.is_some() {
                 if let Some(problem) = self.live_problem(&inner) {
                     let message = self.handle_device_loss(&mut inner, problem);
                     // A faixa pedida fica carregada, sem device: a remoção já moveu a fila para
-                    // ela, e o Play seguinte tem de tocar o que a tela mostra.
+                    // ela, e o Play seguinte tem de tocar o que a tela mostra. No compartilhado a
+                    // perda pausa a faixa anterior, mas a carregada é outra e começa do zero.
                     inner.path = Some(path.to_string());
                     inner.source = Some(source);
                     inner.start_frame = 0;
+                    inner.state = PlayerState::Loaded;
                     self.status.set_track(total_frames, file_format.sample_rate);
+                    self.status.set_state(PlayerState::Loaded);
                     return Err(LoadFailure::DeviceLost(message));
                 }
-                inner.device.clone()
+                (inner.device.clone(), mode)
             } else {
-                None
+                (None, mode)
             }
         };
 
@@ -384,7 +407,7 @@ impl Engine {
             Some(device) => device,
             None => query_default_output_device().map_err(LoadFailure::Device)?,
         };
-        let decision = negotiate_on(&device, &file_format).map_err(LoadFailure::Track)?;
+        let decision = negotiate_on(&device, &file_format, mode).map_err(LoadFailure::Track)?;
 
         let mut inner = self.lock();
         // `teardown` só limpa os campos da faixa carregada; soltar o device é
@@ -600,13 +623,21 @@ impl Engine {
         let mut inner = self.lock();
         self.status.set_device_suspect(false);
         let problem = self.live_problem(&inner)?;
+        // Só o compartilhado produz este, e ele pausa sem soltar o device.
+        if problem == Problem::RateChanged {
+            return self.pause_for_rate_change(&mut inner);
+        }
         Some(self.handle_device_loss(&mut inner, problem))
     }
 
     /// O veredito ao vivo do device retido: `None` se nada está retido ou se ele continua
-    /// como a aquisição o deixou.
+    /// como a aquisição o deixou. Cada modo tem o seu.
     fn live_problem(&self, inner: &EngineInner) -> Option<Problem> {
         let hogged = inner.hogged.as_ref()?;
+        if let Some(baseline) = hogged.shared_baseline() {
+            let signals = self.probe.signals(hogged.device_id(), hogged.stream_id());
+            return shared_verdict(&signals, &baseline);
+        }
         let baseline = hogged.baseline()?;
         let signals = self.probe.signals(hogged.device_id(), hogged.stream_id());
         verdict(&signals, &baseline)
@@ -633,6 +664,10 @@ impl Engine {
     }
 
     fn handle_device_loss(&self, inner: &mut EngineInner, problem: Problem) -> String {
+        // No compartilhado a perda pausa na mesma posição, em vez de parar.
+        if holding_shared(inner) {
+            return self.lose_shared_device(inner, problem);
+        }
         self.release_lost_device(inner);
         let app = match problem {
             Problem::HogLost { owner } if owner > 0 => process_name(owner),
@@ -670,7 +705,11 @@ impl Engine {
             return;
         }
         inner.last_live_check = Some(Instant::now());
-        if self.live_problem(inner).is_some() {
+        // O rate trocado por fora que já pausou o player não é suspeita de novo até o Play.
+        let new_problem = self.live_problem(inner).is_some_and(|problem| {
+            !(inner.rate_changed_outside && problem == Problem::RateChanged)
+        });
+        if new_problem {
             self.status.set_device_suspect(true);
         } else if stalled {
             // Rearma: se continuar parado, confere de novo depois de outro `STALL_LIMIT`.
@@ -717,13 +756,16 @@ impl Engine {
         {
             return;
         }
-        inner.volume = Some(VolumeRequest {
-            valid: true,
-            unit: VolumeUnit::Percent,
-            value: scalar as f64,
-            reason: String::new(),
-        });
-        inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
+        // No compartilhado o volume é o do sistema: mudado por fora, a tela só acompanha.
+        if !holding_shared(inner) {
+            inner.volume = Some(VolumeRequest {
+                valid: true,
+                unit: VolumeUnit::Percent,
+                value: scalar as f64,
+                reason: String::new(),
+            });
+            inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
+        }
         self.status.set_volume(scalar);
     }
 
@@ -757,6 +799,13 @@ impl Engine {
 
         match inner.state {
             PlayerState::Playing => return Ok(()), // idempotente: duplo clique no botão
+            // Pausado sem device: o compartilhado soltou o device e guardou a posição. Este Play
+            // adquire a saída padrão.
+            PlayerState::Paused if inner.hogged.is_none() => {
+                let from = inner.start_frame;
+                self.start_common(&mut inner, true, from)?;
+            }
+            PlayerState::Paused if holding_shared(&inner) => self.resume_shared(&mut inner)?,
             PlayerState::Paused => match self.live_problem(&inner) {
                 None => {
                     // O device já deveria estar retido neste estado; sem ele, o problema não é o
@@ -770,7 +819,7 @@ impl Engine {
                 // Mudou enquanto pausado: o Mac dormiu, outro app mexeu no formato. Recomeça
                 // do zero no mesmo device. Se a partida falhar, o device já foi solto, e ficar
                 // pausado sem ele seria um beco sem saída.
-                Some(Problem::FormatChanged) => {
+                Some(Problem::FormatChanged | Problem::RateChanged) => {
                     if let Err(failure) = self.start_common(&mut inner, true, 0) {
                         self.enter_device_lost_state(&mut inner);
                         return Err(failure);
@@ -830,7 +879,7 @@ impl Engine {
         // Sob suspeita, o device pode já ser de outro app: o pedido fica guardado para a
         // próxima aquisição, sem escrever nele.
         let suspect = self.status.device_suspect();
-        match inner.hogged.as_mut().filter(|_| !suspect) {
+        let applied_shared = match inner.hogged.as_mut().filter(|_| !suspect) {
             Some(hogged) => {
                 // Interativa: o device já está configurado e estável aqui, então esta escrita
                 // confere na hora em vez de esperar 30 ms como a da aquisição. O slider chama
@@ -841,10 +890,18 @@ impl Engine {
                 } else {
                     self.status.set_volume(scalar);
                 }
+                hogged.is_shared()
             }
             None => {
                 self.status.set_volume(scalar);
+                false
             }
+        };
+        // No compartilhado o pedido aplicado está consumido: a próxima faixa não o escreve de
+        // novo por cima do que o teclado mudar até lá.
+        if applied_shared {
+            inner.volume = None;
+            inner.volume_uid = None;
         }
         Ok(())
     }
@@ -876,10 +933,30 @@ impl Engine {
     pub fn shutdown(&self) -> Result<(), String> {
         let mut inner = self.lock();
         let restore = self.stop_and_release(&mut inner);
+        // A soltura final do compartilhado: fechar, limpar a fila ou remover a última faixa.
+        let shared_rate = self.end_shared_session(&mut inner);
         self.teardown(&mut inner);
         inner.state = PlayerState::Idle;
         self.status.set_state(PlayerState::Idle);
-        restore
+        restore.and(shared_rate)
+    }
+
+    /// Escolhe o modo das próximas aquisições. A negociação feita para o outro modo é
+    /// esquecida, e a próxima partida negocia de novo com a saída padrão.
+    pub fn set_output_mode(&self, mode: OutputMode) {
+        let mut inner = self.lock();
+        if inner.mode == mode {
+            return;
+        }
+        inner.mode = mode;
+        if inner.hogged.is_none() {
+            inner.device = None;
+            inner.decision = None;
+        }
+    }
+
+    pub fn output_mode(&self) -> OutputMode {
+        self.lock().mode
     }
 
     /// `from_frame` é o frame do arquivo em que a produtora começa a ler.
@@ -889,6 +966,21 @@ impl Engine {
         attach_io_proc: bool,
         from_frame: u64,
     ) -> Result<(), PlayFailure> {
+        let started = self.start_playback(inner, attach_io_proc, from_frame);
+        // Uma partida que falhou no compartilhado deixa o device como estava antes do player.
+        if started.is_err() {
+            let _ = self.end_shared_session(inner);
+        }
+        started
+    }
+
+    fn start_playback(
+        &self,
+        inner: &mut EngineInner,
+        attach_io_proc: bool,
+        from_frame: u64,
+    ) -> Result<(), PlayFailure> {
+        let mode = inner.mode;
         // Incondicional, mesmo vindo de Loaded (onde nada está retido — vira no-op). O match
         // de `play()` só chega aqui a partir de Loaded ou Finished; vindo de Finished um
         // HoggedDevice antigo pode continuar registrado (o fim da faixa só chama
@@ -916,38 +1008,43 @@ impl Engine {
         // faixa, que não pode ser marcada como falha por isso.
         if inner.device.is_none() || inner.decision.is_none() {
             let device = query_default_output_device().map_err(PlayFailure::Device)?;
-            let decision = negotiate_on(&device, &file_format).map_err(PlayFailure::Device)?;
+            let decision =
+                negotiate_on(&device, &file_format, mode).map_err(PlayFailure::Device)?;
             inner.device = Some(device);
             inner.decision = Some(decision);
         }
 
-        // Um volume pedido para outro device não vale neste: vira o teto.
+        // Um volume pedido para outro device não vale neste: vira o teto. No compartilhado não
+        // há teto, e o pedido só some: o volume fica o do sistema.
         let volume_elsewhere = match (inner.volume_uid.as_deref(), inner.device.as_ref()) {
             (Some(uid), Some(device)) if !request_applies(Some(uid), &device.uid) => {
                 Some(device.name.clone())
             }
             _ => None,
         };
-        let volume_warning = volume_elsewhere.map(|name| {
+        let volume_warning = volume_elsewhere.and_then(|name| {
             inner.volume = None;
             inner.volume_uid = None;
-            format!(
-                "a saída agora é {name}: o volume pedido era para outro device e voltou ao \
-                 teto de {:.0}%",
-                inner.ceiling * 100.0
-            )
+            (mode == OutputMode::Exclusive).then(|| {
+                format!(
+                    "a saída agora é {name}: o volume pedido era para outro device e voltou ao \
+                     teto de {:.0}%",
+                    inner.ceiling * 100.0
+                )
+            })
         });
+        // No compartilhado, o pedido explícito vale uma vez: aplicado, está consumido.
+        let consumes_request = mode == OutputMode::Shared && inner.volume.is_some();
 
-        // Os dados que o resto da função precisa são copiados aqui para que os empréstimos
-        // de `inner` terminem antes das atribuições no fim: sem isso o verificador de
-        // empréstimos recusa a função.
+        // Copiados para que `inner` fique livre: a sessão do compartilhado é gravada logo
+        // depois da aquisição, antes de qualquer outra falha poder acontecer.
         let device = inner
             .device
-            .as_ref()
+            .clone()
             .ok_or_else(|| PlayFailure::State("device não consultado".to_string()))?;
         let decision = inner
             .decision
-            .as_ref()
+            .clone()
             .ok_or_else(|| PlayFailure::State("formato não negociado".to_string()))?;
 
         let acquiring = Instant::now();
@@ -962,9 +1059,17 @@ impl Engine {
             .map(|watch| (watch.device_generation(), volume_generation(watch)));
         let mut hogged = HoggedDevice::with_watch(watch.clone());
         let physical = device.physical_formats[decision.physical_format_index as usize];
-        hogged
-            .acquire(device, decision.sample_rate, &physical)
-            .map_err(PlayFailure::Device)?;
+        let acquired = match mode {
+            OutputMode::Exclusive => hogged.acquire(&device, decision.sample_rate, &physical),
+            OutputMode::Shared => {
+                let acquired = hogged.acquire_shared(&device, decision.sample_rate, &physical);
+                if let Some(rate_before) = hogged.shared_rate_before() {
+                    self.record_shared_session(inner, &device, rate_before, decision.sample_rate);
+                }
+                acquired
+            }
+        };
+        acquired.map_err(PlayFailure::Device)?;
         self.timings.record(Phase::Acquire, acquiring);
 
         // Dali em diante, nenhum erro pode propagar com um `?` solto: `hogged` ainda é local,
@@ -980,13 +1085,20 @@ impl Engine {
         // publicação no `SharedStatus` fica para o fim da função — ver o comentário perto de
         // `self.status.set_volume` mais abaixo.
         let applying_volume = Instant::now();
-        let volume_start =
-            match begin_apply_volume(&mut hogged, device, inner.volume.as_ref(), inner.ceiling) {
-                Ok(start) => start,
-                Err(error) => {
-                    return Err(PlayFailure::Device(finish_with_error(hogged, error)));
-                }
-            };
+        let volume_started = match mode {
+            OutputMode::Exclusive => {
+                begin_apply_volume(&mut hogged, &device, inner.volume.as_ref(), inner.ceiling)
+            }
+            OutputMode::Shared => {
+                shared::begin_apply_shared_volume(&mut hogged, &device, inner.volume.as_ref())
+            }
+        };
+        let volume_start = match volume_started {
+            Ok(start) => start,
+            Err(error) => {
+                return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+            }
+        };
         self.timings.record(Phase::Volume, applying_volume);
 
         let stream = hogged.stream_format();
@@ -1154,7 +1266,13 @@ impl Engine {
         let (_, muted) = self.probe.volume(hogged.device_id());
         self.status.set_muted(muted.unwrap_or(false));
         inner.volume_outcome = Some(outcome);
+        if consumes_request {
+            inner.volume = None;
+            inner.volume_uid = None;
+        }
+        inner.origin_frame = from_frame;
         inner.start_frame = 0;
+        inner.rate_changed_outside = false;
         inner.client = Some(client);
         inner.hogged = Some(hogged);
         inner.playback = Some(playback);
@@ -1265,7 +1383,13 @@ impl Drop for Engine {
     fn drop(&mut self) {
         let mut inner = self.lock();
         let _ = self.stop_and_release(&mut inner);
+        let _ = self.end_shared_session(&mut inner);
     }
+}
+
+/// O device retido é do modo compartilhado.
+fn holding_shared(inner: &EngineInner) -> bool {
+    inner.hogged.as_ref().is_some_and(HoggedDevice::is_shared)
 }
 
 /// Onde a próxima partida começa. Só a faixa carregada guarda posição: tocar de novo depois do
@@ -1284,12 +1408,22 @@ fn volume_generation(watch: &WatchState) -> u64 {
 }
 
 /// A negociação da carga e a do Play depois de perder o device são a mesma: a diferença é só
-/// como cada uma classifica a recusa. `Err` traz o motivo.
+/// como cada uma classifica a recusa. `Err` traz o motivo. No compartilhado o formato físico
+/// não é tocado, e só o atual entra.
 fn negotiate_on(
     device: &OutputDevice,
     file_format: &format::FileFormat,
+    mode: OutputMode,
 ) -> Result<Decision, String> {
-    let decision = format::negotiate(file_format, &device.caps);
+    let decision = match mode {
+        OutputMode::Exclusive => format::negotiate(file_format, &device.caps),
+        OutputMode::Shared => {
+            let family = device
+                .current_family
+                .ok_or("não consegui ler o formato atual do device")?;
+            format::negotiate(file_format, &format::shared_caps(&device.caps, family))
+        }
+    };
     if decision.play {
         Ok(decision)
     } else {
@@ -1566,19 +1700,7 @@ pub(crate) fn begin_apply_volume(
     ceiling: f64,
 ) -> Result<VolumeStart, String> {
     if let Some(request) = request {
-        let scalar = match request.unit {
-            VolumeUnit::Percent => request.value as f32,
-            VolumeUnit::Decibels => hogged
-                .decibels_to_scalar(request.value)
-                .ok_or("este device não converte decibéis; use porcentagem")?,
-        };
-        let pending = hogged.begin_volume(scalar)?;
-        return Ok(VolumeStart::Pending {
-            pending,
-            explicit: true,
-            previous_scalar: device.volume,
-            current: device.volume,
-        });
+        return begin_explicit_volume(hogged, device, request);
     }
 
     if device.volume < 0.0 {
@@ -1623,6 +1745,27 @@ pub(crate) fn begin_apply_volume(
             hogged, current, &error,
         ))),
     }
+}
+
+/// O pedido explícito, igual nos dois modos: escrito agora e conferido antes do start.
+fn begin_explicit_volume(
+    hogged: &mut HoggedDevice,
+    device: &OutputDevice,
+    request: &VolumeRequest,
+) -> Result<VolumeStart, String> {
+    let scalar = match request.unit {
+        VolumeUnit::Percent => request.value as f32,
+        VolumeUnit::Decibels => hogged
+            .decibels_to_scalar(request.value)
+            .ok_or("este device não converte decibéis; use porcentagem")?,
+    };
+    let pending = hogged.begin_volume(scalar)?;
+    Ok(VolumeStart::Pending {
+        pending,
+        explicit: true,
+        previous_scalar: device.volume,
+        current: device.volume,
+    })
 }
 
 /// A segunda metade: confere a escrita de `begin_apply_volume` e lê o que o device assumiu.
@@ -1754,16 +1897,21 @@ pub(crate) mod testing {
         engine_retendo_em(estado, &crate::fixtures::path("t44_16.flac"))
     }
 
+    /// Uma sonda que começa com estes sinais e com o volume em 50%, sem mudo.
+    pub(crate) fn sonda(sinais: LiveSignals) -> SondaFalsa {
+        SondaFalsa {
+            sinais: Arc::new(Mutex::new(sinais)),
+            leituras: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            volume: Arc::new(Mutex::new((Some(0.5), Some(false)))),
+            leituras_de_volume: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        }
+    }
+
     pub(crate) fn engine_retendo_em(
         estado: PlayerState,
         caminho: &str,
     ) -> (Engine, SondaFalsa, Arc<WatchState>) {
-        let sonda = SondaFalsa {
-            sinais: Arc::new(Mutex::new(sinais_ok())),
-            leituras: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            volume: Arc::new(Mutex::new((Some(0.5), Some(false)))),
-            leituras_de_volume: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        };
+        let sonda = sonda(sinais_ok());
         let engine = Engine::with_probe(Box::new(sonda.clone()));
         let watch = Arc::new(WatchState::new());
         engine.hold_for_test(

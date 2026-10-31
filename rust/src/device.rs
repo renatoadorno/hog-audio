@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::device_watch::{WatchState, Watched};
-use crate::format::{DeviceCaps, PhysicalFormatDesc, SampleRateRange, SampleType};
-use crate::recovery::{Baseline, LiveSignals, PhysicalFormat};
+use crate::format::{DeviceCaps, FormatFamily, PhysicalFormatDesc, SampleRateRange, SampleType};
+use crate::recovery::{Baseline, LiveSignals, PhysicalFormat, SharedBaseline};
 
 const SCOPE_GLOBAL: u32 = kAudioObjectPropertyScopeGlobal;
 const SCOPE_OUTPUT: u32 = kAudioObjectPropertyScopeOutput;
@@ -34,6 +34,8 @@ pub struct OutputDevice {
     pub physical_formats: Vec<AudioStreamBasicDescription>,
     pub nominal_rate: f64,
     pub volume: f32, // negativo quando o device não expõe volume
+    /// O formato físico em uso agora, sem o rate: é o único que o compartilhado negocia.
+    pub current_family: Option<FormatFamily>,
 }
 
 fn same_rate(a: f64, b: f64) -> bool {
@@ -51,6 +53,48 @@ fn device_gone(status: OSStatus) -> bool {
 /// espera o teto.
 fn may_restore(hogged: bool, alive: bool, owner: Option<pid_t>, me: pid_t) -> bool {
     hogged && alive && owner == Some(me)
+}
+
+/// No compartilhado, a soltura final só devolve o rate original a um device vivo, sem dono do
+/// hog e ainda no rate que o player pôs: quem trocou o rate depois, como uma DAW, fez de
+/// propósito.
+fn may_restore_shared_rate(
+    alive: bool,
+    owner: Option<pid_t>,
+    live_rate: f64,
+    imposed_rate: f64,
+    original_rate: f64,
+) -> bool {
+    alive
+        && owner == Some(-1)
+        && same_rate(live_rate, imposed_rate)
+        && !same_rate(original_rate, imposed_rate)
+}
+
+/// A soltura final do modo compartilhado: devolve o rate de antes do player, se ainda couber.
+/// Formato e volume nunca são restaurados no compartilhado.
+pub fn restore_shared_rate(
+    device: AudioObjectID,
+    original_rate: f64,
+    imposed_rate: f64,
+) -> Result<(), String> {
+    let address = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
+    let live_rate = get_property::<f64>(device, &address).unwrap_or(0.0);
+    if !may_restore_shared_rate(
+        crate::device_watch::is_alive(device),
+        hog_owner(device),
+        live_rate,
+        imposed_rate,
+        original_rate,
+    ) {
+        return Ok(());
+    }
+    if set_property(device, &address, &original_rate) != 0
+        || !wait_for_rate(device, original_rate, None)
+    {
+        return Err("não consegui devolver o sample rate original ao device".to_string());
+    }
+    Ok(())
 }
 
 /// O erro de quando outro app já tem o device em modo exclusivo.
@@ -256,6 +300,13 @@ pub fn query_default_output_device() -> Result<OutputDevice, String> {
         &property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT),
     )
     .unwrap_or(-1.0);
+    let current_family = get_property::<AudioStreamBasicDescription>(
+        stream_id,
+        &property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL),
+    )
+    .ok()
+    .filter(|format| format.mFormatID == kAudioFormatLinearPCM)
+    .map(|format| format_family(&format));
 
     Ok(OutputDevice {
         id,
@@ -266,7 +317,20 @@ pub fn query_default_output_device() -> Result<OutputDevice, String> {
         physical_formats,
         nominal_rate,
         volume,
+        current_family,
     })
+}
+
+fn format_family(format: &AudioStreamBasicDescription) -> FormatFamily {
+    FormatFamily {
+        sample_type: if format.mFormatFlags & kAudioFormatFlagIsFloat != 0 {
+            SampleType::Float
+        } else {
+            SampleType::Integer
+        },
+        bits_per_channel: format.mBitsPerChannel,
+        channels: format.mChannelsPerFrame,
+    }
 }
 
 /// Quem tem o hog do device agora: −1 é ninguém; `None`, leitura que falhou.
@@ -360,6 +424,13 @@ pub struct HoggedDevice {
     /// O device como ficou no fim da aquisição, lido do HAL: é contra isto que a perda é
     /// julgada.
     baseline: Option<Baseline>,
+    /// Segura o device no compartilhado, desde o começo de `acquire_shared`. Com isto, `restore`
+    /// nunca escreve no device, mesmo se a aquisição parou no meio.
+    shared: bool,
+    /// O mesmo, no modo compartilhado (`acquire_shared`), em que não há hog nem pid.
+    shared_baseline: Option<SharedBaseline>,
+    /// No compartilhado, o rate que o device tinha antes desta aquisição, assim que lido.
+    shared_rate_before: Option<f64>,
     /// Os listeners do device, para as esperas acordarem na notificação.
     watch: Option<Arc<WatchState>>,
 }
@@ -389,6 +460,9 @@ impl HoggedDevice {
             original_virtual: AudioStreamBasicDescription::default(),
             saved_formats: false,
             baseline: None,
+            shared: false,
+            shared_baseline: None,
+            shared_rate_before: None,
             watch: None,
         }
     }
@@ -408,8 +482,30 @@ impl HoggedDevice {
         hogged
     }
 
+    /// Como `with_baseline_for_test`, para o modo compartilhado.
+    #[cfg(test)]
+    pub(crate) fn with_shared_baseline_for_test(baseline: SharedBaseline) -> Self {
+        let mut held = Self::new();
+        held.shared = true;
+        held.shared_baseline = Some(baseline);
+        held
+    }
+
     pub fn device_id(&self) -> AudioObjectID {
         self.device_id
+    }
+
+    pub fn shared_baseline(&self) -> Option<SharedBaseline> {
+        self.shared_baseline
+    }
+
+    /// Segura o device no compartilhado, sem o hog.
+    pub fn is_shared(&self) -> bool {
+        self.shared
+    }
+
+    pub fn shared_rate_before(&self) -> Option<f64> {
+        self.shared_rate_before
     }
 
     pub fn stream_id(&self) -> AudioObjectID {
@@ -580,6 +676,113 @@ impl HoggedDevice {
         };
         self.baseline = Some(Baseline {
             pid: me,
+            nominal_rate,
+            physical: PhysicalFormat::from_asbd(&physical),
+        });
+        Ok(())
+    }
+
+    /// Segura o device no modo compartilhado (ADR 0003 do core): troca só o rate, sem tomar o
+    /// hog e sem gravar formato nenhum. `physical` é o formato que a negociação escolheu, e o
+    /// device tem de estar nele. Sem o hog, `restore` não escreve nada: a soltura deste device
+    /// só para e destrói o IOProc.
+    pub fn acquire_shared(
+        &mut self,
+        device: &OutputDevice,
+        rate: f64,
+        physical: &AudioStreamBasicDescription,
+    ) -> Result<(), String> {
+        if self.device_id != kAudioObjectUnknown {
+            return Err("este device já foi tomado por esta instância".to_string());
+        }
+        self.device_id = device.id;
+        self.stream_id = device.stream_id;
+        self.shared = true;
+
+        // Antes de qualquer escrita: nenhuma cai num device que outro processo segura.
+        let me = std::process::id() as pid_t;
+        match hog_owner(self.device_id) {
+            Some(owner) if owner == me => {
+                return Err("este processo já tem o device em modo exclusivo".to_string());
+            }
+            Some(owner) if owner > 0 => {
+                return Err(hog_busy_message(owner, process_name(owner).as_deref()));
+            }
+            Some(_) => {}
+            None => {
+                return Err("não consegui ler quem usa o device em modo exclusivo".to_string());
+            }
+        }
+
+        let rate_address = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
+        let live_rate = get_property::<f64>(self.device_id, &rate_address).map_err(|_| {
+            "não consegui ler o sample rate atual do device para poder restaurá-lo depois"
+                .to_string()
+        })?;
+        self.shared_rate_before = Some(live_rate);
+
+        if !same_rate(live_rate, rate) {
+            let status = set_property(self.device_id, &rate_address, &rate);
+            if status != 0 {
+                return Err(format!(
+                    "o device recusou o sample rate: {}",
+                    os_status_text(status)
+                ));
+            }
+            if !wait_for_rate(self.device_id, rate, self.watch.as_deref()) {
+                return Err(
+                    "o device não assumiu o sample rate pedido dentro do tempo esperado"
+                        .to_string(),
+                );
+            }
+        }
+
+        // O formato físico acompanha o rate de forma assíncrona: lido antes de assentar, um
+        // device certo pareceria errado. A conferência é a do que preserva os bits, a família no
+        // rate da faixa; o que o callback recebe é o formato virtual, lido logo abaixo.
+        let expected = format_family(physical);
+        let physical_address = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
+        let settled = wait_until(
+            || match get_property::<AudioStreamBasicDescription>(self.stream_id, &physical_address)
+            {
+                Ok(current)
+                    if current.mFormatID == kAudioFormatLinearPCM
+                        && format_family(&current) == expected
+                        && same_rate(current.mSampleRate, rate) =>
+                {
+                    Check::Ready
+                }
+                Err(status) if device_gone(status) => Check::Gone,
+                _ => Check::NotYet,
+            },
+            self.watch
+                .as_deref()
+                .map(|watch| (watch, Watched::PhysicalFormat)),
+            Duration::from_millis(10),
+            Duration::from_millis(250),
+        );
+        if !settled {
+            return Err(
+                "o formato físico do device não é o que a negociação escolheu; não vou \
+                 alimentá-lo"
+                    .to_string(),
+            );
+        }
+
+        let virtual_address = property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL);
+        self.stream_format = get_property(self.stream_id, &virtual_address).map_err(|_| {
+            "não consegui ler o formato que o device vai entregar ao callback".to_string()
+        })?;
+
+        let (Ok(nominal_rate), Ok(physical)) = (
+            get_property::<f64>(self.device_id, &rate_address),
+            get_property::<AudioStreamBasicDescription>(self.stream_id, &physical_address),
+        ) else {
+            return Err(
+                "não consegui ler o estado final do device depois de configurá-lo".to_string(),
+            );
+        };
+        self.shared_baseline = Some(SharedBaseline {
             nominal_rate,
             physical: PhysicalFormat::from_asbd(&physical),
         });
@@ -833,6 +1036,13 @@ impl HoggedDevice {
             self.proc_id = None;
         }
 
+        // No compartilhado o rate, o formato e o volume são do sistema: a soltura só para o
+        // IOProc. O rate original volta na soltura final, pelo engine (ADR 0003 do core).
+        if self.shared {
+            self.original_volume = -1.0;
+            return;
+        }
+
         let me = std::process::id() as pid_t;
         if !may_restore(
             self.hogged,
@@ -1049,6 +1259,21 @@ mod tests {
     }
 
     #[test]
+    fn o_rate_original_so_volta_se_o_device_ainda_esta_no_rate_do_player() {
+        let pode =
+            |alive, owner, live| may_restore_shared_rate(alive, owner, live, 96_000.0, 44_100.0);
+        assert!(pode(true, Some(-1), 96_000.0));
+        assert!(!pode(true, Some(-1), 48_000.0), "outro app trocou o rate");
+        assert!(!pode(true, Some(99), 96_000.0), "outro app tem o hog");
+        assert!(!pode(true, None, 96_000.0), "dono ilegível");
+        assert!(!pode(false, Some(-1), 96_000.0), "device que sumiu");
+        assert!(
+            !may_restore_shared_rate(true, Some(-1), 44_100.0, 44_100.0, 44_100.0),
+            "o player não trocou o rate"
+        );
+    }
+
+    #[test]
     fn hog_ocupado_diz_o_app_e_o_pid() {
         let com_nome = hog_busy_message(99, Some("Spotifast"));
         let sem_nome = hog_busy_message(99, None);
@@ -1246,6 +1471,71 @@ mod tests {
             crate::recovery::verdict(&depois, &base),
             None,
             "{depois:?} x {base:?}"
+        );
+    }
+
+    /// O compartilhado reaproveita o `HoggedDevice` do exclusivo. A soltura dele entre faixas
+    /// não pode devolver nada: o volume é o do sistema, e o rate original só volta na soltura
+    /// final, pelo engine.
+    #[test]
+    #[ignore]
+    fn a_soltura_do_compartilhado_nao_devolve_volume_nem_rate() {
+        let device = query_default_output_device().expect("device");
+        if device.volume < 0.0 {
+            eprintln!("pulando: device sem controle de volume");
+            return;
+        }
+        let familia = device.current_family.expect("o formato atual do device");
+        let alvo = if same_rate(device.nominal_rate, 44100.0) {
+            48000.0
+        } else {
+            44100.0
+        };
+        let idx = device
+            .caps
+            .physical_formats
+            .iter()
+            .position(|f| {
+                same_rate(f.sample_rate, alvo)
+                    && f.sample_type == familia.sample_type
+                    && f.bits_per_channel == familia.bits_per_channel
+                    && f.channels == familia.channels
+            })
+            .expect("o formato atual deveria existir no rate alvo");
+        let volume_alvo = if device.volume > 0.1 {
+            device.volume - 0.05
+        } else {
+            device.volume + 0.05
+        };
+
+        let mut compartilhado = HoggedDevice::new();
+        compartilhado
+            .acquire_shared(&device, alvo, &device.physical_formats[idx])
+            .expect("acquire_shared deveria funcionar");
+        assert_eq!(
+            hog_owner(device.id),
+            Some(-1),
+            "o compartilhado não toma o hog"
+        );
+        compartilhado
+            .set_volume(volume_alvo)
+            .expect("o volume deveria ser escrito");
+        compartilhado.finish().expect("a soltura não escreve nada");
+        drop(compartilhado);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let rate_depois = rate_do_hardware(device.id);
+        let volume_depois = volume_do_hardware(device.id);
+
+        let rate_address = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
+        let volume_address = property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT);
+        set_property(device.id, &rate_address, &device.nominal_rate);
+        set_property(device.id, &volume_address, &device.volume);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+
+        assert!(same_rate(rate_depois, alvo), "o rate voltou: {rate_depois}");
+        assert!(
+            (volume_depois - volume_alvo).abs() < 0.01,
+            "o volume voltou: era {volume_alvo}, está em {volume_depois}"
         );
     }
 
