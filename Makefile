@@ -7,7 +7,7 @@ INSTALL_DIR ?= /Applications
 OPEN_APP   ?= 1
 
 .PHONY: all rust fmt fmt-check lint rust-test hw-test bindings swift-test test fixtures \
-        icon verify verify-pause verify-volume verify-lossy info play app install-app \
+        icon verify verify-pause verify-volume verify-lossy verify-seek info play app install-app \
         update-app run-app clean
 
 all: rust
@@ -105,6 +105,28 @@ verify-lossy: rust
 	@test -s /tmp/hog_lossy.raw || { echo "FALHOU: dump vazio"; exit 1; }
 	@cmp /tmp/hog_lossy_ref.raw /tmp/hog_lossy.raw \
 	  && echo "com perda: o dump é idêntico ao que o decodificador da Apple entrega"
+
+# make verify-seek FILE=testdata/t96_24.flac BITS=24 [START=100003]
+# make verify-seek FILE=testdata/t44_aac.m4a [START=100003]
+# O dump que parte de um frame tem de ser a referência inteira cortada no mesmo frame. Sem perda
+# (com BITS), o oráculo é o ffmpeg, como no verify; com perda (sem BITS), o afconvert, como no
+# verify-lossy. Um seek deslocado diverge até o fim, e a divergência de aquecimento do
+# decodificador depois do ponto, se houver, sai medida.
+START ?= 100003
+verify-seek: rust
+	@test -n "$(FILE)" || { echo "uso: make verify-seek FILE=arquivo [BITS=24] [START=frames]"; exit 2; }
+	@if [ -n "$(BITS)" ]; then \
+	  ffmpeg -v error -y -i "$(FILE)" -f s$(BITS)le /tmp/hog_seek_ref.raw || exit 1; \
+	  formato=s$(BITS); \
+	else \
+	  afconvert -f WAVE -d LEF32 "$(FILE)" /tmp/hog_seek_ref.wav || exit 1; \
+	  ffmpeg -v error -y -i /tmp/hog_seek_ref.wav -c:a copy -f f32le /tmp/hog_seek_ref.raw || exit 1; \
+	  formato=f32; \
+	fi; \
+	canais=$$(ffprobe -v error -select_streams a:0 -show_entries stream=channels -of csv=p=0 "$(FILE)"); \
+	./$(RUST_BIN) --dump /tmp/hog_seek.raw --start-at $(START) "$(FILE)" >/dev/null || exit 1; \
+	python3 tools/verify_seek.py /tmp/hog_seek_ref.raw /tmp/hog_seek.raw \
+	  --start $(START) --channels $$canais --reference-format $$formato
 
 # make info FILE=musicas/faixa.flac — mostra o que seria negociado, sem tocar no device.
 info: rust
