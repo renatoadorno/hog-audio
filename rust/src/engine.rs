@@ -167,6 +167,8 @@ struct EngineInner {
     /// O device em que o volume foi pedido. `None` vale para qualquer um (o `--volume`).
     volume_uid: Option<String>,
     tuning: Option<Curve>,
+    /// O frame do arquivo em que o próximo Play a partir de Loaded começa.
+    start_frame: u64,
     ceiling: f64,
     volume_outcome: Option<VolumeOutcome>,
     queue: Vec<QueueEntry>,
@@ -207,6 +209,7 @@ impl Engine {
                 volume: None,
                 volume_uid: None,
                 tuning: None,
+                start_frame: 0,
                 ceiling: DEFAULT_CEILING,
                 volume_outcome: None,
                 queue: Vec::new(),
@@ -276,6 +279,27 @@ impl Engine {
         self.lock().tuning.clone()
     }
 
+    /// O próximo Play da faixa carregada começa em `frame`, contado no rate do arquivo. Só vale
+    /// com a faixa carregada e ainda sem tocar; carregar outra volta ao início.
+    pub fn set_start_frame(&self, frame: u64) -> Result<(), String> {
+        let mut inner = self.lock();
+        if inner.state != PlayerState::Loaded {
+            return Err("a posição de início só vale para a faixa carregada".to_string());
+        }
+        let total = inner
+            .source
+            .as_ref()
+            .map(AudioSource::total_frames)
+            .ok_or_else(|| "nenhum arquivo carregado".to_string())?;
+        if i64::try_from(frame).map_or(true, |frame| frame > total) {
+            return Err(format!(
+                "a posição {frame} fica além do fim da faixa, que tem {total} frames"
+            ));
+        }
+        inner.start_frame = frame;
+        Ok(())
+    }
+
     pub fn set_requested_volume(&self, volume: Option<VolumeRequest>, ceiling: f64) {
         let mut inner = self.lock();
         inner.volume = volume;
@@ -343,6 +367,7 @@ impl Engine {
                     // ela, e o Play seguinte tem de tocar o que a tela mostra.
                     inner.path = Some(path.to_string());
                     inner.source = Some(source);
+                    inner.start_frame = 0;
                     self.status.set_track(total_frames, file_format.sample_rate);
                     return Err(LoadFailure::DeviceLost(message));
                 }
@@ -527,6 +552,24 @@ impl Engine {
         self.status.set_state(state);
     }
 
+    /// A faixa aberta e em Loaded, sem consultar nem negociar com device nenhum.
+    #[cfg(test)]
+    pub(crate) fn load_without_device_for_test(&self, path: &str) {
+        let source = AudioSource::open(path).expect("a fixture deveria abrir");
+        let mut inner = self.lock();
+        self.status
+            .set_track(source.total_frames(), source.format().sample_rate);
+        inner.path = Some(path.to_string());
+        inner.source = Some(source);
+        inner.state = PlayerState::Loaded;
+        self.status.set_state(PlayerState::Loaded);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn start_frame_for_test(&self) -> u64 {
+        start_position(&self.lock())
+    }
+
     #[cfg(test)]
     pub(crate) fn holds_device_for_test(&self) -> bool {
         self.lock().hogged.is_some()
@@ -583,6 +626,7 @@ impl Engine {
 
     fn enter_device_lost_state(&self, inner: &mut EngineInner) {
         let target = next_state(inner.state, Command::DeviceLost).unwrap_or(inner.state);
+        inner.start_frame = 0;
         inner.state = target;
         self.status.set_state(target);
         self.status.reset_progress();
@@ -727,7 +771,7 @@ impl Engine {
                 // do zero no mesmo device. Se a partida falhar, o device já foi solto, e ficar
                 // pausado sem ele seria um beco sem saída.
                 Some(Problem::FormatChanged) => {
-                    if let Err(failure) = self.start_common(&mut inner, true) {
+                    if let Err(failure) = self.start_common(&mut inner, true, 0) {
                         self.enter_device_lost_state(&mut inner);
                         return Err(failure);
                     }
@@ -736,10 +780,13 @@ impl Engine {
                 // pode negociar com o device padrão atual.
                 Some(Problem::Disconnected | Problem::HogLost { .. }) => {
                     self.release_lost_device(&mut inner);
-                    self.start_common(&mut inner, true)?;
+                    self.start_common(&mut inner, true, 0)?;
                 }
             },
-            PlayerState::Loaded | PlayerState::Finished => self.start_common(&mut inner, true)?,
+            PlayerState::Loaded | PlayerState::Finished => {
+                let from = start_position(&inner);
+                self.start_common(&mut inner, true, from)?;
+            }
             // O `next_state` acima já teria retornado erro para Play a partir de Idle ou
             // Failed. Um wildcard aqui esconderia uma variante nova de `PlayerState` caindo
             // silenciosamente em `start_common`; exaustivo, o compilador força revisar este
@@ -835,10 +882,12 @@ impl Engine {
         restore
     }
 
+    /// `from_frame` é o frame do arquivo em que a produtora começa a ler.
     fn start_common(
         &self,
         inner: &mut EngineInner,
         attach_io_proc: bool,
+        from_frame: u64,
     ) -> Result<(), PlayFailure> {
         // Incondicional, mesmo vindo de Loaded (onde nada está retido — vira no-op). O match
         // de `play()` só chega aqui a partir de Loaded ou Finished; vindo de Finished um
@@ -985,9 +1034,18 @@ impl Engine {
             return Err(PlayFailure::Track(finish_with_error(hogged, error)));
         }
 
+        // Depois do formato de entrega e antes da produtora: a primeira leitura já é o frame
+        // pedido. Do início, nem chama, e o caminho de sempre fica o mesmo. No modo afinado o
+        // filtro recomeça vazio aqui, e a cauda do que tocou antes se perde.
+        if from_frame > 0
+            && let Err(error) = source.seek(from_frame as i64)
+        {
+            return Err(PlayFailure::Track(finish_with_error(hogged, error)));
+        }
+
         let ring_bytes = client.mSampleRate as usize * client.mBytesPerFrame as usize * 2;
         self.status
-            .set_track(source.total_frames(), file_format.sample_rate);
+            .set_track_from(source.total_frames(), file_format.sample_rate, from_frame);
         let playback = Arc::new(Playback::new(
             ring_bytes,
             &client,
@@ -1096,6 +1154,7 @@ impl Engine {
         let (_, muted) = self.probe.volume(hogged.device_id());
         self.status.set_muted(muted.unwrap_or(false));
         inner.volume_outcome = Some(outcome);
+        inner.start_frame = 0;
         inner.client = Some(client);
         inner.hogged = Some(hogged);
         inner.playback = Some(playback);
@@ -1118,7 +1177,8 @@ impl Engine {
     pub fn start_offline(&self) -> Result<(Arc<Playback>, AudioStreamBasicDescription), String> {
         let mut inner = self.lock();
         let target = next_state(inner.state, Command::Play).map_err(|e| e.message.to_string())?;
-        self.start_common(&mut inner, false)
+        let from = start_position(&inner);
+        self.start_common(&mut inner, false, from)
             .map_err(PlayFailure::into_message)?;
         let playback = inner
             .playback
@@ -1183,6 +1243,7 @@ impl Engine {
     /// quando soltar o hardware, chamando `stop_and_release` — uma única responsável em vez
     /// de duas funções que precisam ser lidas juntas para confirmar que é seguro.
     fn teardown(&self, inner: &mut EngineInner) {
+        inner.start_frame = 0;
         inner.source = None;
         inner.decision = None;
         inner.device = None;
@@ -1204,6 +1265,16 @@ impl Drop for Engine {
     fn drop(&mut self) {
         let mut inner = self.lock();
         let _ = self.stop_and_release(&mut inner);
+    }
+}
+
+/// Onde a próxima partida começa. Só a faixa carregada guarda posição: tocar de novo depois do
+/// fim recomeça do zero.
+fn start_position(inner: &EngineInner) -> u64 {
+    if inner.state == PlayerState::Loaded {
+        inner.start_frame
+    } else {
+        0
     }
 }
 
@@ -1754,6 +1825,42 @@ mod tests {
     fn pause_sem_tocar_e_erro() {
         let engine = Engine::new();
         assert!(engine.pause().is_err());
+    }
+
+    #[test]
+    fn a_posicao_de_inicio_vale_ate_o_fim_exato_da_faixa() {
+        let engine = Engine::new();
+        engine.load_without_device_for_test(&crate::fixtures::path("t44_16.flac"));
+        let total = 6 * 44_100;
+
+        assert!(engine.set_start_frame(total + 1).is_err());
+        assert_eq!(engine.start_frame_for_test(), 0, "a recusa não muda nada");
+        engine
+            .set_start_frame(total)
+            .expect("o fim exato é uma posição");
+        assert_eq!(engine.start_frame_for_test(), total);
+    }
+
+    #[test]
+    fn a_posicao_de_inicio_exige_a_faixa_carregada() {
+        let engine = Engine::new();
+        assert!(engine.set_start_frame(10).is_err());
+
+        let (tocando, _sonda, _watch) = engine_retendo(PlayerState::Playing);
+        assert!(tocando.set_start_frame(10).is_err());
+    }
+
+    #[test]
+    fn perder_o_device_no_exclusivo_esquece_a_posicao_de_inicio() {
+        let (engine, sonda, _watch) = engine_retendo(PlayerState::Finished);
+        engine.lock().start_frame = 1_000;
+        sonda.mudar(sinais_de_device_morto());
+        engine.status().set_device_suspect(true);
+
+        assert!(engine.recover().is_some());
+
+        assert_eq!(engine.state(), PlayerState::Loaded);
+        assert_eq!(engine.start_frame_for_test(), 0);
     }
 
     #[test]

@@ -60,6 +60,13 @@ impl RingBuffer {
         self.capacity - self.available_to_read()
     }
 
+    /// Os bytes que o consumidor levou desde a criação. Diferente dos frames que o IOProc
+    /// conta, não inclui o silêncio que ele completa no underrun: é o que de fato saiu do
+    /// arquivo para o device.
+    pub fn consumed(&self) -> usize {
+        self.read_index.load(Ordering::Acquire)
+    }
+
     /// Escreve até `src.len()`; devolve quanto coube. Só o produtor chama.
     pub fn write(&self, src: &[u8]) -> usize {
         let w = self.write_index.load(Ordering::Relaxed);
@@ -151,6 +158,22 @@ mod tests {
 
         assert_eq!(saida, entrada);
         assert_eq!(rb.available_to_read(), 0);
+    }
+
+    #[test]
+    fn o_consumido_soma_so_o_que_a_leitura_levou() {
+        let rb = RingBuffer::new(16);
+        let mut saida = [0u8; 16];
+
+        rb.write(&sequence(10, 0));
+        assert_eq!(rb.consumed(), 0, "escrever não é consumir");
+        rb.read(&mut saida[..4]);
+        rb.read(&mut saida);
+        rb.read(&mut saida);
+        rb.write(&sequence(16, 0));
+        rb.read(&mut saida[..3]);
+
+        assert_eq!(rb.consumed(), 13);
     }
 
     #[test]

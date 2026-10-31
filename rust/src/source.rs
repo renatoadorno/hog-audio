@@ -286,6 +286,34 @@ impl AudioSource {
         Ok(asbd)
     }
 
+    /// Posiciona a próxima leitura em `frame`, contado no rate do arquivo. A entrega é sempre
+    /// no rate do arquivo, então é também o frame que o device recebe.
+    pub fn seek(&mut self, frame: i64) -> Result<(), String> {
+        if !(0..=self.total_frames).contains(&frame) {
+            return Err(format!(
+                "a posição {frame} fica fora da faixa, que tem {} frames",
+                self.total_frames
+            ));
+        }
+        let status = unsafe { ExtAudioFileSeek(self.file, frame) };
+        if status != 0 {
+            return Err(format!(
+                "o decodificador não posicionou a faixa: {}",
+                os_status_text(status)
+            ));
+        }
+        // Confere em vez de confiar no noErr: um seek que cai noutro frame não dá erro nenhum,
+        // só desloca a faixa inteira.
+        let mut position: i64 = -1;
+        let status = unsafe { ExtAudioFileTell(self.file, &mut position) };
+        if status != 0 || position != frame {
+            return Err(format!(
+                "o decodificador posicionou a faixa no frame {position}, e não em {frame}"
+            ));
+        }
+        Ok(())
+    }
+
     /// Lê até `frames` para dentro de `dst`. Devolve quantos frames leu; 0 significa fim.
     pub fn read(&mut self, dst: &mut [u8], frames: u32) -> u32 {
         if self.client_bytes_per_frame == 0 {
@@ -341,6 +369,113 @@ mod tests {
         assert_eq!(f.channels, 2);
         assert_eq!(source.codec_name(), "flac");
         assert!(source.total_frames() > 0);
+    }
+
+    /// O formato de entrega deste Mac: float32 intercalado, no rate do arquivo.
+    fn entrega_float32(source: &AudioSource) -> AudioStreamBasicDescription {
+        let format = source.format();
+        AudioStreamBasicDescription {
+            mSampleRate: format.sample_rate,
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 4 * format.channels,
+            mFramesPerPacket: 1,
+            mBytesPerFrame: 4 * format.channels,
+            mChannelsPerFrame: format.channels,
+            mBitsPerChannel: 32,
+            mReserved: 0,
+        }
+    }
+
+    /// Abre o arquivo pronto para ler, posicionado em `inicio` quando há um.
+    fn aberto_em(nome: &str, inicio: Option<i64>) -> (AudioSource, usize) {
+        let mut source = AudioSource::open(&crate::fixtures::path(nome)).expect("abrir");
+        let entrega = entrega_float32(&source);
+        source.set_client_format(&entrega).expect("formato");
+        if let Some(frame) = inicio {
+            source.seek(frame).expect("seek");
+        }
+        (source, entrega.mBytesPerFrame as usize)
+    }
+
+    fn ler_ate_o_fim(source: &mut AudioSource, bytes_por_frame: usize) -> Vec<u8> {
+        let mut tudo = Vec::new();
+        let mut bloco = vec![0u8; 4096 * bytes_por_frame];
+        loop {
+            let frames = source.read(&mut bloco, 4096) as usize;
+            if frames == 0 {
+                return tudo;
+            }
+            tudo.extend_from_slice(&bloco[..frames * bytes_por_frame]);
+        }
+    }
+
+    /// Frames de `cortado` que diferem do trecho de `inteiro` a partir de `inicio`.
+    fn frames_divergentes(
+        inteiro: &[u8],
+        cortado: &[u8],
+        inicio: usize,
+        bytes_por_frame: usize,
+    ) -> Vec<usize> {
+        let referencia = &inteiro[inicio * bytes_por_frame..];
+        assert_eq!(referencia.len(), cortado.len(), "o seek mudou a duração");
+        referencia
+            .chunks(bytes_por_frame)
+            .zip(cortado.chunks(bytes_por_frame))
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .map(|(frame, _)| frame)
+            .collect()
+    }
+
+    #[test]
+    fn seek_no_flac_entrega_o_mesmo_que_ler_do_inicio_e_pular() {
+        const INICIO: i64 = 100_003;
+        let (mut inteiro, bytes_por_frame) = aberto_em("t44_16.flac", None);
+        let (mut cortado, _) = aberto_em("t44_16.flac", Some(INICIO));
+
+        let tudo = ler_ate_o_fim(&mut inteiro, bytes_por_frame);
+        let resto = ler_ate_o_fim(&mut cortado, bytes_por_frame);
+
+        assert!(!resto.is_empty());
+        assert_eq!(
+            frames_divergentes(&tudo, &resto, INICIO as usize, bytes_por_frame),
+            Vec::<usize>::new()
+        );
+    }
+
+    /// Com perda, o decodificador precisa de pré-roll para reconstruir o primeiro bloco depois
+    /// do ponto, e o `ExtAudioFile` o faz sozinho: medido em 31/10, nenhum frame diverge da
+    /// leitura contínua. Um seek deslocado divergiria até o fim.
+    #[test]
+    fn seek_com_perda_entrega_o_mesmo_que_ler_do_inicio_e_pular() {
+        const INICIO: i64 = 100_003;
+        for nome in ["t44_aac.m4a", "t44_mp3.mp3"] {
+            let (mut inteiro, bytes_por_frame) = aberto_em(nome, None);
+            let (mut cortado, _) = aberto_em(nome, Some(INICIO));
+
+            let tudo = ler_ate_o_fim(&mut inteiro, bytes_por_frame);
+            let resto = ler_ate_o_fim(&mut cortado, bytes_por_frame);
+
+            assert_eq!(
+                frames_divergentes(&tudo, &resto, INICIO as usize, bytes_por_frame),
+                Vec::<usize>::new(),
+                "{nome}"
+            );
+        }
+    }
+
+    #[test]
+    fn seek_alem_do_fim_e_recusado() {
+        let (mut source, _) = aberto_em("t44_16.flac", None);
+        let total = source.total_frames();
+
+        assert!(source.seek(total + 1).is_err());
+        assert!(source.seek(-1).is_err());
+        assert!(
+            source.seek(total).is_ok(),
+            "o fim exato é uma posição válida"
+        );
     }
 
     #[test]

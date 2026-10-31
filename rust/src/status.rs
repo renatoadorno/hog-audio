@@ -12,6 +12,9 @@ use crate::transitions::PlayerState;
 
 pub struct SharedStatus {
     state: AtomicU8,
+    /// O frame do arquivo em que a reprodução atual começou. Fica fora de `frames_rendered`,
+    /// que o watchdog lê para saber se o IOProc continua sendo chamado.
+    start_frame: AtomicU64,
     frames_rendered: AtomicU64,
     underruns: AtomicU64,
     clipped: AtomicU64,
@@ -54,6 +57,7 @@ impl SharedStatus {
     pub fn new() -> Self {
         Self {
             state: AtomicU8::new(state_to_u8(PlayerState::Idle)),
+            start_frame: AtomicU64::new(0),
             frames_rendered: AtomicU64::new(0),
             underruns: AtomicU64::new(0),
             clipped: AtomicU64::new(0),
@@ -80,17 +84,25 @@ impl SharedStatus {
     }
 
     pub fn set_track(&self, total_frames: i64, sample_rate: f64) {
+        self.set_track_from(total_frames, sample_rate, 0);
+    }
+
+    /// Como `set_track`, com a reprodução partindo de `start_frame` do arquivo.
+    pub fn set_track_from(&self, total_frames: i64, sample_rate: f64, start_frame: u64) {
         // A interface lê estes campos concorrentemente, sem lock e sem esperar este método
         // terminar. Zerar o progresso antes de publicar total/taxa é o que garante isso: na
         // ordem inversa, uma leitura intercalada veria o total da faixa nova com o decorrido
-        // da faixa anterior e mostraria a faixa nova já no fim.
+        // da faixa anterior e mostraria a faixa nova já no fim. A posição vem por último pelo
+        // mesmo motivo.
         self.reset_progress();
         self.sample_rate_bits
             .store(sample_rate.to_bits(), Ordering::Release);
         self.total_frames.store(total_frames, Ordering::Release);
+        self.start_frame.store(start_frame, Ordering::Release);
     }
 
     pub fn reset_progress(&self) {
+        self.start_frame.store(0, Ordering::Release);
         self.frames_rendered.store(0, Ordering::Release);
         self.underruns.store(0, Ordering::Release);
         self.clipped.store(0, Ordering::Release);
@@ -109,7 +121,9 @@ impl SharedStatus {
         if rate <= 0.0 {
             return 0.0;
         }
-        let elapsed = self.frames_rendered.load(Ordering::Relaxed) as f64 / rate;
+        let frames =
+            self.start_frame.load(Ordering::Acquire) + self.frames_rendered.load(Ordering::Relaxed);
+        let elapsed = frames as f64 / rate;
         let total = self.total_frames.load(Ordering::Acquire) as f64 / rate;
         if total > 0.0 && elapsed > total {
             total
@@ -269,6 +283,32 @@ mod tests {
         status.add_frames(48_000);
         assert!((status.elapsed_seconds() - 0.5).abs() < 1e-9);
         assert!((status.total_seconds() - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_faixa_que_parte_de_uma_posicao_mostra_o_decorrido_desde_o_inicio_do_arquivo() {
+        let status = SharedStatus::new();
+        status.set_track(1_000, 100.0);
+        status.add_frames(300);
+
+        status.set_track_from(1_000, 100.0, 400);
+        assert!((status.elapsed_seconds() - 4.0).abs() < 1e-9);
+        status.add_frames(50);
+        assert!((status.elapsed_seconds() - 4.5).abs() < 1e-9);
+        // O watchdog compara os frames do IOProc entre duas leituras: a posição não entra.
+        assert_eq!(status.frames_rendered(), 50);
+    }
+
+    #[test]
+    fn carregar_ou_zerar_o_progresso_volta_ao_inicio_do_arquivo() {
+        let status = SharedStatus::new();
+        status.set_track_from(1_000, 100.0, 400);
+        status.reset_progress();
+        assert_eq!(status.elapsed_seconds(), 0.0);
+
+        status.set_track_from(1_000, 100.0, 400);
+        status.set_track(1_000, 100.0);
+        assert_eq!(status.elapsed_seconds(), 0.0);
     }
 
     #[test]

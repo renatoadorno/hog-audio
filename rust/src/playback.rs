@@ -278,6 +278,35 @@ mod tests {
         assert!((status.elapsed_seconds() - 0.08).abs() < 1e-9);
     }
 
+    /// A posição de retomada sai do ring, e não dos frames que o IOProc conta: no underrun ele
+    /// conta o silêncio que completou, e retomar por essa conta pularia música.
+    #[test]
+    fn no_underrun_o_ring_so_conta_os_frames_do_arquivo() {
+        for non_interleaved in [false, true] {
+            let status = Arc::new(SharedStatus::new());
+            let client = client_format(4, 2);
+            let playback = Playback::new(64, &client, non_interleaved, Arc::clone(&status));
+            playback.ring.write(&[7u8; 8]); // 2 frames; o device pede 4
+
+            let mut left = vec![0u8; 8];
+            let mut right = vec![0u8; 8];
+            let mut whole = vec![0u8; 16];
+            let mut list = if non_interleaved {
+                SyntheticBufferList::new(&[buffer(&mut left), buffer(&mut right)])
+            } else {
+                SyntheticBufferList::new(&[buffer(&mut whole)])
+            };
+            call_io_proc(&playback, list.as_mut_ptr());
+
+            assert_eq!(status.frames_rendered(), 4, "{non_interleaved}");
+            assert_eq!(
+                playback.ring.consumed() / playback.bytes_per_frame as usize,
+                2,
+                "{non_interleaved}"
+            );
+        }
+    }
+
     #[test]
     fn ramo_intercalado_marca_fim_sem_contar_underrun_quando_produtora_terminou() {
         let status = Arc::new(SharedStatus::new());
