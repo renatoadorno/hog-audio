@@ -324,7 +324,9 @@ Ainda em aberto:
 ## Próximo passo
 
 A Fase 0.1 (AAC e MP3) está implementada e mesclada na `main`. A 0.2, o modo exclusivo ligável,
-está decidida (ADR 0003 do core, issue #4); o próximo passo é o spec e o plano.
+está decidida (ADR 0003 do core, issue #4) e especificada
+(`docs/superpowers/specs/2026-10-31-modo-compartilhado-design.md`); o próximo passo é a
+implementação, sem plano à parte.
 
 Em paralelo, sem código, o protótipo visual segue com a disposição escolhida. Falta refinar:
 - as telas do Qobuz e do Spotify: início, álbum do catálogo e busca;

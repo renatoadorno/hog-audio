@@ -33,7 +33,7 @@ atualize para refletir o presente — quando o desenho muda, o lugar de escrever
 | Mini player SwiftUI (18/08) | [design](superpowers/specs/2026-08-18-mini-player-design.md) · [resultado](superpowers/specs/2026-08-18-mini-player-resultado.md) | [plano](superpowers/plans/2026-08-18-mini-player.md) |
 | Fila de faixas (19/08) | [design](superpowers/specs/2026-08-19-playlist-design.md) | — (sem plano no repo; implementada, entrou na `main` em 26/09 em `f300579`) |
 | Áudio com perda: AAC e MP3 (11/10) | [design](superpowers/specs/2026-10-11-audio-com-perda-design.md) | [plano](superpowers/plans/2026-10-11-audio-com-perda.md) |
-| Modo compartilhado (31/10) | [design](superpowers/specs/2026-10-31-modo-compartilhado-design.md) | — (a fazer) |
+| Modo compartilhado (31/10) | [design](superpowers/specs/2026-10-31-modo-compartilhado-design.md) | — (sem plano: a spec basta) |
 
 Ao ler qualquer coisa em `superpowers/`, confira antes se um ADR já mudou a conclusão. O
 design do port, por exemplo, descreve as duas implementações convivendo em `cpp/` e `rust/`:
