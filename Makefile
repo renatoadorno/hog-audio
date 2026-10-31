@@ -7,7 +7,8 @@ INSTALL_DIR ?= /Applications
 OPEN_APP   ?= 1
 
 .PHONY: all rust fmt fmt-check lint rust-test hw-test bindings swift-test test fixtures \
-        icon verify verify-pause verify-volume verify-lossy verify-seek info play app install-app \
+        icon verify verify-pause verify-volume verify-lossy verify-seek verify-shared info play \
+        app install-app \
         update-app run-app clean
 
 all: rust
@@ -127,6 +128,19 @@ verify-seek: rust
 	./$(RUST_BIN) --dump /tmp/hog_seek.raw --start-at $(START) "$(FILE)" >/dev/null || exit 1; \
 	python3 tools/verify_seek.py /tmp/hog_seek_ref.raw /tmp/hog_seek.raw \
 	  --start $(START) --channels $$canais --reference-format $$formato
+
+# make verify-shared FILE=testdata/t96_24.flac
+# O compartilhado usa o mesmo IOProc, ring e produtora do exclusivo, só sem tomar o hog: até o
+# callback, os bytes têm de ser os mesmos. A prova para no callback; que o mixer do macOS não
+# altere nada depois dele é hipótese (ADR 0003 do core).
+verify-shared: rust
+	@test -n "$(FILE)" || { echo "uso: make verify-shared FILE=arquivo"; exit 2; }
+	@./$(RUST_BIN) --dump /tmp/hog_exclusivo.raw "$(FILE)" >/dev/null
+	@./$(RUST_BIN) --dump /tmp/hog_compartilhado.raw --shared "$(FILE)" >/dev/null
+	@test -s /tmp/hog_exclusivo.raw || { echo "FALHOU: dump vazio"; exit 1; }
+	@test -s /tmp/hog_compartilhado.raw || { echo "FALHOU: dump vazio"; exit 1; }
+	@cmp /tmp/hog_exclusivo.raw /tmp/hog_compartilhado.raw \
+	  && echo "compartilhado: os mesmos bytes do exclusivo até o callback"
 
 # make info FILE=musicas/faixa.flac — mostra o que seria negociado, sem tocar no device.
 info: rust
