@@ -2,7 +2,7 @@
 
 Data: 2026-10-31
 Design: [2026-10-31-modo-compartilhado-design.md](2026-10-31-modo-compartilhado-design.md)
-Estado: na branch `feat/modo-compartilhado`, sem push nem merge. Issue #4.
+Estado: entregas 1 a 3 na branch `feat/modo-compartilhado`, sem push nem merge. Issue #4.
 
 ## Entrega 1: seek
 
@@ -208,3 +208,69 @@ A API pública (`rust/src/api.rs`) não mudou: o protótipo GPUI e o app Swift c
   - plugar o fone tocando: segue, na mesma posição;
   - tirar o fone: pausa, sem tocar nas caixas;
   - trocar de modo tocando: mesma posição e mesmo volume.
+
+## Entrega 3: seguir a saída padrão
+
+**O que mudou.**
+- `device_watch`: `Watched::DefaultOutput` e `default_output_watch()`, um `WatchState` só para a
+  saída padrão, no objeto de sistema. O registro é permanente e acontece na criação do engine.
+- `device.rs`:
+  - `settled_default_output` aceita a saída padrão quando duas leituras seguidas, a 150 ms uma da
+    outra, dão o mesmo device. Uma notificação no meio adianta a leitura seguinte;
+  - `query_output_device(id)` saiu do `query_default_output_device`, sem mudar as leituras.
+- `DeviceProbe` ganhou `default_output` (a leitura assentada, já descrita) e
+  `default_output_watch`.
+- **Poll:** consome a geração da saída padrão nos dois modos. No compartilhado, com o device
+  retido, ela vira suspeita e `follow_pending`; no exclusivo, é ignorada. O poll não lê a saída.
+- **`recover`:**
+  1. confere a perda primeiro;
+  2. sem aviso da saída padrão, para aí;
+  3. lê a saída assentada e confere a perda de novo, porque o aviso da perda pode chegar depois;
+  4. só então segue.
+- **Seguir:** tocando, faz a soltura final do atual, negocia no device lido e continua da
+  `position_frames`, sem passar por Paused. Pausado ou no fim, faz `drop_shared_device`.
+- **Recusa no device novo:** pausa sem device, na posição, com "não consegui seguir a saída
+  padrão para X: motivo; a reprodução pausou".
+- **CLI:** imprime "saída    : seguiu para X". A saída do exclusivo não mudou.
+
+**Provas.**
+- **Testes do engine com a sonda falsa** (`engine/shared.rs`), sete provados por sabotagem:
+  - a saída que muda é suspeita no compartilhado, sem leitura no poll;
+  - no exclusivo, é ignorada;
+  - tocando, a saída nova que recusa a faixa pausa na posição, com o motivo;
+  - pausado, solta o device na posição; no fim da faixa, fica no fim;
+  - o device que sumiu vence, e vence também quando some enquanto a saída assenta;
+  - a saída que assenta no mesmo device não muda nada;
+  - sem aviso, o `recover` não lê a saída;
+  - pausado pelo rate trocado, a saída nova ainda solta o device.
+- Sem hardware, a recusa vem antes de a posição ser usada. **A posição da continuação no
+  caminho de sucesso só se prova no teste manual.**
+- Teste puro `a_saida_padrao_so_vale_na_segunda_leitura_igual`, provado por sabotagem (aceitar
+  a primeira leitura).
+- `make hw-test`, 24 testes passando. O novo, `a_saida_padrao_trocada_avisa_e_assenta_no_device_novo`,
+  troca a saída padrão para outra saída, sem som, e devolve: o aviso chega e a leitura assenta no
+  device novo.
+- Exclusivo: `verify` (FLAC de 96 e 44,1 kHz), `verify-pause`, `verify-volume` (20% e 90%) e
+  `verify-lossy` (AAC e MP3) passam com o binário da `main` e com o da branch, e os dumps dos
+  dois são iguais byte a byte.
+- `verify-shared` em FLAC de 96 e 44,1 kHz, AAC e MP3, com o rate do device em 44,1 kHz antes
+  e depois. `verify-seek` nos mesmos quatro.
+- `make test` verde: 273 testes da lib, 4 da CLI e 94 do Swift, com o clippy limpo.
+- **Manual, com o usuário e a CLI `--shared` tocando a Heat Waves:**
+  1. trocar para as caixas pelo menu do macOS e voltar para o fone: nas duas trocas, o som passou
+     em menos de meio segundo, do mesmo ponto, e a CLI disse para onde seguiu;
+  2. tirar o fone tocando: a música pausou, nada saiu nas caixas, e a CLI terminou com "device
+     desconectado; a reprodução pausou";
+  3. plugar o fone tocando nas caixas: o som passou para o fone, do mesmo ponto.
+- Depois de seguir para fora das caixas, elas voltaram a 44,1 kHz, o rate de antes do player.
+
+**Observações.**
+- O fone que sai tocando fica no rate que o player pôs (48 kHz, na Heat Waves), porque não há
+  device para restaurar. Replugado, ele volta com outro id e no mesmo rate.
+- Antes do primeiro teste manual, a saída padrão estava nas caixas, embora o menu tivesse sido
+  usado para voltar ao fone, e a CLI começou nelas. Daqui em diante a saída padrão e o dono do hog
+  são conferidos antes de cada teste que toca.
+- **A folga de 150 ms da leitura assentada vem dos "cerca de 100 ms" da spec e não foi medida.**
+  O teste de hardware desta entrega trocou a saída sem nenhum hog tomado. O risco é da troca de
+  exclusivo para compartilhado tocando, na entrega 4: se o macOS demorar mais que a folga para
+  devolver a saída ao fone, as duas leituras dão as caixas.
