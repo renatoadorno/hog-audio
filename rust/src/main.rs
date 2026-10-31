@@ -187,7 +187,7 @@ fn print_volume_outcome(outcome: &VolumeOutcome, explicit_request: bool, ceiling
 fn usage() -> i32 {
     eprint!(
         "uso: hog-audio [--info] [--volume V] [--max-volume V] [--tuning CURVA]\n\
-         \x20              [--dump ARQUIVO] <arquivo>\n\n\
+         \x20              [--dump ARQUIVO] [--start-at N] <arquivo>\n\n\
          \x20 Reproduz o arquivo tomando o DAC em modo exclusivo, travado no sample\n\
          \x20 rate e no bit depth do próprio arquivo. Ctrl+C interrompe.\n\n\
          \x20 --info          mostra o que seria negociado, sem tocar no device\n\
@@ -195,7 +195,8 @@ fn usage() -> i32 {
          \x20 --max-volume V  teto aplicado quando --volume é omitido (padrão 50%)\n\
          \x20 --tuning CURVA  aplica a curva de afinação; sem isto a saída é bit-perfect\n\
          \x20 --dump ARQUIVO  grava em disco os bytes que iriam ao DAC, sem tocar\n\
-         \x20 --pause-at N    no modo dump, simula uma pausa depois de N frames\n\n\
+         \x20 --pause-at N    no modo dump, simula uma pausa depois de N frames\n\
+         \x20 --start-at N    começa no frame N do arquivo, contado no rate dele\n\n\
          \x20 O volume é ajustado depois de tomar o device e antes de sair som, e é\n\
          \x20 devolvido ao valor anterior ao terminar.\n"
     );
@@ -210,6 +211,7 @@ struct Options {
     dump: Option<String>,
     pause_at: Option<usize>,
     tuning: Option<Curve>,
+    start_at: Option<u64>,
 }
 
 fn parse_args() -> Result<Options, i32> {
@@ -222,6 +224,7 @@ fn parse_args() -> Result<Options, i32> {
         dump: None,
         pause_at: None,
         tuning: None,
+        start_at: None,
     };
 
     let mut i = 0;
@@ -269,6 +272,20 @@ fn parse_args() -> Result<Options, i32> {
                     Ok(frames) => options.pause_at = Some(frames),
                     Err(_) => {
                         eprintln!("erro: --pause-at espera um número inteiro de frames");
+                        return Err(2);
+                    }
+                }
+            }
+            "--start-at" => {
+                i += 1;
+                let Some(value) = args.get(i) else {
+                    eprintln!("erro: --start-at exige um número de frames");
+                    return Err(2);
+                };
+                match value.parse::<u64>() {
+                    Ok(frames) => options.start_at = Some(frames),
+                    Err(_) => {
+                        eprintln!("erro: --start-at espera um número inteiro de frames");
                         return Err(2);
                     }
                 }
@@ -338,6 +355,17 @@ fn run() -> i32 {
     print_tuning_report(engine.tuning().as_ref(), track.bit_depth.is_none());
     if options.info_only {
         return 0;
+    }
+
+    if let Some(frame) = options.start_at {
+        if let Err(error) = engine.set_start_frame(frame) {
+            eprintln!("erro: {error}");
+            return 1;
+        }
+        println!(
+            "início   : frame {frame} ({:.3} s)",
+            frame as f64 / track.sample_rate
+        );
     }
 
     if let Some(path) = options.dump.as_ref() {
