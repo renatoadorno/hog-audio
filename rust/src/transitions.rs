@@ -21,6 +21,9 @@ pub enum Command {
     /// O device sumiu ou deixou de ser nosso. A faixa continua carregada; só um Play
     /// explícito volta a tomar um device.
     DeviceLost,
+    /// O modo compartilhado soltou o device e guardou a posição: o player fica pausado sem
+    /// device, e o próximo Play adquire a saída padrão.
+    DeviceReleased,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +60,10 @@ pub fn next_state(current: PlayerState, command: Command) -> Result<PlayerState,
 
         (Loaded | Playing | Paused | Finished, DeviceLost) => Ok(Loaded),
         (Idle | Failed, DeviceLost) => Ok(current),
+
+        (Playing | Paused, DeviceReleased) => Ok(Paused),
+        // No fim, o Play seguinte recomeça a faixa, com ou sem device.
+        (Idle | Loaded | Finished | Failed, DeviceReleased) => Ok(current),
     }
 }
 
@@ -168,6 +175,29 @@ mod tests {
     fn perder_o_device_sem_faixa_nao_muda_o_estado() {
         for estado in [PlayerState::Idle, PlayerState::Failed] {
             assert_eq!(next_state(estado, Command::DeviceLost), Ok(estado));
+        }
+    }
+
+    #[test]
+    fn soltar_o_device_guardando_a_posicao_pausa_quem_tocava() {
+        for estado in [PlayerState::Playing, PlayerState::Paused] {
+            assert_eq!(
+                next_state(estado, Command::DeviceReleased),
+                Ok(PlayerState::Paused),
+                "{estado:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn soltar_o_device_guardando_a_posicao_nao_muda_quem_nao_tocava() {
+        for estado in [
+            PlayerState::Idle,
+            PlayerState::Loaded,
+            PlayerState::Finished,
+            PlayerState::Failed,
+        ] {
+            assert_eq!(next_state(estado, Command::DeviceReleased), Ok(estado));
         }
     }
 

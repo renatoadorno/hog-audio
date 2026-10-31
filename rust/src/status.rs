@@ -101,6 +101,16 @@ impl SharedStatus {
         self.start_frame.store(start_frame, Ordering::Release);
     }
 
+    /// O player soltou o device e guardou a posição: o decorrido fica nela até o próximo Play.
+    pub fn hold_position(&self, frame: u64) {
+        self.frames_rendered.store(0, Ordering::Release);
+        self.start_frame.store(frame, Ordering::Release);
+    }
+
+    pub fn total_frames(&self) -> i64 {
+        self.total_frames.load(Ordering::Acquire)
+    }
+
     pub fn reset_progress(&self) {
         self.start_frame.store(0, Ordering::Release);
         self.frames_rendered.store(0, Ordering::Release);
@@ -297,6 +307,19 @@ mod tests {
         assert!((status.elapsed_seconds() - 4.5).abs() < 1e-9);
         // O watchdog compara os frames do IOProc entre duas leituras: a posição não entra.
         assert_eq!(status.frames_rendered(), 50);
+    }
+
+    #[test]
+    fn sem_device_o_decorrido_fica_na_posicao_guardada() {
+        let status = SharedStatus::new();
+        status.set_track_from(1_000, 100.0, 200);
+        status.add_frames(300);
+
+        status.hold_position(450);
+
+        assert!((status.elapsed_seconds() - 4.5).abs() < 1e-9);
+        assert_eq!(status.frames_rendered(), 0);
+        assert_eq!(status.total_frames(), 1_000);
     }
 
     #[test]

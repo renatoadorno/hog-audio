@@ -59,6 +59,14 @@ pub struct LiveSignals {
     pub physical: Option<PhysicalFormat>,
 }
 
+/// A linha de base do modo compartilhado, lida do HAL no fim da aquisição. Não tem pid: no
+/// compartilhado ninguém tem o hog.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SharedBaseline {
+    pub nominal_rate: f64,
+    pub physical: PhysicalFormat,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
     Disconnected,
@@ -67,6 +75,8 @@ pub enum Problem {
         owner: i32,
     },
     FormatChanged,
+    /// Só no compartilhado: outro app trocou o rate ou o formato físico do device.
+    RateChanged,
 }
 
 pub fn verdict(live: &LiveSignals, baseline: &Baseline) -> Option<Problem> {
@@ -93,6 +103,31 @@ pub fn verdict(live: &LiveSignals, baseline: &Baseline) -> Option<Problem> {
     None
 }
 
+/// O veredito do modo compartilhado (ADR 0003 do core). Volume e mudo nunca são problema, e por
+/// isso nem entram nos sinais.
+pub fn shared_verdict(live: &LiveSignals, baseline: &SharedBaseline) -> Option<Problem> {
+    if live.alive != Some(true) {
+        return Some(Problem::Disconnected);
+    }
+    // Sem saber quem tem o hog, não há como garantir que nenhuma escrita cai no device de outro.
+    let Some(owner) = live.hog_owner else {
+        return Some(Problem::Disconnected);
+    };
+    if owner > 0 {
+        return Some(Problem::HogLost { owner });
+    }
+    let rate_ok = live
+        .nominal_rate
+        .is_some_and(|rate| same_rate(rate, baseline.nominal_rate));
+    let format_ok = live
+        .physical
+        .is_some_and(|format| format.same_as(&baseline.physical));
+    if !rate_ok || !format_ok {
+        return Some(Problem::RateChanged);
+    }
+    None
+}
+
 /// A mensagem para quem usa o player. `app` é o nome do processo dono do hog, quando há um.
 pub fn describe(problem: Problem, app: Option<&str>) -> String {
     match problem {
@@ -109,6 +144,29 @@ pub fn describe(problem: Problem, app: Option<&str>) -> String {
         Problem::FormatChanged => "o formato do device foi alterado por fora; a reprodução \
                                    parou para não tocar fora do bit-perfect"
             .to_string(),
+        // O veredito do exclusivo não produz este: só o do compartilhado.
+        Problem::RateChanged => describe_shared(problem, app),
+    }
+}
+
+/// A mensagem do modo compartilhado, em que a perda pausa na mesma posição em vez de parar.
+pub fn describe_shared(problem: Problem, app: Option<&str>) -> String {
+    match problem {
+        Problem::Disconnected => {
+            "o device de saída foi desconectado; a reprodução pausou".to_string()
+        }
+        Problem::HogLost { owner } if owner > 0 => format!(
+            "o device foi tomado em modo exclusivo por {} (pid {owner}); a reprodução pausou",
+            app.unwrap_or("outro processo")
+        ),
+        Problem::HogLost { .. } => {
+            "o device deixou de responder sobre o modo exclusivo; a reprodução pausou".to_string()
+        }
+        Problem::RateChanged | Problem::FormatChanged => {
+            "outro app trocou o rate do device; a reprodução pausou, e o Play volta ao rate da \
+             faixa"
+                .to_string()
+        }
     }
 }
 
@@ -265,6 +323,141 @@ mod tests {
             for b in &todas[i + 1..] {
                 assert_ne!(a, b);
             }
+        }
+    }
+
+    fn base_compartilhada() -> SharedBaseline {
+        SharedBaseline {
+            nominal_rate: 96_000.0,
+            physical: formato(96_000.0),
+        }
+    }
+
+    /// No compartilhado ninguém tem o hog: é o estado normal, e não a perda.
+    fn compartilhado_certo() -> LiveSignals {
+        LiveSignals {
+            hog_owner: Some(-1),
+            ..tudo_certo()
+        }
+    }
+
+    #[test]
+    fn compartilhado_igual_a_base_e_sem_dono_do_hog_nao_e_problema() {
+        assert_eq!(
+            shared_verdict(&compartilhado_certo(), &base_compartilhada()),
+            None
+        );
+    }
+
+    #[test]
+    fn compartilhado_com_device_morto_ou_mudo_foi_desconectado() {
+        let morto = LiveSignals {
+            alive: Some(false),
+            ..compartilhado_certo()
+        };
+        let sem_resposta = LiveSignals {
+            alive: None,
+            ..compartilhado_certo()
+        };
+        let sem_hog_legivel = LiveSignals {
+            hog_owner: None,
+            ..compartilhado_certo()
+        };
+        for sinais in [morto, sem_resposta, sem_hog_legivel] {
+            assert_eq!(
+                shared_verdict(&sinais, &base_compartilhada()),
+                Some(Problem::Disconnected),
+                "{sinais:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn compartilhado_com_o_hog_de_outro_processo_foi_perdido() {
+        let tomado = LiveSignals {
+            hog_owner: Some(99),
+            ..compartilhado_certo()
+        };
+        assert_eq!(
+            shared_verdict(&tomado, &base_compartilhada()),
+            Some(Problem::HogLost { owner: 99 })
+        );
+    }
+
+    #[test]
+    fn compartilhado_com_rate_ou_formato_diferente_da_base_teve_o_rate_trocado() {
+        let rate = LiveSignals {
+            nominal_rate: Some(44_100.0),
+            ..compartilhado_certo()
+        };
+        let mut bits = formato(96_000.0);
+        bits.bits_per_channel = 24;
+        let formato_fisico = LiveSignals {
+            physical: Some(bits),
+            ..compartilhado_certo()
+        };
+        let ilegivel = LiveSignals {
+            nominal_rate: None,
+            ..compartilhado_certo()
+        };
+        for sinais in [rate, formato_fisico, ilegivel] {
+            assert_eq!(
+                shared_verdict(&sinais, &base_compartilhada()),
+                Some(Problem::RateChanged),
+                "{sinais:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn compartilhado_desconectado_vence_o_hog_e_o_hog_vence_o_rate() {
+        let tudo_errado = LiveSignals {
+            alive: Some(false),
+            hog_owner: Some(99),
+            nominal_rate: Some(44_100.0),
+            physical: Some(formato(44_100.0)),
+        };
+        let hog_e_rate = LiveSignals {
+            alive: Some(true),
+            ..tudo_errado
+        };
+        assert_eq!(
+            shared_verdict(&tudo_errado, &base_compartilhada()),
+            Some(Problem::Disconnected)
+        );
+        assert_eq!(
+            shared_verdict(&hog_e_rate, &base_compartilhada()),
+            Some(Problem::HogLost { owner: 99 })
+        );
+    }
+
+    #[test]
+    fn compartilhado_com_ruido_de_ponto_flutuante_no_rate_continua_igual() {
+        let quase = LiveSignals {
+            nominal_rate: Some(96_000.000_1),
+            physical: Some(formato(96_000.000_1)),
+            ..compartilhado_certo()
+        };
+        assert_eq!(shared_verdict(&quase, &base_compartilhada()), None);
+    }
+
+    #[test]
+    fn no_compartilhado_cada_problema_diz_que_a_reproducao_pausou() {
+        let desconectado = describe_shared(Problem::Disconnected, None);
+        let tomado = describe_shared(Problem::HogLost { owner: 99 }, Some("Spotifast"));
+        let tomado_sem_nome = describe_shared(Problem::HogLost { owner: 99 }, None);
+        let rate = describe_shared(Problem::RateChanged, None);
+
+        assert!(desconectado.contains("desconectado"), "{desconectado}");
+        assert!(
+            tomado.contains("Spotifast") && tomado.contains("99"),
+            "{tomado}"
+        );
+        assert!(tomado_sem_nome.contains("99"), "{tomado_sem_nome}");
+        assert!(rate.contains("rate"), "{rate}");
+        for texto in [&desconectado, &tomado, &rate] {
+            assert!(texto.contains("pausou"), "{texto}");
+            assert!(!texto.contains("bit-perfect"), "{texto}");
         }
     }
 

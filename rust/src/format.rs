@@ -243,6 +243,34 @@ pub fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
     d
 }
 
+/// O formato físico que o device usa agora, sem o rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormatFamily {
+    pub sample_type: SampleType,
+    pub bits_per_channel: u32,
+    pub channels: u32,
+}
+
+/// No modo compartilhado o formato físico não é tocado: a negociação só vê os formatos da
+/// família atual, em cada rate que o device oferece. Os índices ficam como estão, porque
+/// apontam para a lista que a camada HAL enumerou.
+pub fn shared_caps(caps: &DeviceCaps, current: FormatFamily) -> DeviceCaps {
+    DeviceCaps {
+        rates: caps.rates.clone(),
+        physical_formats: caps
+            .physical_formats
+            .iter()
+            .filter(|fmt| {
+                fmt.sample_type == current.sample_type
+                    && fmt.bits_per_channel == current.bits_per_channel
+                    && fmt.channels == current.channels
+            })
+            .copied()
+            .collect(),
+        output_channels: caps.output_channels,
+    }
+}
+
 /// Confere se um formato intercalado é internamente consistente antes de alimentar o device.
 /// Um descasamento entre o que o decodificador produz e o que o DAC espera não soa como
 /// distorção leve: soa como ruído branco em volume total.
@@ -658,6 +686,50 @@ mod tests {
     // --- validação do formato de entrega ---------------------------------------------
     // Um descasamento entre o que o decodificador produz e o que o device espera não degrada
     // o som: vira ruído branco em volume total, capaz de danificar fone e audição.
+
+    fn familia(sample_type: SampleType, bits_per_channel: u32) -> FormatFamily {
+        FormatFamily {
+            sample_type,
+            bits_per_channel,
+            channels: 2,
+        }
+    }
+
+    #[test]
+    fn no_compartilhado_so_a_familia_do_formato_atual_entra_na_negociacao() {
+        let mut caps = built_in_like();
+        caps.physical_formats.push(float_format(4, 96000.0));
+
+        let compartilhado = shared_caps(&caps, familia(SampleType::Float, 32));
+        let d = negotiate(&file(96000.0, 24, 2), &compartilhado);
+
+        // Com todos os formatos o inteiro ganharia; no compartilhado o device fica em float32.
+        assert_eq!(
+            negotiate(&file(96000.0, 24, 2), &caps).physical_format_index,
+            3
+        );
+        assert!(d.play, "{}", d.reason);
+        assert_eq!(
+            d.physical_format_index, 4,
+            "o índice aponta para a lista do HAL"
+        );
+        assert_eq!(compartilhado.rates.len(), caps.rates.len());
+        assert_eq!(compartilhado.output_channels, caps.output_channels);
+    }
+
+    #[test]
+    fn no_compartilhado_a_faixa_que_a_familia_atual_nao_comporta_e_recusada() {
+        let mut caps = built_in_like();
+        caps.physical_formats = vec![int_format(0, 44100.0, 16), int_format(1, 96000.0, 24)];
+
+        let d = negotiate(
+            &file(96000.0, 24, 2),
+            &shared_caps(&caps, familia(SampleType::Integer, 16)),
+        );
+
+        assert!(!d.play);
+        assert!(d.reason.contains("24 bits"), "{}", d.reason);
+    }
 
     #[test]
     fn formatos_consistentes_sao_aceitos() {
