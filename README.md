@@ -36,8 +36,11 @@
 
 ## What it does
 
-- **Plays in exclusive mode.** Takes over the output device in hog mode
+- **Plays in exclusive mode, by default.** Takes over the output device in hog mode
   (`kAudioDevicePropertyHogMode`): while it plays, no other app can use the converter.
+- **Or in shared mode, when you want it.** Other apps play along, and the player sends the device
+  the same bytes as in exclusive mode, without ever claiming to be bit-perfect
+  ([Shared mode](#shared-mode)).
 - **Locks the DAC to the file's sample rate.** The converter physically switches to the track's
   frequency. If the device does not support that rate, the player refuses to play instead of
   silently resampling.
@@ -51,11 +54,13 @@
   ([core ADR 0002](rust/docs/adr/0002-arquivo-com-perda-sem-perda-do-app.md), in Portuguese).
 - **Keeps a queue.** Each track shows its cover, title, artist, album, duration and a quality
   badge ("24/96", "16/44.1", "AAC 256"). When a track ends, the next one starts.
-- **Gives the device back as it found it.** When it finishes, it restores the sample rate, format
-  and volume and releases exclusive mode, even when interrupted with Ctrl+C.
+- **Gives the device back as it found it.** In exclusive mode, when it finishes, it restores the
+  sample rate, format and volume and releases exclusive mode, even when interrupted with Ctrl+C.
+  In shared mode, it restores the sample rate.
 
 The screen always shows what reaches the DAC. The technical line reads "96 kHz · 24 bit · flac ·
-hog ativo" (hog active) for a FLAC and "48 kHz · AAC 339 kbps · hog ativo" for a lossy track.
+hog ativo" (hog active) for a FLAC and "48 kHz · AAC 339 kbps · hog ativo" for a lossy track. In
+shared mode, the badge reads "compartilhado" (shared).
 
 ## Why "hog"
 
@@ -113,11 +118,35 @@ the App Store, which is not a goal of this project.
   loaded and ready to play. Delete removes the selected track, and "Limpar" (Clear) empties the
   queue.
 
-While the player holds the device, **other apps cannot play through it**, even when the music is
-paused. If there is another output, macOS sends their sound there: on a MacBook with headphones
-plugged in, for example, other apps play through the speakers. Pausing keeps the device reserved,
-so playback resumes instantly without another app taking it. Quitting the app puts everything
-back.
+In exclusive mode, while the player holds the device, **other apps cannot play through it**, even
+when the music is paused. If there is another output, macOS sends their sound there: on a MacBook
+with headphones plugged in, for example, other apps play through the speakers. Pausing keeps the
+device reserved, so playback resumes instantly without another app taking it. Quitting the app
+puts everything back. To play along with other apps, use shared mode.
+
+## Shared mode
+
+The padlock button, next to the technical line, switches between the two modes, and the app
+remembers the choice between sessions. Exclusive is the default. In shared mode, the player plays
+without taking the device, and macOS mixes its sound with the other apps'
+([core ADR 0003](rust/docs/adr/0003-modo-compartilhado-ao-lado-do-exclusivo.md), in Portuguese).
+
+- **The same bytes as exclusive mode, up to the callback.** The decoder, the ring buffer and the
+  IOProc are the same, and `make verify-shared` proves the dumps of both modes are identical. That
+  the macOS mixer changes nothing after the callback is an assumption.
+- **Never bit-perfect on screen.** Another sound may come in at any moment.
+- **The file's sample rate.** The player switches the device to the track's rate, without
+  touching the physical format, and refuses a rate the device does not support. When it finishes,
+  it restores the previous rate, unless someone changed it since.
+- **The system volume,** with no safety ceiling and no restore at the end, like any other app.
+- **Another app changed the rate:** the player pauses and warns. Play goes back to the track's
+  rate, from the same position.
+- **It follows the default output.** Plugging in headphones or picking another output in the macOS
+  menu takes the sound along, from the same position. Unplugging the headphones pauses, without
+  playing through the speakers.
+- **Switching modes takes effect at once.** While playing, the music continues from the same
+  position at the same volume. While paused, switching to shared releases the device right away;
+  switching to exclusive waits for the next Play.
 
 ## Command line
 
@@ -150,6 +179,8 @@ Other options:
 - `--volume 35` or `--volume -18dB`: the playback volume, as a percentage or as an exact
   attenuation;
 - `--max-volume 60`: changes the safety ceiling, which defaults to 50%;
+- `--shared`: plays in shared mode, where `--max-volume` has no effect;
+- `--start-at 100000`: starts the track at a frame, counted at the file's sample rate;
 - `--tuning curve.txt`: turns on tuning, still in development (see below);
 - `--dump file.raw`: writes the bytes that would go to the DAC to a file, without playing.
 
@@ -159,7 +190,8 @@ Full volume can hurt your ears and damage whatever is connected to the output, b
 speakers or an amplifier; the Mac's headphone output, for example, delivers enough voltage to do
 so. That is why the volume is set **after the player takes the device and before any sound comes
 out**, and restored to its previous value at the end. Without `--volume`, it is only changed when
-it is above the ceiling.
+it is above the ceiling. This applies to exclusive mode; in shared mode, the volume is the
+system's.
 
 The decibels come from the amplifier itself, not from a formula: asking for `-30dB` gives exactly
 −30.0 dB on the device. The value shown is always read back from the hardware, because the
@@ -213,6 +245,8 @@ make verify FILE=testdata/t96_24.flac BITS=24
 make verify-pause FILE=testdata/t96_24.flac
 make verify-volume FILE=testdata/t96_24.flac
 make verify-lossy FILE=testdata/t44_aac.m4a
+make verify-seek FILE=testdata/t96_24.flac BITS=24
+make verify-shared FILE=testdata/t96_24.flac
 ```
 
 - **`verify`:** compares, sample by sample, the bytes the player would send to the DAC with the
@@ -225,6 +259,10 @@ make verify-lossy FILE=testdata/t44_aac.m4a
 - **`verify-lossy`:** for AAC and MP3, the player's output matches, byte for byte, the same file
   decoded by `afconvert`, which uses the same Apple decoder. It proves the app adds nothing after
   the decoder. It applies to stereo files.
+- **`verify-seek`:** the dump that starts at a frame (`--start-at`) is identical to the whole
+  reference cut at the same frame, with ffmpeg for FLAC and with `afconvert` for AAC and MP3
+  (without `BITS`).
+- **`verify-shared`:** the dump in shared mode is identical to the one in exclusive mode.
 
 Their limit: all of them run in `--dump` mode, which goes through the decoder, the ring buffer and
 frame alignment, but does not run the real-time callback. That is why `io_proc` has its own tests,
@@ -266,8 +304,9 @@ with `kill -9`. The Mac never goes silent:
 - **No gapless playback:** on every track change, the player releases and retakes the device, and
   may switch the DAC's sample rate.
 - **Basic queue:** no seeking within a track, shuffle, repeat or reordering.
-- **Output changes:** plugging in headphones mid-track does not move the sound to them; unplugging
-  them stops playback and shows a warning.
+- **Output changes in exclusive mode:** plugging in headphones mid-track does not move the sound
+  to them; unplugging them stops playback and shows a warning. Shared mode follows the default
+  output.
 - **32-bit float WAV, AIFF and CAF** files are wrongly refused on a float32 device (see the
   [ROADMAP](docs/ROADMAP.md), in Portuguese).
 - **High-impedance headphones:** the output that raises the voltage for them exists on the

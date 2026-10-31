@@ -34,8 +34,11 @@
 
 ## O que ele faz
 
-- **Toca em modo exclusivo.** Assume o dispositivo de saída em hog mode
+- **Toca em modo exclusivo, por padrão.** Assume o dispositivo de saída em hog mode
   (`kAudioDevicePropertyHogMode`): enquanto toca, nenhum outro app consegue usar o conversor.
+- **Ou em modo compartilhado, quando você quiser.** Os outros apps tocam junto, e o player entrega
+  ao dispositivo os mesmos bytes do exclusivo, sem nunca se declarar bit-perfect
+  ([Modo compartilhado](#modo-compartilhado)).
 - **Trava o DAC na taxa de amostragem do arquivo.** O conversor muda fisicamente de frequência
   para acompanhar a faixa. Se o dispositivo não aceita essa taxa, o player se recusa a tocar, em
   vez de convertê-la em silêncio.
@@ -49,11 +52,13 @@
   ([ADR 0002 do core](rust/docs/adr/0002-arquivo-com-perda-sem-perda-do-app.md)).
 - **Mantém uma fila.** Cada faixa mostra capa, título, artista, álbum, duração e um selo de
   qualidade ("24/96", "16/44.1", "AAC 256"). Quando uma faixa termina, a seguinte começa.
-- **Devolve o dispositivo como estava.** Ao terminar, restaura a taxa, o formato e o volume e
-  libera o modo exclusivo, inclusive quando é interrompido com Ctrl+C.
+- **Devolve o dispositivo como estava.** No exclusivo, ao terminar, restaura a taxa, o formato e o
+  volume e libera o modo exclusivo, inclusive quando é interrompido com Ctrl+C. No compartilhado,
+  devolve a taxa.
 
 A tela sempre mostra o que chega ao DAC. A linha técnica diz "96 kHz · 24 bit · flac · hog
-ativo" num FLAC e "48 kHz · AAC 339 kbps · hog ativo" numa faixa com perda.
+ativo" num FLAC e "48 kHz · AAC 339 kbps · hog ativo" numa faixa com perda. No modo
+compartilhado, o selo diz "compartilhado".
 
 ## Por que "hog"
 
@@ -110,10 +115,35 @@ ir para a App Store, o que não é objetivo do projeto.
 - **Fila:** as músicas entram no fim da fila. Se ela estava vazia, a primeira fica carregada,
   pronta para tocar. Delete remove a faixa selecionada, e "Limpar" esvazia a fila.
 
-Enquanto o player ocupa o dispositivo, **os outros apps não conseguem tocar nele**, nem com a
-música pausada. Se houver outra saída, o macOS manda o som deles para ela: num MacBook com fone,
-por exemplo, o som dos outros apps sai pelas caixas. A pausa mantém o dispositivo reservado, para
-retomar na hora sem que outro app o tome. Ao fechar o app, tudo volta ao normal.
+No modo exclusivo, enquanto o player ocupa o dispositivo, **os outros apps não conseguem tocar
+nele**, nem com a música pausada. Se houver outra saída, o macOS manda o som deles para ela: num
+MacBook com fone, por exemplo, o som dos outros apps sai pelas caixas. A pausa mantém o
+dispositivo reservado, para retomar na hora sem que outro app o tome. Ao fechar o app, tudo volta
+ao normal. Para tocar junto com os outros apps, use o modo compartilhado.
+
+## Modo compartilhado
+
+O botão do cadeado, ao lado da linha técnica, alterna entre os dois modos, e o app lembra a
+escolha entre sessões. O exclusivo é o padrão. No compartilhado, o player toca sem tomar o
+dispositivo, e o macOS mistura o som dele com o dos outros apps
+([ADR 0003 do core](rust/docs/adr/0003-modo-compartilhado-ao-lado-do-exclusivo.md)).
+
+- **Os mesmos bytes do exclusivo até o callback.** O decodificador, o ring buffer e o IOProc são os
+  mesmos, e o `make verify-shared` prova que o dump dos dois modos é idêntico. Que o mixer do
+  macOS não altera nada depois do callback é hipótese.
+- **Nunca bit-perfect na tela.** Outro som pode entrar a qualquer momento.
+- **A taxa do arquivo.** O player troca a taxa do dispositivo para a da faixa, sem mexer no formato
+  físico, e recusa a que o dispositivo não suporta. Ao terminar, devolve a taxa de antes, se
+  ninguém a trocou depois.
+- **O volume do sistema,** sem teto de segurança e sem restauração no fim, como em qualquer outro
+  app.
+- **Outro app trocou a taxa:** o player pausa e avisa. O Play volta à taxa da faixa, da mesma
+  posição.
+- **Segue a saída padrão.** Plugar o fone ou escolher outra saída no menu do macOS leva o som
+  junto, da mesma posição. Tirar o fone pausa, sem tocar nas caixas.
+- **A troca de modo vale na hora.** Tocando, a música continua da mesma posição e no mesmo volume.
+  Pausado, ir para o compartilhado libera o dispositivo na hora; ir para o exclusivo espera o
+  próximo Play.
 
 ## Linha de comando
 
@@ -146,6 +176,8 @@ Outras opções:
 - `--volume 35` ou `--volume -18dB`: o volume da reprodução, em porcentagem ou como atenuação
   exata;
 - `--max-volume 60`: muda o teto de segurança, que por padrão é de 50%;
+- `--shared`: toca no modo compartilhado, em que o `--max-volume` não tem efeito;
+- `--start-at 100000`: começa a faixa num frame, contado na taxa do arquivo;
 - `--tuning curva.txt`: liga a afinação, ainda em desenvolvimento (veja abaixo);
 - `--dump arquivo.raw`: grava num arquivo os bytes que iriam ao DAC, sem reproduzir.
 
@@ -155,7 +187,7 @@ Volume no máximo pode machucar o ouvido e danificar o equipamento ligado à sa�
 caixa ou amplificador; a saída de fone do Mac, por exemplo, entrega tensão suficiente para isso.
 Por isso o volume é ajustado **depois de o player assumir o dispositivo e antes de qualquer som
 sair**, e volta ao valor anterior no fim. Sem `--volume`, ele só é alterado se estiver acima do
-teto.
+teto. Isso vale para o modo exclusivo; no compartilhado, o volume é o do sistema.
 
 Os decibéis vêm do próprio amplificador, não de uma fórmula: pedir `-30dB` resulta em exatamente
 −30,0 dB no dispositivo. O valor exibido é sempre lido do hardware, porque a conversão informada
@@ -208,6 +240,8 @@ make verify FILE=testdata/t96_24.flac BITS=24
 make verify-pause FILE=testdata/t96_24.flac
 make verify-volume FILE=testdata/t96_24.flac
 make verify-lossy FILE=testdata/t44_aac.m4a
+make verify-seek FILE=testdata/t96_24.flac BITS=24
+make verify-shared FILE=testdata/t96_24.flac
 ```
 
 - **`verify`:** compara, amostra por amostra, os bytes que o player mandaria ao DAC com o PCM que
@@ -220,6 +254,9 @@ make verify-lossy FILE=testdata/t44_aac.m4a
 - **`verify-lossy`:** no AAC e no MP3, a saída do player bate byte a byte com o mesmo arquivo
   decodificado pelo `afconvert`, que usa o mesmo decodificador da Apple. Prova que o app não
   acrescenta nada depois do decodificador. Vale para arquivo estéreo.
+- **`verify-seek`:** o dump que começa num frame (`--start-at`) é idêntico à referência inteira
+  cortada no mesmo frame, com o ffmpeg no FLAC e com o `afconvert` no AAC e no MP3 (sem `BITS`).
+- **`verify-shared`:** o dump no modo compartilhado é idêntico ao do exclusivo.
 
 O limite delas: todas rodam no modo `--dump`, que passa pelo decodificador, pelo ring buffer e
 pelo alinhamento de frame, mas não executa o callback de tempo real. Por isso o `io_proc` tem
@@ -264,8 +301,8 @@ mesmo com `kill -9`. O Mac nunca fica mudo:
 - **Sem gapless:** a cada troca de faixa, o player libera e retoma o dispositivo, e pode mudar a
   taxa do DAC.
 - **Fila básica:** sem avançar dentro da faixa, modo aleatório, repetição ou reordenação.
-- **Troca de saída:** plugar o fone no meio da faixa não leva o som para ele; tirar o fone
-  interrompe a reprodução e mostra um aviso.
+- **Troca de saída no exclusivo:** plugar o fone no meio da faixa não leva o som para ele; tirar o
+  fone interrompe a reprodução e mostra um aviso. O modo compartilhado segue a saída padrão.
 - **WAV, AIFF e CAF float de 32 bits** são recusados por engano num dispositivo float32 (veja o
   [ROADMAP](docs/ROADMAP.md)).
 - **Fone de alta impedância:** a saída que ajusta a tensão para esses fones existe no MacBook Pro
