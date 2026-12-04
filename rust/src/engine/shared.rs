@@ -245,11 +245,7 @@ pub(super) fn begin_apply_shared_volume(
     if let Some(request) = request {
         return begin_explicit_volume(held, device, request);
     }
-    let (scalar, decibels) = held
-        .read_volume()
-        .map_or((device.volume, f64::NAN), |(scalar, decibels)| {
-            (scalar, decibels)
-        });
+    let (scalar, decibels) = held.read_volume().unwrap_or((device.volume, f64::NAN));
     Ok(VolumeStart::Decided(VolumeOutcome {
         scalar,
         decibels,
