@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key><string>HogAudio</string>
-    <key>CFBundleDisplayName</key><string>hog-audio</string>
+    <key>CFBundleDisplayName</key><string>Hog Audio</string>
     <key>CFBundleIdentifier</key><string>local.hogaudio.player</string>
     <key>CFBundleExecutable</key><string>HogAudio</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>

@@ -9,7 +9,7 @@ struct HogAudioApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("hog-audio", id: "player") {
+        Window("Hog Audio", id: "player") {
             ContentView(model: delegate.model)
                 .onAppear {
                     delegate.model.startPolling()
