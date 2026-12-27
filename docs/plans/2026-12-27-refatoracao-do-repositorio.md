@@ -78,8 +78,7 @@ depender de `coreaudio-sys`, e o `deny.toml` impõe isso.
 - **Todo PR passa no gate** (`make test`, depois `mise run check`).
 - **PR que toca o caminho do áudio** ainda passa por três provas, todas no device:
   1. todos os `verify*`;
-  2. o `hw-test`, uma rodada por PR: muitas seguidas deixam o `coreaudiod` lento (ver
-     `rust/CLAUDE.md`);
+  2. o `hw-test`. Se falhar só o teste do slider, veja a nota do `coreaudiod` em `rust/CLAUDE.md`;
   3. os dumps, idênticos byte a byte aos da linha de base do passo 0. Ela fica em
      `../hog-audio-linha-de-base/`, com as fixtures e o `baseline.py` que a grava e compara. Uma
      diferença só no AAC, no último bit, se confere contra as duas saídas do `afconvert`.
