@@ -32,5 +32,8 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 
 - **Os `make verify*` rodam em `--dump`, que não executa o `io_proc`.** Mudança no callback precisa de
   teste direto em `playback.rs`, com um `AudioBufferList` sintético.
+- **Várias rodadas seguidas do `make hw-test` deixam o `coreaudiod` lento,** e o teste do arrasto do
+  slider passa do limite sem defeito no player. Se ele falhar, peça ao usuário para rodar
+  `sudo killall coreaudiod` e meça de novo antes de procurar a causa no código.
 - **Faixa sem perda tem o ffmpeg como oráculo; faixa com perda, o `afconvert`.** O decodificador de AAC
   e MP3 do ffmpeg difere do da Apple nos últimos bits.
