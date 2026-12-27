@@ -316,7 +316,7 @@ Duas linguagens, cada uma com um papel ([ADR 0002](docs/adr/0002-consolidar-o-co
 
 ```
 rust/      o núcleo inteiro: HAL, formato, ring buffer, IOProc, decodificação e a CLI
-apps/      o app SwiftUI (apps/player), que fala com o núcleo por uniffi, e um protótipo em GPUI
+apps/      o app SwiftUI (apps/player), que fala com o núcleo por uniffi
 tools/     verificador de bit-perfect, gerador dos arquivos de teste, ícone e instalação
 logos/     a logo e o ícone em SVG
 docs/      ROADMAP, ADRs e o registro dos trabalhos
@@ -361,6 +361,4 @@ topo de `rust/src/playback.rs`.
 
 ## Licença
 
-[MIT](LICENSE). O código de terceiros mantém a própria licença: `apps/gpui/vendor/gpui_macos`
-(Apache-2.0, do Zed) e os trechos do protótipo adaptados do Pawse (MIT, com o aviso no próprio
-arquivo).
+[MIT](LICENSE).

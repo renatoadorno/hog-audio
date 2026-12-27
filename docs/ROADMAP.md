@@ -53,7 +53,7 @@ O que falta para virar um player completo:
   trocar o rate do DAC. A UI não promete o que o core não entrega (ver
   `docs/superpowers/specs/2026-08-19-playlist-design.md`).
 - **A interface continua em SwiftUI.** O protótipo em GPUI de 11/10/2026 reprovou no custo com
-  o app parado (`docs/superpowers/specs/2026-09-27-prototipo-gpui-resultado.md`).
+  o app parado. O código, a pesquisa e as medições dele estão na branch `proto/gpui`.
 - **Sem tecnologia web:** nada de webview, Tauri ou Electron.
 - **A tela de reprodução atual é boa e fica.** As features novas entram em volta dela; o que
   muda nela é só o necessário para caber na navegação nova.
@@ -148,7 +148,7 @@ compartilhado:
 - **Volume na troca de modo:** a troca nunca muda o volume que se ouve.
 
 Ficam de fora da 0.2: o resample, o gapless, a detecção de outros apps tocando e a opção por
-device. O protótipo GPUI acompanha a API nova, como na 0.1.
+device.
 
 ## Fase 1: biblioteca persistente
 

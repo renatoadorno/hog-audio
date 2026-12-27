@@ -85,7 +85,7 @@ muda.
 - O seek vira parte do core, com prova própria contra um oráculo cortado na mesma posição. Ele
   também tira a limitação da [ADR 0001](0001-modo-afinado-ao-lado-do-bit-perfect.md), em que
   trocar a afinação reinicia a faixa.
-- A API pública ganha o modo, e o app Swift e o protótipo GPUI acompanham.
+- A API pública ganha o modo, e o app Swift acompanha.
 - O README passa a descrever os dois modos quando o código entrar.
 - Ficam de fora: AUHAL, resample, gapless, a detecção de outros apps tocando e a opção por
   device.

@@ -322,7 +322,7 @@ Two languages, each with one role
 
 ```
 rust/      the whole core: HAL, format, ring buffer, IOProc, decoding and the CLI
-apps/      the SwiftUI app (apps/player), which talks to the core through uniffi, and a GPUI prototype
+apps/      the SwiftUI app (apps/player), which talks to the core through uniffi
 tools/     bit-perfect verifier, test file generator, icon and install scripts
 logos/     the logo and icon as SVG
 docs/      ROADMAP, ADRs and the record of past work
@@ -369,6 +369,4 @@ Code comments, docs and commit messages are in Brazilian Portuguese.
 
 ## License
 
-[MIT](LICENSE). Third-party code keeps its own license: `apps/gpui/vendor/gpui_macos`
-(Apache-2.0, from Zed) and the prototype code adapted from Pawse (MIT, with the notice in the file
-itself).
+[MIT](LICENSE).
