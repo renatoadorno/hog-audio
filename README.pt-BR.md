@@ -2,7 +2,7 @@
   <img src="assets/brand/hog-icon-dark.svg" width="128" alt="">
 </p>
 
-<h1 align="center">hog-audio</h1>
+<h1 align="center">Hog Audio</h1>
 
 <p align="center">
   Player de música hi-res, exclusivo para macOS.<br>
@@ -20,10 +20,10 @@
 
 <p align="center">
   <img src="docs/images/player.png" width="860"
-       alt="A janela do hog-audio com o álbum Sugar, de Robin Schulz, em FLAC 24 bits / 96 kHz: a capa e o transporte à esquerda, a fila de 15 faixas à direita">
+       alt="A janela do Hog Audio com o álbum Sugar, de Robin Schulz, em FLAC 24 bits / 96 kHz: a capa e o transporte à esquerda, a fila de 15 faixas à direita">
 </p>
 
-## Por que o hog-audio
+## Por que o Hog Audio
 
 - **Gratuito e de código aberto.** Licença MIT, sem conta, sem assinatura e sem telemetria.
 - **Bit-perfect verificável, não só prometido.** As provas deste repositório comparam a saída do
@@ -62,7 +62,7 @@ compartilhado, o selo diz "compartilhado".
 
 ## Por que "hog"
 
-O hog-audio toca pelo próprio sistema de áudio do macOS, o Core Audio, sem driver nem biblioteca
+O Hog Audio toca pelo próprio sistema de áudio do macOS, o Core Audio, sem driver nem biblioteca
 de terceiros. O som sai pelo conversor do Mac, que alimenta a saída de fone e as caixas, ou por um
 DAC externo que o macOS reconheça. Até aqui, os testes foram feitos na saída interna de um
 MacBook Air M1.

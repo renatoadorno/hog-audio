@@ -2,7 +2,7 @@
   <img src="assets/brand/hog-icon-dark.svg" width="128" alt="">
 </p>
 
-<h1 align="center">hog-audio</h1>
+<h1 align="center">Hog Audio</h1>
 
 <p align="center">
   A hi-res music player, exclusively for macOS.<br>
@@ -20,12 +20,12 @@
 
 <p align="center">
   <img src="docs/images/player.png" width="860"
-       alt="The hog-audio window with the album Sugar, by Robin Schulz, in 24-bit / 96 kHz FLAC: the cover and transport controls on the left, the 15-track queue on the right">
+       alt="The Hog Audio window with the album Sugar, by Robin Schulz, in 24-bit / 96 kHz FLAC: the cover and transport controls on the left, the 15-track queue on the right">
 </p>
 
 > The app's interface and the command-line output are in Brazilian Portuguese.
 
-## Why hog-audio
+## Why Hog Audio
 
 - **Free and open source.** MIT-licensed, with no account, no subscription and no telemetry.
 - **Bit-perfect you can verify, not just a promise.** The proofs in this repository compare the
@@ -64,7 +64,7 @@ shared mode, the badge reads "compartilhado" (shared).
 
 ## Why "hog"
 
-hog-audio plays through macOS's own audio system, Core Audio, with no third-party driver or
+Hog Audio plays through macOS's own audio system, Core Audio, with no third-party driver or
 library. Sound goes out through the Mac's converter, which drives the headphone jack and the
 speakers, or through any external DAC that macOS recognizes. So far it has been tested on the
 built-in output of a MacBook Air M1.
