@@ -1,18 +1,21 @@
 # Roadmap do player
 
 Escrito em 11/10/2026. É um documento vivo: cada item ganha data quando for decidido, feito ou
-descartado. O desenho de cada fase sai depois, num spec próprio em `docs/superpowers/specs/`.
+descartado. O desenho de cada fase sai depois, numa spec própria; o que ela decidir de durável vira
+[ADR](adr/).
 
 ## Onde estamos
 
 Hoje o hog-audio é um bom reprodutor, mas ainda não é um player completo.
 
 O que já existe:
-- Reprodução bit-perfect em hog mode, com o DAC travado no rate e no bit depth do arquivo, e o
-  volume no hardware.
+- Reprodução bit-perfect em modo exclusivo, com o DAC travado no rate do arquivo e o volume no
+  hardware.
+- AAC-LC e MP3, sem perda acrescentada pelo app.
+- Modo compartilhado, em que os outros apps tocam junto. Um botão alterna os dois modos na hora.
 - Uma tela de reprodução em duas colunas:
   - à esquerda: capa grande, fundo desfocado, título, artista e álbum, relógio, transporte,
-    volume e a linha técnica (rate, bits, formato, hog);
+    volume e a linha técnica (rate, bits, formato, selo do modo);
   - à direita: a fila, com miniatura, título, artista e álbum, selo de qualidade e duração.
 - A fila de reprodução, que hoje é a única lista do app:
   - entra por "Abrir" (⌘O) ou arrastando do Finder;
@@ -23,13 +26,10 @@ O que já existe:
 
 O que o core recusa hoje (`rust/src/source.rs`, `rust/src/format.rs`):
 - **Formatos com perda fora de AAC-LC e MP3** (HE-AAC, Opus e outros): recusados com o nome do
-  codec na mensagem. AAC-LC e MP3 tocam desde 11/10/2026 (Fase 0.1); até lá, todo formato com
-  perda era recusado, por decisão de 08/2026.
+  codec na mensagem.
 - **Rate que o device não suporta:** a faixa é recusada, porque "Reproduzir exigiria resample".
 - **Arquivo acima de 24 bits** num device que só tem float32, e arquivo com mais canais do que o
   device.
-- **Tocar sem o modo exclusivo:** o core sempre toma o device em hog mode, e não há como
-  desligar.
 
 O que falta para virar um player completo:
 - **Nada persiste:** fechar o app perde a fila, e as músicas precisam ser adicionadas de novo a
@@ -44,68 +44,33 @@ O que falta para virar um player completo:
 
 - **Bit-perfect continua sendo a identidade do player.** O caminho exclusivo e sem perda
   continua intacto e verificado (`make verify*`). A regra das exceções foi decidida em
-  11/10/2026 ([ADR 0002 do core](../rust/docs/adr/0002-arquivo-com-perda-sem-perda-do-app.md)):
-  o app nunca altera uma amostra do que o decodificador entrega, e a perda aceita é só a do
-  arquivo. O player diz sempre na tela quando não está bit-perfect: arquivo ou streaming com
-  perda e, quando existirem, modo compartilhado ou resample.
-- **Fora, mesmo assim:** equalizador, ReplayGain aplicado ao sinal e crossfade.
-- **Não existe gapless no modo exclusivo.** Cada troca de faixa solta e retoma o device, e pode
-  trocar o rate do DAC. A UI não promete o que o core não entrega (ver
-  `docs/superpowers/specs/2026-08-19-playlist-design.md`).
-- **A interface continua em SwiftUI.** O protótipo em GPUI de 11/10/2026 reprovou no custo com
-  o app parado. O código, a pesquisa e as medições dele estão na branch `proto/gpui`.
+  11/10/2026 ([ADR 0004](adr/0004-arquivo-com-perda-sem-perda-do-app.md)): o app nunca altera uma
+  amostra do que o decodificador entrega, e a perda aceita é só a do arquivo. O player diz sempre
+  na tela quando não está bit-perfect: arquivo ou streaming com perda, modo compartilhado, modo
+  afinado e, se um dia existir, resample.
+- **Fora, mesmo assim:** equalizador, ReplayGain aplicado ao sinal e crossfade. O modo afinado
+  (`--tuning`, em `rust/src/tuning/`) não contradiz isso: aplica uma curva pronta, só quando o
+  ouvinte a liga, e é a única exceção declarada
+  ([ADR 0003](adr/0003-modo-afinado-ao-lado-do-bit-perfect.md)).
+- **Não existe gapless.** Cada troca de faixa solta e retoma o device, com um silêncio no meio, e
+  pode trocar o rate do DAC. A UI não promete o que o core não entrega.
+- **A interface continua em SwiftUI** ([ADR 0006](adr/0006-interface-nativa-swiftui.md)).
 - **Sem tecnologia web:** nada de webview, Tauri ou Electron.
 - **A tela de reprodução atual é boa e fica.** As features novas entram em volta dela; o que
   muda nela é só o necessário para caber na navegação nova.
 
-## Fase 0: core da reprodução (antes de tudo)
+## Fase 0: core da reprodução (concluída)
 
-Decidido em 11/10/2026: mudar duas decisões de origem do core antes da biblioteca. As duas
-mexem no `rust/` e são analisadas com o agente do core (`agente-core-audio`). Cada uma vira um
-spec e um plano. Uma ADR registra a mudança, porque a regra de hoje é "sem caminho sem perda,
-o player recusa" (README, seção "O que ele faz").
+- **0.1 Tocar AAC-LC e MP3:** feita em 11/10/2026
+  ([ADR 0004](adr/0004-arquivo-com-perda-sem-perda-do-app.md)).
+- **0.2 Modo compartilhado, ligável por um botão:** feita em 31/10/2026
+  ([ADR 0005](adr/0005-modo-compartilhado-ao-lado-do-exclusivo.md)).
 
-Reduzido em 11/10/2026: a 0.1 vira só AAC e MP3, e a 0.2 fica para depois dela. O escopo vale
-para o device do usuário, um MacBook Air M1, cujo fone e caixas só publicam float32; outros DACs
-ficam desconsiderados por enquanto.
+As duas foram desenhadas e testadas só num MacBook Air M1, cujo fone e caixas publicam apenas
+float32.
 
-### 0.1 Tocar outros tipos de áudio
+### O que ficou para depois
 
-O que muda: arquivos que hoje são recusados passam a tocar, e a tela mostra por que aquela
-reprodução não é bit-perfect.
-
-As recusas de hoje têm dois motivos diferentes, conferidos com `hog-audio --info` em 11/10/2026.
-
-- **O limite é do device, não do arquivo.**
-  - Exemplo: FLAC de 192 kHz no fone do Mac, que aceita só 44.1, 48, 88.2 e 96 kHz.
-  - O arquivo é sem perda e toca bit-perfect num DAC que aceite 192 kHz.
-  - No fone, só toca com resample.
-  - A recusa sai da negociação, em `format.rs`.
-- **A regra é sobre o arquivo.**
-  - Exemplo: AAC e MP3.
-  - Formato com perda não tem profundidade de bits, porque o decodificador entrega float.
-  - O core recusa antes de olhar o device, em `source.rs`, e a recusa vale para qualquer device.
-
-Decidido em 11/10/2026 (spec em
-`docs/superpowers/specs/2026-10-11-audio-com-perda-design.md`):
-- **Entram AAC-LC e MP3, no modo exclusivo.** O float32 do decodificador vai intacto ao device
-  float32, no rate do próprio arquivo, sem resample e sem arredondamento. Isso vale para `.m4a`
-  com AAC-LC, como a maior parte da biblioteca do usuário (305 a 339 kbps). `.m4a` com ALAC já
-  tocava e não muda.
-- **O FLAC e os outros formatos sem perda não mudam.**
-- **O rate que o device não suporta continua recusado**, para qualquer formato. No fone do Mac
-  isso inclui o FLAC acima de 96 kHz e o AAC ou MP3 em 22,05 ou 32 kHz.
-- **A tela mostra codec e bitrate na faixa com perda:** "AAC 339" no selo da fila e
-  "48 kHz · AAC 339 kbps" na linha técnica. A API troca `bit_depth: u32` por
-  `bit_depth: Option<u32>` e ganha `bitrate_kbps: Option<u32>`.
-- **A prova da faixa com perda** compara o dump do player com o `afconvert`, que usa o mesmo
-  decodificador da Apple. O ffmpeg não serve de oráculo para AAC e MP3.
-- **O README é corrigido junto com o código:** hoje ele diz que o core lê AAC e MP3.
-
-Implementado em 11/10/2026, na branch `feat/audio-com-perda`
-(plano em `docs/superpowers/plans/2026-10-11-audio-com-perda.md`).
-
-Para depois, com data de 11/10/2026:
 - **Resample:** uma lógica "inteligente", que resampleia só em casos específicos, a decidir. Os
   três caminhos levantados continuam na mesa:
   - liberar só no modo compartilhado, deixando o macOS resamplear;
@@ -121,34 +86,13 @@ Para depois, com data de 11/10/2026:
   arredondar o float do decodificador, com ou sem dither.
 - **Arquivo com mais canais do que o device:** continua recusado.
 - **AAC com DRM (`.m4p`) e arquivo corrompido:** a faixa termina no erro de decodificação, sem
-  mensagem.
-
-### 0.2 Modo exclusivo ligável
-
-O que muda: uma opção para tocar sem tomar o device. O som passa pelo mixer do sistema, e os
-outros apps continuam tocando.
-
-Decidido em 31/10/2026
-([ADR 0003 do core](../rust/docs/adr/0003-modo-compartilhado-ao-lado-do-exclusivo.md), issue
-#4). O objetivo é ligar e desligar o modo exclusivo mantendo a maior qualidade possível no
-compartilhado:
-- **Saída:** o mesmo IOProc de hoje, sem tomar o hog. A AUHAL foi descartada, porque
-  resamplearia em silêncio.
-- **Rate:** o da faixa, como no exclusivo. O rate que o device não suporta continua recusado, e
-  o formato físico não é tocado. Se outro app trocar o rate, o player pausa e avisa.
-- **Volume:** o do hardware, que é o do sistema. No compartilhado, sem restaurar no fim e sem
-  aplicar o teto no Play.
-- **Troca de modo:** na hora, mantendo a posição. Por isso o seek no decodificador entra
-  primeiro.
-- **Opção:** um botão global ao lado do selo "hog", lembrado entre sessões, com o exclusivo
-  como padrão.
-- **Saída padrão:** o compartilhado a segue (plugar o fone leva o som junto); o exclusivo, não.
-- **Device perdido no compartilhado:** só quando ele some ou outro app o toma em modo
-  exclusivo. O player pausa na mesma posição; desplugar o fone não leva o som para as caixas.
-- **Volume na troca de modo:** a troca nunca muda o volume que se ouve.
-
-Ficam de fora da 0.2: o resample, o gapless, a detecção de outros apps tocando e a opção por
-device.
+  mensagem, como se tivesse chegado ao fim. O `read` do `source.rs` devolve zero frames nos dois
+  casos.
+- **Manter o device entre faixas.** Hoje toda troca o solta e o toma de novo, mesmo entre faixas de
+  formato idêntico, o que custa cerca de 100 ms na saída interna (medido em 26/09/2026). Trocar só a
+  produtora e o ring encurtaria o silêncio e fecharia a janela em que outro app pode tomar o device.
+  Pede ADR e teste de hardware.
+- **Afinação no app:** o modo afinado só existe na CLI (issue #3).
 
 ## Fase 1: biblioteca persistente
 
@@ -229,7 +173,7 @@ Em aberto:
 
 Ordem ainda livre:
 - **Teclas de mídia e o Now Playing do macOS** (Central de Controle e tela de bloqueio).
-  Conferir antes como isso convive com o hog mode.
+  Conferir antes como isso convive com o modo exclusivo.
 - **Mini player:** uma janela compacta ou um item na barra de menus.
 - **Favoritos e contagem de reproduções**, que alimentam as playlists inteligentes.
 - **Editar tags** de uma faixa ou de um álbum.
@@ -258,7 +202,7 @@ O que cada serviço entrega, levantado em 08 e 09/2026 e a reconferir no spec:
     não chega a clientes de terceiros;
   - exige conta Premium;
   - o librespot decodifica sozinho, então é uma fonte nova no core, fora do `ExtAudioFile`;
-  - vale a regra da Fase 0.1: o app não altera uma amostra do que o decodificador entrega, e a
+  - vale a regra da ADR 0004: o app não altera uma amostra do que o decodificador entrega, e a
     normalização e o volume em software do librespot ficam desligados;
   - o fork do spotifast já tem uma saída exclusiva provada por dump (branch
     `macos-exclusive-output`), que serve de referência.
@@ -276,7 +220,7 @@ Em aberto:
   - falta decidir como casar os álbuns: por tags, ISRC ou UPC.
 - Baixar do Qobuz para ouvir sem rede, e onde os arquivos ficam.
 - O buffer de rede, e o que acontece quando a rede cai no meio da faixa no modo exclusivo.
-- Se a Fase 0.2 (modo compartilhado) muda alguma coisa para o Spotify, que já é com perda.
+- Se o modo compartilhado muda alguma coisa para o Spotify, que já é com perda.
 
 ## Fora, ou só muito depois
 
@@ -330,13 +274,8 @@ Ainda em aberto:
 
 ## Próximo passo
 
-A Fase 0.1 (AAC e MP3) está implementada e mesclada na `main`. A 0.2, o modo exclusivo ligável,
-está decidida (ADR 0003 do core, issue #4) e especificada
-(`docs/superpowers/specs/2026-10-31-modo-compartilhado-design.md`); o próximo passo é a
-implementação, sem plano à parte.
-
-O desenho das telas foi aprovado em 27/12/2026, inclusive as do Qobuz e do Spotify: início, álbum do
-catálogo e busca.
-
-Depois, cada fase vira um spec e um plano, começando pela biblioteca persistente (Fase 1). A
-implementação continua em SwiftUI.
+Decidido em 27/12/2026:
+1. **Refatorar a estrutura do repositório** (`rust/` e `apps/player/`). Vem antes da biblioteca para
+   que ela já nasça nos caminhos definitivos. O layout novo ainda está em aberto.
+2. **Fase 1, a biblioteca persistente.** O desenho das telas já está aprovado, inclusive as do Qobuz e
+   do Spotify.

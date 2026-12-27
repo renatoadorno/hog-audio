@@ -1,4 +1,4 @@
-//! O modo compartilhado no engine (ADR 0003 do core): o mesmo IOProc, ring e produtora do
+//! O modo compartilhado no engine (ADR 0005): o mesmo IOProc, ring e produtora do
 //! exclusivo, com outra aquisição, outra soltura, outro volume e outro veredito. A perda do
 //! device aqui pausa na mesma posição, em vez de parar.
 

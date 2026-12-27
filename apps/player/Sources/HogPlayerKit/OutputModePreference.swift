@@ -1,7 +1,7 @@
 import Foundation
 import HogAudioBindings
 
-/// Onde a escolha do modo fica entre sessões: o core não guarda o modo (ADR 0003 do core). Sem
+/// Onde a escolha do modo fica entre sessões: o core não guarda o modo (ADR 0005). Sem
 /// escolha guardada, vale o exclusivo.
 public struct OutputModePreference {
     public let load: () -> OutputMode

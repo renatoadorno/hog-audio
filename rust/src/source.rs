@@ -67,7 +67,7 @@ fn reads_depth_from_flags(format_id: u32) -> bool {
     format_id == kAudioFormatAppleLossless || format_id == kAudioFormatFLAC
 }
 
-/// Os codecs com perda que tocam com a saída do decodificador intacta (ADR 0002 do core). O
+/// Os codecs com perda que tocam com a saída do decodificador intacta (ADR 0004). O
 /// HE-AAC fica fora: o rate que ele declara pode ser o do núcleo, e o `ExtAudioFile`
 /// resamplearia em silêncio.
 fn is_supported_lossy(format_id: u32) -> bool {

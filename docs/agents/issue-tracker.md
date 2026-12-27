@@ -11,7 +11,7 @@ Issues e especificações deste repositório vivem no GitHub Issues. Use a CLI `
 - **Aplicar/remover labels:** `gh issue edit <número> --add-label "..."` / `--remove-label "..."`.
 - **Fechar:** `gh issue close <número> --comment "..."`.
 
-A CLI `gh` infere o repositório pelo remoto GitHub quando executada dentro do clone. Este repositório ainda não possui remoto configurado; configure-o antes de usar operações remotas.
+A CLI `gh` infere o repositório pelo remoto `origin` quando executada dentro do clone.
 
 ## Pull requests como superfície de triagem
 

@@ -24,7 +24,7 @@ public struct DisplayState: Equatable, Sendable {
 }
 
 /// "hog ativo" com o device seguro no exclusivo; "compartilhado" com a faixa em uso no
-/// compartilhado, que nunca se declara bit-perfect (ADR 0003 do core).
+/// compartilhado, que nunca se declara bit-perfect (ADR 0005).
 private func seal(snapshot: Snapshot) -> String? {
     if snapshot.hogHeld { return "hog ativo" }
     // Em Finished o device continua retido, e é quando "por que o Mac segue mudo" mais

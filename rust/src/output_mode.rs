@@ -1,4 +1,4 @@
-//! Como o player usa o device (ADR 0003 do core).
+//! Como o player usa o device (ADR 0005).
 
 /// O exclusivo é o padrão e não muda. O compartilhado toca sem tomar o hog, e o macOS mistura
 /// o som dele com o dos outros apps; por isso nunca se declara bit-perfect.

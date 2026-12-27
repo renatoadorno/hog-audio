@@ -1,4 +1,4 @@
-//! A troca de modo na hora (ADR 0003 do core). Tocando, a reprodução continua da mesma posição
+//! A troca de modo na hora (ADR 0005). Tocando, a reprodução continua da mesma posição
 //! no modo novo; pausado ou no fim, o device é solto na hora, e o próximo Play adquire no modo
 //! novo. A troca nunca muda o volume que se ouve.
 

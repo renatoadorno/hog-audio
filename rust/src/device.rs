@@ -743,7 +743,7 @@ impl HoggedDevice {
         Ok(())
     }
 
-    /// Segura o device no modo compartilhado (ADR 0003 do core): troca só o rate, sem tomar o
+    /// Segura o device no modo compartilhado (ADR 0005): troca só o rate, sem tomar o
     /// hog e sem gravar formato nenhum. `physical` é o formato que a negociação escolheu, e o
     /// device tem de estar nele. Sem o hog, `restore` não escreve nada: a soltura deste device
     /// só para e destrói o IOProc.
@@ -1011,7 +1011,7 @@ impl HoggedDevice {
         Ok(())
     }
 
-    /// A troca de modo nunca muda o volume que se ouve (ADR 0003 do core): a soltura deixa o
+    /// A troca de modo nunca muda o volume que se ouve (ADR 0005): a soltura deixa o
     /// volume como está, em vez de devolver o de antes do hog. Rate, formato e hog voltam como
     /// sempre.
     pub fn keep_current_volume(&mut self) {
@@ -1105,7 +1105,7 @@ impl HoggedDevice {
         }
 
         // No compartilhado o rate, o formato e o volume são do sistema: a soltura só para o
-        // IOProc. O rate original volta na soltura final, pelo engine (ADR 0003 do core).
+        // IOProc. O rate original volta na soltura final, pelo engine (ADR 0005).
         if self.shared {
             self.original_volume = -1.0;
             return;

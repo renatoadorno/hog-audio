@@ -33,7 +33,7 @@ pub struct SampleRateRange {
 }
 
 /// A resolução do arquivo. A faixa com perda não tem profundidade de bits: o decodificador
-/// entrega float32, e o app não pode alterá-lo (ADR 0002 do core).
+/// entrega float32, e o app não pode alterá-lo (ADR 0004).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Resolution {
     Lossless { bits: u32 },
@@ -140,7 +140,7 @@ fn rate_is_supported(rate: f64, rates: &[SampleRateRange]) -> bool {
 const FLOAT_EXACT_BITS: u32 = 24;
 
 // Com perda, o decodificador entrega float32: só um formato físico float32 o recebe sem que o
-// app arredonde nada (ADR 0002 do core).
+// app arredonde nada (ADR 0004).
 fn preserves_every_bit(fmt: &PhysicalFormatDesc, resolution: Resolution) -> bool {
     const DECODER_FLOAT_BITS: u32 = 32;
     match (resolution, fmt.sample_type) {
@@ -610,7 +610,7 @@ mod tests {
         assert!(!negotiate(&file(44100.0, 24, 2), &caps).play);
     }
 
-    // --- faixa com perda (ADR 0002 do core) ------------------------------------------
+    // --- faixa com perda (ADR 0004) ------------------------------------------
 
     #[test]
     fn com_perda_toca_em_float32_no_rate_do_arquivo() {

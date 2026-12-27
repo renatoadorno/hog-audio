@@ -621,7 +621,7 @@ public final class PlayerViewModel {
         pendingCommand = task
     }
 
-    /// Alterna entre o exclusivo e o compartilhado, na hora (ADR 0003 do core). Encadeado com o
+    /// Alterna entre o exclusivo e o compartilhado, na hora (ADR 0005). Encadeado com o
     /// transporte, porque a troca solta e toma o device. O modo alternado é o que o core tem
     /// quando chega a vez deste comando, para cliques seguidos não se anularem pela tela velha.
     public func toggleOutputMode() {

@@ -103,7 +103,7 @@ pub fn verdict(live: &LiveSignals, baseline: &Baseline) -> Option<Problem> {
     None
 }
 
-/// O veredito do modo compartilhado (ADR 0003 do core). Volume e mudo nunca são problema, e por
+/// O veredito do modo compartilhado (ADR 0005). Volume e mudo nunca são problema, e por
 /// isso nem entram nos sinais.
 pub fn shared_verdict(live: &LiveSignals, baseline: &SharedBaseline) -> Option<Problem> {
     if live.alive != Some(true) {

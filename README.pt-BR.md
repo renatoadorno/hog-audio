@@ -49,7 +49,7 @@
   ligado à saída, seja fone, caixa ou DAC externo.
 - **Toca AAC e MP3 sem acrescentar perda.** O áudio que o decodificador da Apple entrega, em
   float32, chega intacto ao dispositivo; a única perda é a da compressão
-  ([ADR 0002 do core](rust/docs/adr/0002-arquivo-com-perda-sem-perda-do-app.md)).
+  ([ADR 0004](docs/adr/0004-arquivo-com-perda-sem-perda-do-app.md)).
 - **Mantém uma fila.** Cada faixa mostra capa, título, artista, álbum, duração e um selo de
   qualidade ("24/96", "16/44.1", "AAC 256"). Quando uma faixa termina, a seguinte começa.
 - **Devolve o dispositivo como estava.** No exclusivo, ao terminar, restaura a taxa, o formato e o
@@ -91,7 +91,7 @@ Ainda não há versão pronta para baixar: o app é compilado a partir do códig
 
 Requisitos:
 - macOS 14 ou mais novo, testado num MacBook Air M1;
-- Rust 1.88 ou mais novo, testado no 1.98;
+- Rust 1.88 ou mais novo, testado no 1.100;
 - toolchain do Swift 6 (Xcode ou Command Line Tools);
 - ffmpeg, só para os testes e as provas (`brew install ffmpeg`).
 
@@ -126,7 +126,7 @@ ao normal. Para tocar junto com os outros apps, use o modo compartilhado.
 O botão do cadeado, ao lado da linha técnica, alterna entre os dois modos, e o app lembra a
 escolha entre sessões. O exclusivo é o padrão. No compartilhado, o player toca sem tomar o
 dispositivo, e o macOS mistura o som dele com o dos outros apps
-([ADR 0003 do core](rust/docs/adr/0003-modo-compartilhado-ao-lado-do-exclusivo.md)).
+([ADR 0005](docs/adr/0005-modo-compartilhado-ao-lado-do-exclusivo.md)).
 
 - **Os mesmos bytes do exclusivo até o callback.** O decodificador, o ring buffer e o IOProc são os
   mesmos, e o `make verify-shared` prova que o dump dos dois modos é idêntico. Que o mixer do
@@ -228,7 +228,7 @@ medição funciona direto, e `#` marca comentário:
   positivo no domínio digital satura.
 - Num dispositivo de formato inteiro, a conversão de volta do float usa dither TPDF.
 - O modo bit-perfect não passa por nenhuma linha da afinação
-  ([ADR 0001 do core](rust/docs/adr/0001-modo-afinado-ao-lado-do-bit-perfect.md)).
+  ([ADR 0003](docs/adr/0003-modo-afinado-ao-lado-do-bit-perfect.md)).
 
 ## Como o bit-perfect é provado
 
@@ -319,22 +319,7 @@ rust/      o núcleo inteiro: HAL, formato, ring buffer, IOProc, decodificação
 apps/      o app SwiftUI (apps/player), que fala com o núcleo por uniffi
 tools/     verificador de bit-perfect, gerador dos arquivos de teste, ícone e instalação
 logos/     a logo e o ícone em SVG
-docs/      ROADMAP, ADRs e o registro dos trabalhos
-```
-
-O núcleo, por módulo:
-
-```
-rust/src/format.rs       decide a taxa e o formato; código puro, sem Core Audio
-rust/src/volume.rs       interpreta o volume pedido e o teto; código puro
-rust/src/transitions.rs  regras da máquina de estados; código puro
-rust/src/ring.rs         fila sem travas entre o decodificador e a thread de tempo real
-rust/src/source.rs       decodificação pelo ExtAudioFile
-rust/src/device.rs       HAL: modo exclusivo, travamento do formato, volume, IOProc, restauração
-rust/src/playback.rs     o estado que o IOProc lê e o próprio callback de tempo real
-rust/src/engine.rs       a camada que coordena hardware, arquivo e threads
-rust/src/api.rs          a interface uniffi que o Swift enxerga, só de controle
-rust/src/main.rs         a CLI
+docs/      ROADMAP, decisões (ADRs) e o design aprovado das telas
 ```
 
 A decisão de "isto pode tocar sem perda?" fica isolada do hardware, em código puro: é a regra que
@@ -358,6 +343,9 @@ arquivo de teste ausente falha e diz qual comando rodar.
 O IOProc roda numa thread de tempo real: dentro dele só há cópia de memória e operações atômicas,
 nada de alocar, travar ou imprimir. Quem for mexer nesse caminho deve começar pelo comentário no
 topo de `rust/src/playback.rs`.
+
+As regras para mudar o código estão no [CLAUDE.md](CLAUDE.md), e o vocabulário do projeto, no
+[GLOSSARY.md](GLOSSARY.md).
 
 ## Licença
 
