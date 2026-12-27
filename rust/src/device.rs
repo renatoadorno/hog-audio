@@ -1551,7 +1551,7 @@ mod tests {
         } // Drop restaura
 
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let depois_de_a = query_default_output_device().expect("device").nominal_rate;
+        let depois_de_a = rate_do_hardware(device.id);
         assert!(
             same_rate(depois_de_a, rate_original),
             "pré-condição do teste falhou: deveria estar em {rate_original} depois da sessão \
@@ -1562,7 +1562,7 @@ mod tests {
         // pela sessão A: mesmo id/stream/caps, mas `nominal_rate` travado no valor que a sessão
         // A impôs — o hardware real já voltou a `rate_original`, só este campo ficou
         // desatualizado, exatamente como uma consulta feita com o device ainda hogado faria.
-        let mut device_stale = query_default_output_device().expect("device");
+        let mut device_stale = query_output_device(device.id).expect("device");
         device_stale.nominal_rate = rate_a;
 
         // Sessão B: adquire com o `OutputDevice` stale, pedindo um rate diferente de ambos.
@@ -1588,7 +1588,7 @@ mod tests {
 
         drop(hog_b); // Drop restaura
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let rate_final = query_default_output_device().expect("device").nominal_rate;
+        let rate_final = rate_do_hardware(device.id);
         assert!(
             same_rate(rate_final, rate_original),
             "o device deveria voltar a {rate_original} Hz (o original de antes de qualquer \
