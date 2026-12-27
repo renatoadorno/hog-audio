@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300;0,400;0,500;0,600;1,6..72,400&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; padding: 0; background: oklch(0.17 0.008 60); }
+  body { -webkit-font-smoothing: antialiased; }
+  a { color: oklch(0.78 0.11 55); text-decoration: none; border-bottom: 1px solid oklch(0.5 0.08 55); }
+  a:hover { color: oklch(0.88 0.09 60); border-bottom-color: oklch(0.78 0.11 55); }
+</style>
+</helmet>
+<div style="background: oklch(0.17 0.008 60); color: oklch(0.93 0.01 60); font-family: Newsreader, Georgia, serif; padding: 0 0 120px; min-height: 100vh">
+
+  <div style="max-width: 1180px; margin: 0 auto; padding: 0 56px">
+
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 40px; padding: 64px 0 22px; border-bottom: 1px solid oklch(0.32 0.012 60)">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: oklch(0.72 0.13 55)">Pesquisa de design · macOS</div>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.08em; color: oklch(0.62 0.01 60)">18 ago 2026 · 15 fontes</div>
+    </div>
+
+    <h1 style="font-size: 78px; line-height: 0.94; font-weight: 400; letter-spacing: -0.025em; margin: 40px 0 0; max-width: 15ch; text-wrap: pretty">Como se projeta um music player nativo de Mac em 2026</h1>
+    <p style="font-size: 23px; line-height: 1.5; color: oklch(0.76 0.012 60); max-width: 62ch; margin: 28px 0 0; text-wrap: pretty">Biblioteca local em alta resolução, streaming opcional, tema escuro. O que os players nativos existentes fazem, o que o sistema operacional passou a exigir e três direções visuais possíveis — com o que cada uma custa.</p>
+
+    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 1px; background: oklch(0.3 0.012 60); margin: 64px 0 0; border: 1px solid oklch(0.3 0.012 60)">
+      <div style="background: oklch(0.2 0.009 60); padding: 30px 32px 34px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 14px">01 · O ALVO SE MOVEU</div>
+        <p style="margin: 0; font-size: 21px; line-height: 1.45; text-wrap: pretty">Projete para <strong style="font-weight: 600">macOS 27 “Golden Gate”</strong>, não para Tahoe. A quinta beta saiu em 10 de agosto e o lançamento é neste outono: sidebars voltam a ser edge-to-edge, cantos de janela têm raio unificado e menos arredondado, ícones de sidebar recuperam cor.</p>
+      </div>
+      <div style="background: oklch(0.2 0.009 60); padding: 30px 32px 34px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 14px">02 · COR VEM DA CAPA</div>
+        <p style="margin: 0; font-size: 21px; line-height: 1.45; text-wrap: pretty">Extrair a paleta da arte do álbum é o padrão de fato da categoria — Doppler “muda dinamicamente para complementar as cores” da capa. É a forma mais barata de ter autoria visual sem sair do HIG.</p>
+      </div>
+      <div style="background: oklch(0.2 0.009 60); padding: 30px 32px 34px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 14px">03 · O DIFERENCIAL NÃO É O PLAYER</div>
+        <p style="margin: 0; font-size: 21px; line-height: 1.45; text-wrap: pretty">Quem troca o app Música reclama de biblioteca, não de controles: tags, bases grandes, bit-perfect no DAC. O design deve ir para a <strong style="font-weight: 600">biblioteca e os metadados</strong>, onde os concorrentes são funcionais e feios.</p>
+      </div>
+      <div style="background: oklch(0.2 0.009 60); padding: 30px 32px 34px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 14px">04 · MENU BAR: DECISÃO, NÃO DEFAULT</div>
+        <p style="margin: 0; font-size: 21px; line-height: 1.45; text-wrap: pretty">A orientação da Apple para menu bar extras é exibir um <em>menu</em>, não um popover. Os concorrentes ignoram isso e usam popover com capa e sliders. Escolha com intenção — as duas rotas têm custo.</p>
+      </div>
+    </div>
+
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.01 60); font-weight: 500; margin: 96px 0 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.32 0.012 60)">Achados</h2>
+
+    <div style="display: grid; grid-template-columns: 168px 1fr; gap: 48px; margin-top: 52px; align-items: start">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.7; letter-spacing: 0.06em; color: oklch(0.72 0.13 55)">01<br /><span style="color: oklch(0.62 0.01 60)">Liquid Glass<br />e o que muda<br />em Golden Gate</span></div>
+      <div style="max-width: 68ch">
+        <p style="font-size: 20px; line-height: 1.6; margin: 0 0 20px; color: oklch(0.9 0.01 60); text-wrap: pretty">O macOS Tahoe 26 levou o material Liquid Glass para sidebars, toolbars e a barra de menus, que ficou transparente. Segundo a Apple, sidebars e toolbars “refletem e refratam” o conteúdo para dar foco a ele. A recepção no Mac foi ruim: houve críticas a contraste, legibilidade, cantos arredondados e consistência.</p>
+        <p style="font-size: 20px; line-height: 1.6; margin: 0 0 20px; color: oklch(0.9 0.01 60); text-wrap: pretty">O macOS 27 “Golden Gate” responde a isso, e três correções afetam diretamente um player: a sidebar deixa de flutuar e volta a ser edge-to-edge; todas as janelas passam a ter o mesmo raio de canto, menos arredondado que em Tahoe; e o usuário ganha um slider de translucidez em Ajustes › Aparência, que vai do vidro claro a uma versão tingida e mais opaca.</p>
+        <div style="border-left: 2px solid oklch(0.72 0.13 55); padding: 4px 0 4px 24px; margin: 32px 0">
+          <p style="font-size: 25px; line-height: 1.4; margin: 0; font-style: italic; color: oklch(0.95 0.01 60); text-wrap: pretty">A consequência prática: seu layout precisa continuar legível nos dois extremos do slider. Nada de texto sobre vidro sem camada de contraste própria.</p>
+        </div>
+        <p style="font-size: 20px; line-height: 1.6; margin: 0; color: oklch(0.9 0.01 60); text-wrap: pretty">Do lado da implementação, as sessões da WWDC25 são explícitas sobre a direção: estenda o conteúdo de borda a borda e deixe a toolbar e a sidebar flutuarem sobre ele; agrupe controles relacionados num mesmo container de vidro (<span style="font-family: 'JetBrains Mono', monospace; font-size: 16px">NSGlassEffectContainerView</span> no AppKit, <span style="font-family: 'JetBrains Mono', monospace; font-size: 16px">glassEffect</span> com namespace no SwiftUI). Em SwiftUI, <span style="font-family: 'JetBrains Mono', monospace; font-size: 16px">NavigationSplitView</span> já entrega a sidebar de vidro sem trabalho extra.</p>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 168px 1fr; gap: 48px; margin-top: 72px; align-items: start">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.7; letter-spacing: 0.06em; color: oklch(0.72 0.13 55)">02<br /><span style="color: oklch(0.62 0.01 60)">O que os<br />nativos já<br />resolveram</span></div>
+      <div style="max-width: 68ch">
+        <p style="font-size: 20px; line-height: 1.6; margin: 0 0 20px; color: oklch(0.9 0.01 60); text-wrap: pretty">Três padrões aparecem repetidos nos players que a imprensa e os fóruns citam como bem desenhados.</p>
+        <div style="display: grid; gap: 1px; background: oklch(0.3 0.012 60); border: 1px solid oklch(0.3 0.012 60)">
+          <div style="background: oklch(0.2 0.009 60); padding: 22px 26px">
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.1em; color: oklch(0.78 0.11 55); margin-bottom: 8px">CAPA COMO ESTRUTURA</div>
+            <p style="margin: 0; font-size: 19px; line-height: 1.55; color: oklch(0.88 0.01 60); text-wrap: pretty">O Doppler coloca álbuns e artistas em primeiro plano e usa a arte para tematizar os controles. O Sonora, hoje open source, foi construído sobre a mesma premissa: grade de capas em vez de listas longas de texto.</p>
+          </div>
+          <div style="background: oklch(0.2 0.009 60); padding: 22px 26px">
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.1em; color: oklch(0.78 0.11 55); margin-bottom: 8px">BUSCA COMO NAVEGAÇÃO PRINCIPAL</div>
+            <p style="margin: 0; font-size: 19px; line-height: 1.55; color: oklch(0.88 0.01 60); text-wrap: pretty">No Sonora, digitar em qualquer lugar do app busca álbuns, artistas, músicas e mixes, e há uma janela de busca global com atalho configurável para enfileirar música sem interromper o trabalho. Para bibliotecas grandes, isso substitui metade da sidebar.</p>
+          </div>
+          <div style="background: oklch(0.2 0.009 60); padding: 22px 26px">
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.1em; color: oklch(0.78 0.11 55); margin-bottom: 8px">FILA CENTRAL, EDITÁVEL</div>
+            <p style="margin: 0; font-size: 19px; line-height: 1.55; color: oklch(0.88 0.01 60); text-wrap: pretty">Toda reprodução passa por uma fila única, editável e reordenável durante a escuta. É o comportamento que separa um player de um tocador de arquivos.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 168px 1fr; gap: 48px; margin-top: 72px; align-items: start">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.7; letter-spacing: 0.06em; color: oklch(0.72 0.13 55)">03<br /><span style="color: oklch(0.62 0.01 60)">Por que as<br />pessoas trocam<br />o app Música</span></div>
+      <div style="max-width: 68ch">
+        <p style="font-size: 20px; line-height: 1.6; margin: 0 0 20px; color: oklch(0.9 0.01 60); text-wrap: pretty">Os motivos que aparecem em fóruns e comparativos são operacionais, não estéticos: FLAC que o app Música não reconhece, coleções de dezenas de milhares de faixas que travam a interface, e a dificuldade de contornar o processamento de áudio do sistema para tocar bit-perfect num DAC.</p>
+        <p style="font-size: 20px; line-height: 1.6; margin: 0 0 20px; color: oklch(0.9 0.01 60); text-wrap: pretty">O mercado se divide nessa linha. De um lado, gerenciadores de biblioteca — o Swinsian é citado como o substituto mais próximo do iTunes com pagamento único, com tags avançadas e busca de duplicados. Do outro, players de reprodução: Fidelia e Cog focam em bit-perfect, modo exclusivo no DAC e gapless real, com pouca gestão de biblioteca. O Audirvana separa isso em dois produtos, sendo que só a versão Studio combina arquivos locais com Tidal e Qobuz.</p>
+        <div style="border-left: 2px solid oklch(0.72 0.13 55); padding: 4px 0 4px 24px; margin: 32px 0">
+          <p style="font-size: 25px; line-height: 1.4; margin: 0; font-style: italic; color: oklch(0.95 0.01 60); text-wrap: pretty">Se o app faz biblioteca local e streaming ao mesmo tempo, ele ocupa um espaço que hoje quase ninguém preenche bem. Esse é o argumento de produto — e a interface tem que mostrá-lo na primeira tela.</p>
+        </div>
+        <p style="font-size: 20px; line-height: 1.6; margin: 0; color: oklch(0.9 0.01 60); text-wrap: pretty">Consequência de design: a origem de cada faixa (arquivo local, qualidade, serviço) precisa ser visível sem parecer painel de instrumentos. Um único indicador discreto de formato e taxa perto do que está tocando resolve, e é exatamente o tipo de detalhe que o público audiófilo procura numa captura de tela antes de baixar.</p>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 168px 1fr; gap: 48px; margin-top: 72px; align-items: start">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.7; letter-spacing: 0.06em; color: oklch(0.72 0.13 55)">04<br /><span style="color: oklch(0.62 0.01 60)">A superfície<br />da barra<br />de menus</span></div>
+      <div style="max-width: 68ch">
+        <p style="font-size: 20px; line-height: 1.6; margin: 0 0 20px; color: oklch(0.9 0.01 60); text-wrap: pretty">Existe uma tensão documentada aqui. A recomendação da Apple é mostrar um menu, e não um popover, quando o usuário clica no menu bar extra — desenvolvedores que seguiram o <span style="font-family: 'JetBrains Mono', monospace; font-size: 16px">NSMenu</span> com views customizadas relatam que o popover “parece um app flutuante” em vez de um utilitário do sistema, além de ter um pequeno atraso e não fechar de forma natural.</p>
+        <p style="font-size: 20px; line-height: 1.6; margin: 0 0 20px; color: oklch(0.9 0.01 60); text-wrap: pretty">Na prática, o concorrente direto faz o oposto: o Tuneful abre um popover ao clicar no nome da música, oferece três estilos diferentes de aparência, tem mini player flutuante e integração com o notch — e já lista efeito de vidro nos controles do popover compacto para o Tahoe. Ou seja, o público aceita o popover; a diferença é o rigor.</p>
+        <p style="font-size: 20px; line-height: 1.6; margin: 0; color: oklch(0.9 0.01 60); text-wrap: pretty">Recomendação: menu bar extra em <span style="font-family: 'JetBrains Mono', monospace; font-size: 16px">NSMenu</span> com uma célula customizada no topo (capa pequena, título, artista, três controles) e itens de menu convencionais abaixo. Você fica dentro da orientação da Apple e ainda entrega a capa. O popover fica reservado para o mini player invocado por atalho, que é uma janela, não um menu.</p>
+      </div>
+    </div>
+
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.01 60); font-weight: 500; margin: 104px 0 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.32 0.012 60)">Sistema recomendado</h2>
+
+    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: oklch(0.3 0.012 60); border: 1px solid oklch(0.3 0.012 60); margin-top: 40px">
+      <div style="background: oklch(0.2 0.009 60); padding: 26px 28px 30px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 12px">TIPOGRAFIA</div>
+        <p style="margin: 0; font-size: 18px; line-height: 1.55; color: oklch(0.88 0.01 60); text-wrap: pretty">SF Pro em todo o app, sem exceção — um player que troca a fonte do sistema deixa de parecer nativo em duas telas. Toda a expressão vem de peso e tamanho: título do álbum em display grande, faixas em texto de corpo, metadados técnicos em SF Mono.</p>
+      </div>
+      <div style="background: oklch(0.2 0.009 60); padding: 26px 28px 30px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 12px">COR</div>
+        <p style="margin: 0; font-size: 18px; line-height: 1.55; color: oklch(0.88 0.01 60); text-wrap: pretty">Uma base escura neutra fixa, mais uma cor derivada da capa aplicada em no máximo três lugares: fundo do Now Playing, cor de seleção e barra de progresso. Sem gradiente de fundo animado. Trate a cor extraída como tinta, não como cenário.</p>
+      </div>
+      <div style="background: oklch(0.2 0.009 60); padding: 26px 28px 30px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 12px">DENSIDADE</div>
+        <p style="margin: 0; font-size: 18px; line-height: 1.55; color: oklch(0.88 0.01 60); text-wrap: pretty">Duas densidades reais, não um slider: grade de capas para navegar e tabela compacta para trabalhar na biblioteca. A mesma janela, dois modos, atalho no toolbar. É o que falta nos concorrentes bonitos e nos funcionais ao mesmo tempo.</p>
+      </div>
+    </div>
+
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.01 60); font-weight: 500; margin: 104px 0 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.32 0.012 60)">Três direções para decidir</h2>
+    <p style="font-size: 20px; line-height: 1.6; color: oklch(0.76 0.012 60); max-width: 66ch; margin: 28px 0 0; text-wrap: pretty">Esquemas em baixa fidelidade — estrutura, não estética. Escolha uma (ou combine duas) e eu levo para mockup de alta fidelidade nas três superfícies pedidas: biblioteca, Now Playing e menu bar.</p>
+
+    <div style="display: grid; gap: 1px; background: oklch(0.3 0.012 60); border: 1px solid oklch(0.3 0.012 60); margin-top: 44px">
+
+      <div style="background: oklch(0.2 0.009 60); padding: 36px 34px 40px">
+        <div style="display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55)">DIREÇÃO A</div>
+          <h3 style="margin: 0; font-size: 34px; font-weight: 400; letter-spacing: -0.015em">Vitrine</h3>
+          <sc-if value="{{ isA }}" hint-placeholder-val="{{ false }}"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.17 0.008 60); background: oklch(0.72 0.13 55); padding: 4px 9px">RECOMENDADA</span></sc-if>
+        </div>
+        <p style="font-size: 19px; line-height: 1.6; color: oklch(0.88 0.01 60); max-width: 72ch; margin: 16px 0 30px; text-wrap: pretty">A capa é a unidade de navegação. Sidebar edge-to-edge com fontes (Biblioteca, Recentes, Playlists, Serviço), grade grande de álbuns e uma barra de reprodução persistente que expande para Now Playing em tela cheia. É a leitura mais próxima de Doppler e Sonora, e a que fotografa melhor na App Store.</p>
+        <div style="display: grid; grid-template-columns: 2fr 1.15fr; gap: 20px">
+          <div style="border: 1px solid oklch(0.34 0.012 60); background: oklch(0.23 0.009 60)">
+            <div style="display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid oklch(0.34 0.012 60)">
+              <div style="width: 9px; height: 9px; border-radius: 50%; background: oklch(0.42 0.012 60)"></div>
+              <div style="width: 9px; height: 9px; border-radius: 50%; background: oklch(0.42 0.012 60)"></div>
+              <div style="width: 9px; height: 9px; border-radius: 50%; background: oklch(0.42 0.012 60)"></div>
+              <div style="flex: 1"></div>
+              <div style="width: 90px; height: 12px; border-radius: 3px; background: oklch(0.3 0.012 60)"></div>
+            </div>
+            <div style="display: grid; grid-template-columns: 132px 1fr; min-height: 250px">
+              <div style="border-right: 1px solid oklch(0.34 0.012 60); padding: 14px 12px; display: grid; gap: 9px; align-content: start; background: oklch(0.215 0.009 60)">
+                <div style="width: 62px; height: 8px; background: oklch(0.36 0.012 60)"></div>
+                <div style="height: 16px; background: oklch(0.72 0.13 55); opacity: 0.28; border-radius: 4px"></div>
+                <div style="height: 16px; background: oklch(0.3 0.012 60); border-radius: 4px"></div>
+                <div style="height: 16px; background: oklch(0.3 0.012 60); border-radius: 4px"></div>
+                <div style="width: 62px; height: 8px; background: oklch(0.36 0.012 60); margin-top: 10px"></div>
+                <div style="height: 16px; background: oklch(0.3 0.012 60); border-radius: 4px"></div>
+                <div style="height: 16px; background: oklch(0.3 0.012 60); border-radius: 4px"></div>
+              </div>
+              <div style="padding: 16px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; align-content: start">
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.34 0.012 60) 0 6px, oklch(0.27 0.012 60) 6px 12px)"></div>
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.34 0.012 60) 0 6px, oklch(0.27 0.012 60) 6px 12px)"></div>
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.34 0.012 60) 0 6px, oklch(0.27 0.012 60) 6px 12px)"></div>
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.34 0.012 60) 0 6px, oklch(0.27 0.012 60) 6px 12px)"></div>
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.34 0.012 60) 0 6px, oklch(0.27 0.012 60) 6px 12px)"></div>
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.34 0.012 60) 0 6px, oklch(0.27 0.012 60) 6px 12px)"></div>
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.34 0.012 60) 0 6px, oklch(0.27 0.012 60) 6px 12px)"></div>
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.34 0.012 60) 0 6px, oklch(0.27 0.012 60) 6px 12px)"></div>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid oklch(0.34 0.012 60); background: oklch(0.26 0.01 60)">
+              <div style="width: 34px; height: 34px; background: repeating-linear-gradient(135deg, oklch(0.4 0.012 60) 0 5px, oklch(0.32 0.012 60) 5px 10px)"></div>
+              <div style="display: grid; gap: 5px; flex: 1">
+                <div style="width: 40%; height: 7px; background: oklch(0.5 0.012 60)"></div>
+                <div style="width: 24%; height: 6px; background: oklch(0.38 0.012 60)"></div>
+              </div>
+              <div style="flex: 1.6; height: 4px; background: oklch(0.36 0.012 60); position: relative"><div style="position: absolute; left: 0; top: 0; bottom: 0; width: 42%; background: oklch(0.72 0.13 55)"></div></div>
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; color: oklch(0.58 0.01 60)">FLAC 24/96</div>
+            </div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.1em; color: oklch(0.55 0.01 60); padding: 8px 14px 12px">biblioteca · grade de capas + barra persistente</div>
+          </div>
+          <div style="display: grid; gap: 20px; align-content: start">
+            <div style="border: 1px solid oklch(0.34 0.012 60); background: oklch(0.23 0.009 60); padding: 16px">
+              <div style="aspect-ratio: 1.4; background: repeating-linear-gradient(135deg, oklch(0.34 0.012 60) 0 8px, oklch(0.27 0.012 60) 8px 16px); display: grid; place-items: center">
+                <div style="width: 52%; aspect-ratio: 1; background: oklch(0.42 0.012 60)"></div>
+              </div>
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.1em; color: oklch(0.55 0.01 60); padding-top: 10px">now playing · capa centrada, cor extraída no fundo</div>
+            </div>
+            <div style="border: 1px solid oklch(0.34 0.012 60); background: oklch(0.23 0.009 60); padding: 14px">
+              <div style="display: flex; gap: 10px; align-items: center">
+                <div style="width: 30px; height: 30px; background: repeating-linear-gradient(135deg, oklch(0.4 0.012 60) 0 5px, oklch(0.32 0.012 60) 5px 10px)"></div>
+                <div style="display: grid; gap: 5px; flex: 1">
+                  <div style="width: 70%; height: 7px; background: oklch(0.5 0.012 60)"></div>
+                  <div style="width: 45%; height: 6px; background: oklch(0.38 0.012 60)"></div>
+                </div>
+              </div>
+              <div style="display: grid; gap: 7px; padding-top: 12px">
+                <div style="height: 9px; background: oklch(0.3 0.012 60)"></div>
+                <div style="height: 9px; background: oklch(0.3 0.012 60)"></div>
+              </div>
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.1em; color: oklch(0.55 0.01 60); padding-top: 10px">menu bar · NSMenu com célula de capa</div>
+            </div>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 28px; padding-top: 22px; border-top: 1px solid oklch(0.3 0.012 60)">
+          <div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.62 0.01 60); margin-bottom: 7px">ESCOLHA SE</div><p style="margin: 0; font-size: 17px; line-height: 1.5; color: oklch(0.86 0.01 60)">a coleção é bem etiquetada e tem arte. O app vende pela imagem.</p></div>
+          <div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.62 0.01 60); margin-bottom: 7px">RISCO</div><p style="margin: 0; font-size: 17px; line-height: 1.5; color: oklch(0.86 0.01 60)">capas faltando destroem a grade; navegar 30 mil faixas por imagem é lento.</p></div>
+          <div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.62 0.01 60); margin-bottom: 7px">SWIFTUI</div><p style="margin: 0; font-size: 17px; line-height: 1.5; color: oklch(0.86 0.01 60)"><span style="font-family: 'JetBrains Mono', monospace; font-size: 14px">NavigationSplitView</span> + <span style="font-family: 'JetBrains Mono', monospace; font-size: 14px">LazyVGrid</span>, toolbar de vidro.</p></div>
+        </div>
+      </div>
+
+      <div style="background: oklch(0.2 0.009 60); padding: 36px 34px 40px">
+        <div style="display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55)">DIREÇÃO B</div>
+          <h3 style="margin: 0; font-size: 34px; font-weight: 400; letter-spacing: -0.015em">Bancada</h3>
+          <sc-if value="{{ isB }}" hint-placeholder-val="{{ false }}"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.17 0.008 60); background: oklch(0.72 0.13 55); padding: 4px 9px">RECOMENDADA</span></sc-if>
+        </div>
+        <p style="font-size: 19px; line-height: 1.6; color: oklch(0.88 0.01 60); max-width: 72ch; margin: 16px 0 30px; text-wrap: pretty">Ferramenta de coleção. Tabela densa e ordenável no centro, inspector à direita com metadados e dados técnicos (formato, bits/kHz, saída, ganho de replay), Now Playing reduzido a uma faixa na toolbar. Ocupa o território do Swinsian e do Audirvana com um desenho contemporâneo.</p>
+        <div style="display: grid; grid-template-columns: 2fr 1.15fr; gap: 20px">
+          <div style="border: 1px solid oklch(0.34 0.012 60); background: oklch(0.23 0.009 60)">
+            <div style="display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid oklch(0.34 0.012 60)">
+              <div style="width: 9px; height: 9px; border-radius: 50%; background: oklch(0.42 0.012 60)"></div>
+              <div style="width: 9px; height: 9px; border-radius: 50%; background: oklch(0.42 0.012 60)"></div>
+              <div style="width: 9px; height: 9px; border-radius: 50%; background: oklch(0.42 0.012 60)"></div>
+              <div style="flex: 1; display: flex; align-items: center; gap: 10px; padding-left: 12px">
+                <div style="width: 22px; height: 22px; background: repeating-linear-gradient(135deg, oklch(0.4 0.012 60) 0 4px, oklch(0.32 0.012 60) 4px 8px)"></div>
+                <div style="width: 120px; height: 6px; background: oklch(0.44 0.012 60)"></div>
+                <div style="flex: 1; height: 3px; background: oklch(0.34 0.012 60); position: relative"><div style="position: absolute; inset: 0 auto 0 0; width: 55%; background: oklch(0.72 0.13 55)"></div></div>
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 112px 1fr 118px; min-height: 262px">
+              <div style="border-right: 1px solid oklch(0.34 0.012 60); padding: 12px 10px; display: grid; gap: 8px; align-content: start; background: oklch(0.215 0.009 60)">
+                <div style="height: 14px; background: oklch(0.72 0.13 55); opacity: 0.28; border-radius: 3px"></div>
+                <div style="height: 14px; background: oklch(0.3 0.012 60); border-radius: 3px"></div>
+                <div style="height: 14px; background: oklch(0.3 0.012 60); border-radius: 3px"></div>
+                <div style="height: 14px; background: oklch(0.3 0.012 60); border-radius: 3px"></div>
+                <div style="height: 14px; background: oklch(0.3 0.012 60); border-radius: 3px"></div>
+              </div>
+              <div style="padding: 0">
+                <div style="display: grid; grid-template-columns: 18px 1fr 74px 60px 46px; gap: 10px; padding: 8px 12px; border-bottom: 1px solid oklch(0.34 0.012 60); background: oklch(0.25 0.01 60)">
+                  <div style="height: 6px; background: oklch(0.42 0.012 60)"></div>
+                  <div style="height: 6px; background: oklch(0.42 0.012 60)"></div>
+                  <div style="height: 6px; background: oklch(0.42 0.012 60)"></div>
+                  <div style="height: 6px; background: oklch(0.42 0.012 60)"></div>
+                  <div style="height: 6px; background: oklch(0.42 0.012 60)"></div>
+                </div>
+                <div style="display: grid; grid-template-columns: 18px 1fr 74px 60px 46px; gap: 10px; padding: 9px 12px; background: oklch(0.72 0.13 55); opacity: 0.22">
+                  <div style="height: 6px; background: oklch(0.2 0.009 60)"></div>
+                  <div style="height: 6px; background: oklch(0.2 0.009 60)"></div>
+                  <div style="height: 6px; background: oklch(0.2 0.009 60)"></div>
+                  <div style="height: 6px; background: oklch(0.2 0.009 60)"></div>
+                  <div style="height: 6px; background: oklch(0.2 0.009 60)"></div>
+                </div>
+                <div style="display: grid; grid-template-columns: 18px 1fr 74px 60px 46px; gap: 10px; padding: 9px 12px"><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div></div>
+                <div style="display: grid; grid-template-columns: 18px 1fr 74px 60px 46px; gap: 10px; padding: 9px 12px"><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div></div>
+                <div style="display: grid; grid-template-columns: 18px 1fr 74px 60px 46px; gap: 10px; padding: 9px 12px"><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div></div>
+                <div style="display: grid; grid-template-columns: 18px 1fr 74px 60px 46px; gap: 10px; padding: 9px 12px"><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div></div>
+                <div style="display: grid; grid-template-columns: 18px 1fr 74px 60px 46px; gap: 10px; padding: 9px 12px"><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div><div style="height: 6px; background: oklch(0.34 0.012 60)"></div></div>
+              </div>
+              <div style="border-left: 1px solid oklch(0.34 0.012 60); padding: 12px 10px; display: grid; gap: 9px; align-content: start; background: oklch(0.215 0.009 60)">
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.34 0.012 60) 0 6px, oklch(0.27 0.012 60) 6px 12px)"></div>
+                <div style="height: 6px; background: oklch(0.42 0.012 60)"></div>
+                <div style="height: 6px; width: 70%; background: oklch(0.34 0.012 60)"></div>
+                <div style="height: 6px; width: 82%; background: oklch(0.34 0.012 60)"></div>
+                <div style="height: 6px; width: 60%; background: oklch(0.34 0.012 60)"></div>
+                <div style="height: 1px; background: oklch(0.32 0.012 60); margin: 4px 0"></div>
+                <div style="height: 6px; width: 76%; background: oklch(0.72 0.13 55); opacity: 0.6"></div>
+              </div>
+            </div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.1em; color: oklch(0.55 0.01 60); padding: 8px 14px 12px">biblioteca · tabela ordenável + inspector técnico</div>
+          </div>
+          <div style="display: grid; gap: 20px; align-content: start">
+            <div style="border: 1px solid oklch(0.34 0.012 60); background: oklch(0.23 0.009 60); padding: 16px">
+              <div style="aspect-ratio: 1.4; background: oklch(0.26 0.01 60); display: grid; grid-template-rows: auto 1fr; gap: 10px; padding: 12px">
+                <div style="display: flex; gap: 10px; align-items: center">
+                  <div style="width: 44px; height: 44px; background: repeating-linear-gradient(135deg, oklch(0.4 0.012 60) 0 5px, oklch(0.32 0.012 60) 5px 10px)"></div>
+                  <div style="display: grid; gap: 6px; flex: 1"><div style="width: 60%; height: 7px; background: oklch(0.5 0.012 60)"></div><div style="width: 38%; height: 6px; background: oklch(0.38 0.012 60)"></div></div>
+                </div>
+                <div style="display: grid; gap: 6px; align-content: start"><div style="height: 6px; background: oklch(0.32 0.012 60)"></div><div style="height: 6px; background: oklch(0.32 0.012 60)"></div><div style="height: 6px; width: 80%; background: oklch(0.32 0.012 60)"></div></div>
+              </div>
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.1em; color: oklch(0.55 0.01 60); padding-top: 10px">now playing · painel de dados, capa pequena</div>
+            </div>
+            <div style="border: 1px solid oklch(0.34 0.012 60); background: oklch(0.23 0.009 60); padding: 14px">
+              <div style="display: grid; gap: 7px">
+                <div style="height: 8px; width: 82%; background: oklch(0.46 0.012 60)"></div>
+                <div style="height: 1px; background: oklch(0.32 0.012 60)"></div>
+                <div style="height: 8px; background: oklch(0.3 0.012 60)"></div>
+                <div style="height: 8px; background: oklch(0.3 0.012 60)"></div>
+                <div style="height: 8px; width: 65%; background: oklch(0.3 0.012 60)"></div>
+              </div>
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.1em; color: oklch(0.55 0.01 60); padding-top: 10px">menu bar · menu textual, sem capa</div>
+            </div>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 28px; padding-top: 22px; border-top: 1px solid oklch(0.3 0.012 60)">
+          <div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.62 0.01 60); margin-bottom: 7px">ESCOLHA SE</div><p style="margin: 0; font-size: 17px; line-height: 1.5; color: oklch(0.86 0.01 60)">o público é audiófilo e a biblioteca é grande e bagunçada.</p></div>
+          <div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.62 0.01 60); margin-bottom: 7px">RISCO</div><p style="margin: 0; font-size: 17px; line-height: 1.5; color: oklch(0.86 0.01 60)">parecer utilitário. Sem um Now Playing memorável, não há motivo emocional para comprar.</p></div>
+          <div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.62 0.01 60); margin-bottom: 7px">SWIFTUI</div><p style="margin: 0; font-size: 17px; line-height: 1.5; color: oklch(0.86 0.01 60)"><span style="font-family: 'JetBrains Mono', monospace; font-size: 14px">Table</span> + inspector edge-to-edge de vidro.</p></div>
+        </div>
+      </div>
+
+      <div style="background: oklch(0.2 0.009 60); padding: 36px 34px 40px">
+        <div style="display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55)">DIREÇÃO C</div>
+          <h3 style="margin: 0; font-size: 34px; font-weight: 400; letter-spacing: -0.015em">Palco</h3>
+          <sc-if value="{{ isC }}" hint-placeholder-val="{{ false }}"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.17 0.008 60); background: oklch(0.72 0.13 55); padding: 4px 9px">RECOMENDADA</span></sc-if>
+        </div>
+        <p style="font-size: 19px; line-height: 1.6; color: oklch(0.88 0.01 60); max-width: 72ch; margin: 16px 0 30px; text-wrap: pretty">Sem sidebar. A janela é a capa, em tamanho quase quadrado, e a biblioteca entra por cima como uma busca invocada por atalho — o padrão de janela global do Sonora levado ao extremo. O menu bar extra deixa de ser acessório e passa a ser a segunda tela principal do app.</p>
+        <div style="display: grid; grid-template-columns: 2fr 1.15fr; gap: 20px; align-items: start">
+          <div style="border: 1px solid oklch(0.34 0.012 60); background: oklch(0.23 0.009 60)">
+            <div style="display: flex; align-items: center; gap: 6px; padding: 9px 12px; border-bottom: 1px solid oklch(0.34 0.012 60)">
+              <div style="width: 9px; height: 9px; border-radius: 50%; background: oklch(0.42 0.012 60)"></div>
+              <div style="width: 9px; height: 9px; border-radius: 50%; background: oklch(0.42 0.012 60)"></div>
+              <div style="width: 9px; height: 9px; border-radius: 50%; background: oklch(0.42 0.012 60)"></div>
+            </div>
+            <div style="position: relative; min-height: 262px; display: grid; place-items: center; padding: 22px 22px 96px">
+              <div style="width: 56%; aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.36 0.012 60) 0 8px, oklch(0.28 0.012 60) 8px 16px)"></div>
+              <div style="position: absolute; left: 8%; right: 8%; top: 14%; background: oklch(0.29 0.011 60); border: 1px solid oklch(0.42 0.012 60); padding: 10px; display: grid; gap: 8px; box-shadow: 0 24px 60px oklch(0.1 0.01 60 / 0.6)">
+                <div style="height: 12px; background: oklch(0.4 0.012 60)"></div>
+                <div style="height: 1px; background: oklch(0.38 0.012 60)"></div>
+                <div style="height: 9px; background: oklch(0.72 0.13 55); opacity: 0.45"></div>
+                <div style="height: 9px; background: oklch(0.36 0.012 60)"></div>
+                <div style="height: 9px; width: 72%; background: oklch(0.36 0.012 60)"></div>
+              </div>
+              <div style="position: absolute; left: 22%; right: 22%; bottom: 0; padding: 12px 0 20px; display: grid; gap: 10px">
+                <div style="height: 4px; background: oklch(0.36 0.012 60); position: relative"><div style="position: absolute; inset: 0 auto 0 0; width: 38%; background: oklch(0.72 0.13 55)"></div></div>
+                <div style="display: flex; justify-content: center; gap: 16px">
+                  <div style="width: 12px; height: 12px; background: oklch(0.46 0.012 60)"></div>
+                  <div style="width: 18px; height: 18px; border-radius: 50%; background: oklch(0.62 0.012 60)"></div>
+                  <div style="width: 12px; height: 12px; background: oklch(0.46 0.012 60)"></div>
+                </div>
+              </div>
+            </div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.1em; color: oklch(0.55 0.01 60); padding: 8px 14px 12px">janela única · capa + busca global sobreposta</div>
+          </div>
+          <div style="display: grid; gap: 20px; align-content: start">
+            <div style="border: 1px solid oklch(0.34 0.012 60); background: oklch(0.23 0.009 60); padding: 16px">
+              <div style="aspect-ratio: 1.4; background: oklch(0.26 0.01 60); display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; align-content: center">
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.38 0.012 60) 0 5px, oklch(0.3 0.012 60) 5px 10px)"></div>
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.44 0.012 60) 0 5px, oklch(0.34 0.012 60) 5px 10px)"></div>
+                <div style="aspect-ratio: 1; background: repeating-linear-gradient(135deg, oklch(0.38 0.012 60) 0 5px, oklch(0.3 0.012 60) 5px 10px)"></div>
+              </div>
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.1em; color: oklch(0.55 0.01 60); padding-top: 10px">biblioteca · carrossel horizontal, sem grade</div>
+            </div>
+            <div style="border: 1px solid oklch(0.34 0.012 60); background: oklch(0.23 0.009 60); padding: 14px">
+              <div style="display: grid; gap: 9px">
+                <div style="aspect-ratio: 1.9; background: repeating-linear-gradient(135deg, oklch(0.4 0.012 60) 0 6px, oklch(0.32 0.012 60) 6px 12px)"></div>
+                <div style="width: 66%; height: 7px; background: oklch(0.5 0.012 60)"></div>
+                <div style="height: 4px; background: oklch(0.34 0.012 60); position: relative"><div style="position: absolute; inset: 0 auto 0 0; width: 30%; background: oklch(0.72 0.13 55)"></div></div>
+                <div style="display: flex; gap: 12px; justify-content: center; padding-top: 2px">
+                  <div style="width: 10px; height: 10px; background: oklch(0.46 0.012 60)"></div>
+                  <div style="width: 14px; height: 14px; border-radius: 50%; background: oklch(0.6 0.012 60)"></div>
+                  <div style="width: 10px; height: 10px; background: oklch(0.46 0.012 60)"></div>
+                </div>
+              </div>
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.1em; color: oklch(0.55 0.01 60); padding-top: 10px">menu bar · superfície principal, capa grande</div>
+            </div>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 28px; padding-top: 22px; border-top: 1px solid oklch(0.3 0.012 60)">
+          <div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.62 0.01 60); margin-bottom: 7px">ESCOLHA SE</div><p style="margin: 0; font-size: 17px; line-height: 1.5; color: oklch(0.86 0.01 60)">o app é para escutar enquanto se trabalha em outra coisa.</p></div>
+          <div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.62 0.01 60); margin-bottom: 7px">RISCO</div><p style="margin: 0; font-size: 17px; line-height: 1.5; color: oklch(0.86 0.01 60)">gestão de biblioteca fica difícil; tagging e organização quase não têm onde morar.</p></div>
+          <div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.62 0.01 60); margin-bottom: 7px">SWIFTUI</div><p style="margin: 0; font-size: 17px; line-height: 1.5; color: oklch(0.86 0.01 60)">janela única + <span style="font-family: 'JetBrains Mono', monospace; font-size: 14px">NSPanel</span> de busca + <span style="font-family: 'JetBrains Mono', monospace; font-size: 14px">NSStatusItem</span>.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <sc-if value="{{ showSources }}" hint-placeholder-val="{{ true }}">
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.01 60); font-weight: 500; margin: 104px 0 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.32 0.012 60)">Fontes</h2>
+    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px 48px; margin-top: 32px; font-size: 17px; line-height: 1.5; color: oklch(0.8 0.01 60); font-family: 'JetBrains Mono', monospace">
+      <div>MacRumors — <a href="https://www.macrumors.com/2026/06/09/macos-golden-gate-liquid-glass/">Liquid Glass em macOS Golden Gate</a>, 9 jun 2026</div>
+      <div>MacRumors — <a href="https://www.macrumors.com/2026/08/10/apple-releases-macos-27-beta-5/">macOS Golden Gate beta 5</a>, 10 ago 2026</div>
+      <div>Apple Newsroom — <a href="https://www.apple.com/newsroom/2025/06/apple-introduces-a-delightful-and-elegant-new-software-design/">novo design de software</a>, jun 2025</div>
+      <div>Apple Support — <a href="https://support.apple.com/en-us/122868">novidades do macOS Tahoe 26</a></div>
+      <div>WWDC25 — <a href="https://developer.apple.com/videos/play/wwdc2025/310/">Build an AppKit app with the new design</a></div>
+      <div>WWDC25 — <a href="https://developer.apple.com/videos/play/wwdc2025/323/">Build a SwiftUI app with the new design</a></div>
+      <div>Brushed Type — <a href="https://brushedtype.co/doppler/features/">recursos do Doppler</a></div>
+      <div>MacStories — <a href="https://www.macstories.net/reviews/doppler-for-mac-offers-an-excellent-album-and-artist-focused-listening-experience-for-your-owned-music-collection/">análise do Doppler para Mac</a></div>
+      <div>GitHub — <a href="https://github.com/DragoonZ/Sonora">Sonora, código aberto</a></div>
+      <div>Fóruns MacRumors — <a href="https://forums.macrumors.com/threads/looking-for-alternative-to-music-app-for-macos-in-2026.2475503/">alternativas ao app Música, 2026</a></div>
+      <div>FileMinutes — <a href="https://www.fileminutes.com/blog/best-audio-players-for-macos-2025/">melhores players de áudio para macOS</a></div>
+      <div>Eltima — <a href="https://mac.eltima.com/best-music-players.html">comparativo de players (Audirvana, Colibri)</a></div>
+      <div>App Store — <a href="https://apps.apple.com/app/tuneful/id6739804295">Tuneful, player de menu bar</a></div>
+      <div>App Store — <a href="https://apps.apple.com/us/app/-/id6751741831">Color Flow 2</a></div>
+      <div>K. Horbushko — <a href="https://khorbushko.github.io/article/2021/04/30/minimal-macOS-menu-bar-extra's-app-with-SwiftUI.html">menu bar extra com SwiftUI</a></div>
+      <div>Macworld — <a href="https://www.macworld.com/article/2862474/macos-tahoe-prioritizes-productivity-over-liquid-glass.html">crítica ao Liquid Glass no Mac</a></div>
+    </div>
+    </sc-if>
+
+    <div style="margin-top: 88px; padding-top: 22px; border-top: 1px solid oklch(0.32 0.012 60); font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.08em; color: oklch(0.58 0.01 60); display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap">
+      <div>Pesquisa e recomendações · 18 ago 2026</div>
+      <div>Próximo passo: escolher direção → mockups de alta fidelidade</div>
+    </div>
+
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;recomendada&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;A&quot;,&quot;B&quot;,&quot;C&quot;,&quot;nenhuma&quot;],&quot;default&quot;:&quot;A&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Direções&quot;},&quot;showSources&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Conteúdo&quot;}}">
+class Component extends DCLogic {
+  renderVals() {
+    const r = this.props.recomendada ?? "A";
+    return {
+      isA: r === "A",
+      isB: r === "B",
+      isC: r === "C",
+      showSources: this.props.showSources ?? true
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; padding: 0; background: oklch(0.13 0.004 260); }
+  body { -webkit-font-smoothing: antialiased; }
+  a { color: oklch(0.78 0.11 55); text-decoration: none; border-bottom: 1px solid oklch(0.5 0.08 55); }
+  a:hover { color: oklch(0.88 0.09 60); border-bottom-color: oklch(0.78 0.11 55); }
+</style>
+</helmet>
+<div style="background: oklch(0.13 0.004 260); min-height: 100vh; padding: 56px 0 110px; font-family: Archivo, -apple-system, sans-serif; color: oklch(0.95 0.003 260)">
+
+  <div style="width: 1320px; margin: 0 auto; padding: 0 60px; box-sizing: border-box">
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 32px; padding-bottom: 20px; border-bottom: 1px solid oklch(0.26 0.006 260)">
+      <div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: oklch(0.72 0.13 55)">Hog Music · arquivos finais</div>
+        <h1 style="margin: 14px 0 0; font-size: 40px; font-weight: 700; letter-spacing: -0.03em">Pulso descendente</h1>
+      </div>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.8; letter-spacing: 0.06em; color: oklch(0.6 0.005 260); text-align: right">11 arquivos SVG em /assets<br />cada peça abaixo é o arquivo real</div>
+    </div>
+    <p style="font-size: 19px; line-height: 1.55; color: oklch(0.78 0.005 260); max-width: 70ch; margin: 26px 0 0; text-wrap: pretty">Os desenhos nesta página não são reproduções: cada um carrega o SVG entregue. Traço de 11 unidades num quadro de 120, junções em esquadro, pontas retas. A regra que não se quebra é a espessura constante — é ela que carrega o argumento do bit-perfect.</p>
+  </div>
+
+  <div style="width: 1320px; margin: 0 auto; padding: 52px 60px 0; box-sizing: border-box">
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.005 260); font-weight: 500; margin: 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.26 0.006 260)">Ícone do app</h2>
+    <div style="display: flex; gap: 40px; align-items: flex-start; flex-wrap: wrap; margin-top: 30px">
+      <div style="display: grid; gap: 12px; justify-items: center">
+        <img src="assets/hog-icon-dark.svg" alt="Ícone escuro" width="196" height="196" style="display: block; border-radius: 44px; box-shadow: 0 18px 44px oklch(0.05 0.01 260 / 0.7)" />
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">hog-icon-dark.svg</div>
+      </div>
+      <div style="display: grid; gap: 12px; justify-items: center">
+        <img src="assets/hog-icon-light.svg" alt="Ícone claro" width="196" height="196" style="display: block; border-radius: 44px; box-shadow: 0 18px 44px oklch(0.05 0.01 260 / 0.7)" />
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">hog-icon-light.svg</div>
+      </div>
+      <div style="display: grid; gap: 12px; justify-items: center; align-self: center">
+        <img src="assets/hog-icon-dark.svg" alt="Ícone a 64 px" width="64" height="64" style="display: block; border-radius: 15px" />
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">64 px</div>
+      </div>
+      <div style="max-width: 40ch; font-size: 16px; line-height: 1.55; color: oklch(0.8 0.004 260); text-wrap: pretty">1024 × 1024, canto de 229. Os trilhos do pulso saem de quadro nos dois lados e são recortados pelo squircle: o sinal continua fora do ícone. Para o padrão de camadas do macOS 27, use o fundo e a onda em camadas separadas — o material entra no fundo, sem sombra dentro do vetor.</div>
+    </div>
+  </div>
+
+  <div style="width: 1320px; margin: 0 auto; padding: 60px 60px 0; box-sizing: border-box">
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.005 260); font-weight: 500; margin: 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.26 0.006 260)">Marca isolada</h2>
+    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: oklch(0.26 0.006 260); border: 1px solid oklch(0.26 0.006 260); margin-top: 28px">
+      <div style="background: oklch(0.185 0.005 260); padding: 34px; display: grid; gap: 16px; place-items: center">
+        <img src="assets/hog-mark-copper.svg" alt="Marca cobre" width="132" height="132" style="display: block" />
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">hog-mark-copper.svg · #E08A3C</div>
+      </div>
+      <div style="background: oklch(0.185 0.005 260); padding: 34px; display: grid; gap: 16px; place-items: center">
+        <img src="assets/hog-mark-white.svg" alt="Marca branca" width="132" height="132" style="display: block" />
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">hog-mark-white.svg</div>
+      </div>
+      <div style="background: oklch(0.95 0.006 60); padding: 34px; display: grid; gap: 16px; place-items: center">
+        <img src="assets/hog-mark-black.svg" alt="Marca preta" width="132" height="132" style="display: block" />
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.42 0.01 260)">hog-mark-black.svg</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="width: 1320px; margin: 0 auto; padding: 60px 60px 0; box-sizing: border-box">
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.005 260); font-weight: 500; margin: 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.26 0.006 260)">Lockups</h2>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: oklch(0.26 0.006 260); border: 1px solid oklch(0.26 0.006 260); margin-top: 28px">
+      <div style="background: oklch(0.185 0.005 260); padding: 34px 34px 30px; display: grid; gap: 18px">
+        <img src="assets/hog-lockup-horizontal-dark.svg" alt="Lockup horizontal escuro" width="460" height="106" style="display: block" />
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">hog-lockup-horizontal-dark.svg</div>
+      </div>
+      <div style="background: oklch(0.95 0.006 60); padding: 34px 34px 30px; display: grid; gap: 18px">
+        <img src="assets/hog-lockup-horizontal-light.svg" alt="Lockup horizontal claro" width="460" height="106" style="display: block" />
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.42 0.01 260)">hog-lockup-horizontal-light.svg</div>
+      </div>
+      <div style="background: oklch(0.185 0.005 260); padding: 34px; display: grid; gap: 18px; place-items: center">
+        <img src="assets/hog-lockup-vertical-dark.svg" alt="Lockup vertical escuro" width="240" height="185" style="display: block" />
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">hog-lockup-vertical-dark.svg</div>
+      </div>
+      <div style="background: oklch(0.95 0.006 60); padding: 34px; display: grid; gap: 18px; place-items: center">
+        <img src="assets/hog-lockup-vertical-light.svg" alt="Lockup vertical claro" width="240" height="185" style="display: block" />
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.42 0.01 260)">hog-lockup-vertical-light.svg</div>
+      </div>
+    </div>
+    <p style="font-size: 16px; line-height: 1.55; color: oklch(0.78 0.005 260); max-width: 76ch; margin: 20px 0 0; text-wrap: pretty">Os lockups usam Archivo 800 e JetBrains Mono. Nos arquivos o texto ainda é texto, para você poder ajustar — converta em contornos antes de publicar, senão a fonte troca em máquinas que não a tenham.</p>
+  </div>
+
+  <div style="width: 1320px; margin: 0 auto; padding: 60px 60px 0; box-sizing: border-box">
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.005 260); font-weight: 500; margin: 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.26 0.006 260)">Tamanhos pequenos</h2>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: oklch(0.26 0.006 260); border: 1px solid oklch(0.26 0.006 260); margin-top: 28px">
+      <div style="background: oklch(0.185 0.005 260); padding: 30px 30px 34px; display: grid; gap: 20px; align-content: start">
+        <div style="border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px oklch(0.33 0.006 260)">
+          <div style="display: flex; align-items: center; gap: 18px; height: 26px; padding: 0 12px; background: linear-gradient(150deg, oklch(0.3 0.02 250), oklch(0.24 0.01 300)); font-size: 12px">
+            <img src="assets/hog-menubar-template-16.svg" alt="Ícone da barra de menus" width="15" height="15" style="display: block; filter: invert(1)" />
+            <div style="font-weight: 600">Hog Music</div>
+            <div style="color: oklch(0.9 0.004 260)">Arquivo</div>
+            <div style="color: oklch(0.9 0.004 260)">Biblioteca</div>
+            <div style="flex: 1"></div>
+            <div style="display: flex; align-items: center; gap: 7px; padding: 2px 7px; border-radius: 5px; background: oklch(0.98 0.005 260 / 0.16); font-family: 'JetBrains Mono', monospace; font-size: 11px">
+              <img src="assets/hog-menubar-template-16.svg" alt="Menu bar extra" width="13" height="13" style="display: block; filter: invert(1)" />
+              <span>Correntes Frias</span>
+            </div>
+          </div>
+        </div>
+        <div style="display: flex; align-items: flex-end; gap: 26px">
+          <div style="display: grid; gap: 10px; justify-items: center; background: oklch(0.95 0.006 60); padding: 14px 18px; border-radius: 6px">
+            <img src="assets/hog-menubar-template-16.svg" alt="16 px" width="16" height="16" style="display: block" />
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: oklch(0.42 0.01 260)">16 px</div>
+          </div>
+          <div style="display: grid; gap: 10px; justify-items: center; background: oklch(0.95 0.006 60); padding: 14px 18px; border-radius: 6px">
+            <img src="assets/hog-menubar-template-16.svg" alt="Forma ampliada" width="52" height="52" style="display: block" />
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: oklch(0.42 0.01 260)">forma a 52 px</div>
+          </div>
+          <div style="display: grid; gap: 10px; justify-items: center">
+            <img src="assets/hog-favicon.svg" alt="Favicon" width="32" height="32" style="display: block" />
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: oklch(0.56 0.005 260)">favicon 32 px</div>
+          </div>
+        </div>
+      </div>
+      <div style="background: oklch(0.185 0.005 260); padding: 30px 30px 34px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 18px">REGRAS</div>
+        <div style="display: grid; gap: 14px; font-size: 16px; line-height: 1.5; color: oklch(0.82 0.004 260)">
+          <div>Abaixo de 24 px o pulso perde as pontas e fica só o H sólido, com traço de 17 no lugar de 11. Não reduza a marca completa a esse tamanho — os degraus fecham e viram um borrão.</div>
+          <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px">hog-menubar-template-16.svg</span> é preto puro, para usar como template image no <span style="font-family: 'JetBrains Mono', monospace; font-size: 13px">NSStatusItem</span> — o sistema inverte sozinho conforme a barra.</div>
+          <div>Área livre mínima: um traço (11 unidades no quadro de 120) em todos os lados. Nunca inclinar, nunca aplicar sombra, nunca preencher os vãos.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="width: 1320px; margin: 0 auto; padding: 60px 60px 0; box-sizing: border-box">
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.005 260); font-weight: 500; margin: 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.26 0.006 260)">Especificação</h2>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 44px; margin-top: 30px">
+      <div style="display: grid; gap: 1px; background: oklch(0.26 0.006 260); border: 1px solid oklch(0.26 0.006 260)">
+        <div style="display: flex; justify-content: space-between; gap: 16px; background: oklch(0.185 0.005 260); padding: 11px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px"><span style="color: oklch(0.62 0.005 260)">quadro</span><span>120 × 120</span></div>
+        <div style="display: flex; justify-content: space-between; gap: 16px; background: oklch(0.185 0.005 260); padding: 11px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px"><span style="color: oklch(0.62 0.005 260)">traço</span><span>11 · constante</span></div>
+        <div style="display: flex; justify-content: space-between; gap: 16px; background: oklch(0.185 0.005 260); padding: 11px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px"><span style="color: oklch(0.62 0.005 260)">pontas / junções</span><span>butt · miter</span></div>
+        <div style="display: flex; justify-content: space-between; gap: 16px; background: oklch(0.185 0.005 260); padding: 11px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px"><span style="color: oklch(0.62 0.005 260)">transições</span><span>x 34 e 86</span></div>
+        <div style="display: flex; justify-content: space-between; gap: 16px; background: oklch(0.185 0.005 260); padding: 11px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px"><span style="color: oklch(0.62 0.005 260)">patamares</span><span>y 22 · 60 · 98</span></div>
+        <div style="display: flex; justify-content: space-between; gap: 16px; background: oklch(0.185 0.005 260); padding: 11px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px"><span style="color: oklch(0.62 0.005 260)">cobre</span><span>#E08A3C</span></div>
+        <div style="display: flex; justify-content: space-between; gap: 16px; background: oklch(0.185 0.005 260); padding: 11px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px"><span style="color: oklch(0.62 0.005 260)">cobre escuro</span><span>#8A4E18</span></div>
+        <div style="display: flex; justify-content: space-between; gap: 16px; background: oklch(0.185 0.005 260); padding: 11px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px"><span style="color: oklch(0.62 0.005 260)">tipografia</span><span>Archivo 800 · JetBrains Mono</span></div>
+      </div>
+      <div style="display: grid; gap: 18px; align-content: start">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55)">O CAMINHO</div>
+        <div style="background: oklch(0.185 0.005 260); border: 1px solid oklch(0.28 0.006 260); padding: 16px 18px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.9; color: oklch(0.88 0.004 260); word-break: break-all">M6 22 H34 V60 H86 V98 H114<br />M34 60 V104<br />M86 60 V16</div>
+        <p style="font-size: 16px; line-height: 1.55; color: oklch(0.78 0.005 260); margin: 0; text-wrap: pretty">Três subcaminhos: o pulso, a extensão da haste esquerda para baixo e a da direita para cima. É o que faz a onda virar letra sem sobrepor traço.</p>
+      </div>
+    </div>
+  </div>
+
+  <div style="width: 1320px; margin: 72px auto 0; padding: 22px 60px 0; box-sizing: border-box; border-top: 1px solid oklch(0.26 0.006 260); font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.08em; color: oklch(0.56 0.005 260); display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap">
+    <div>Hog Music · arquivos finais · 19 ago 2026</div>
+    <div><a href="Hog Music - Logo D.dc.html">← variações</a></div>
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>
