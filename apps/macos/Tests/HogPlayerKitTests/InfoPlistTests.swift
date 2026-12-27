@@ -3,7 +3,7 @@ import Testing
 import UniformTypeIdentifiers
 
 /// O Finder só oferece o HogAudio em "Abrir com" se o bundle declarar que abre áudio. Lido do
-/// arquivo que o `make app` copia para o bundle, a partir de `apps/player`, de onde o
+/// arquivo que o `make app` copia para o bundle, a partir de `apps/macos`, de onde o
 /// `swift test` roda.
 private func audioDocumentType() throws -> [String: Any] {
     let data = try Data(contentsOf: URL(fileURLWithPath: "Resources/Info.plist"))

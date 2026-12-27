@@ -3,7 +3,7 @@
 ## Build
 
 - `Sources/HogAudioBindings` e `Sources/HogAudioFFI` são gerados pelo `make bindings` e ficam fora do
-  git. Para mudar a API, edite `rust/src/api.rs` e gere de novo.
+  git. Para mudar a API, edite `core/src/api.rs` e gere de novo.
 - Use `make swift-test` no lugar de `swift test`: ele recompila o core e as bindings antes. Sem elas, o
   pacote não compila; velhas, ele testa a API anterior.
 
