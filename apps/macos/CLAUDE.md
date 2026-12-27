@@ -9,9 +9,9 @@
 
 ## Onde a mudança entra
 
-- **`HogPlayerKit`:** a lógica e os textos da tela, em funções puras e testáveis sem janela
+- **`HogAudioKit`:** a lógica e os textos da tela, em funções puras e testáveis sem janela
   (`displayState`, `clockState`, `qualityDetail`).
-- **`HogPlayer`:** só as views.
+- **`HogAudio`:** só as views.
 - **A fila é do core.** O Swift acrescenta faixas e avisa que uma terminou; qual é a próxima, e o que
   fazer com a que falha, quem decide é o `queue.rs`.
 

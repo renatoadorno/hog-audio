@@ -1,6 +1,6 @@
 import Foundation
 import HogAudioBindings
-@testable import HogPlayerKit
+@testable import HogAudioKit
 import Observation
 import Testing
 

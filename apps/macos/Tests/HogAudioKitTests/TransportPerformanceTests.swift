@@ -1,6 +1,6 @@
 import Foundation
 import HogAudioBindings
-@testable import HogPlayerKit
+@testable import HogAudioKit
 import Testing
 
 /// Segura uma carga de metadados até o teste mandar soltar — é o que prova que o transporte

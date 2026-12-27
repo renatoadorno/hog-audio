@@ -3,7 +3,7 @@ import HogAudioBindings
 import Observation
 import os
 
-// O protocolo que o ViewModel consome é o `HogPlayerProtocol` **gerado pelo uniffi** — ele já
+// O protocolo que o ViewModel consome é o `AudioPlayerProtocol` **gerado pelo uniffi** — ele já
 // declara exatamente a fronteira atual e já é `Sendable`. Escrever um protocolo próprio aqui
 // duplicaria a fronteira e sairia de sincronia no dia em que a API do Rust mudasse.
 
@@ -45,7 +45,7 @@ public final class PlayerViewModel {
     @ObservationIgnored public private(set) var pendingCommand: Task<Void, Never>?
     @ObservationIgnored private var serializedCommand: Task<Void, Never>?
 
-    private let player: any HogPlayerProtocol
+    private let player: any AudioPlayerProtocol
     private let outputModePreference: OutputModePreference
     private let loadEntry: @Sendable (String) async -> QueueEntryInfo
     @ObservationIgnored private var metadata: TrackMetadata?
@@ -93,7 +93,7 @@ public final class PlayerViewModel {
 
     /// `outputModePreference` em memória por padrão: só o app guarda a escolha no `UserDefaults`.
     public init(
-        player: any HogPlayerProtocol,
+        player: any AudioPlayerProtocol,
         outputModePreference: OutputModePreference = .inMemory(),
         loadEntry: @escaping @Sendable (String) async -> QueueEntryInfo = loadQueueEntry(path:),
         metadataLoader: @escaping @Sendable (URL) async -> TrackMetadata = loadMetadata(from:)
@@ -119,7 +119,7 @@ public final class PlayerViewModel {
     }
 
     public convenience init() {
-        self.init(player: HogPlayer(), outputModePreference: .userDefaults())
+        self.init(player: AudioPlayer(), outputModePreference: .userDefaults())
     }
 
     public func startPolling() {
