@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logos/hog-icon-dark.svg" width="128" alt="">
+  <img src="assets/brand/hog-icon-dark.svg" width="128" alt="">
 </p>
 
 <h1 align="center">hog-audio</h1>
@@ -151,14 +151,14 @@ O mesmo núcleo também funciona no terminal, sem janela:
 
 ```
 make
-./rust/target/release/hog-audio musicas/faixa.flac
-./rust/target/release/hog-audio --info musicas/faixa.flac
+./core/target/release/hog-audio musicas/faixa.flac
+./core/target/release/hog-audio --info musicas/faixa.flac
 ```
 
 O `--info` mostra o que seria negociado, sem ocupar o dispositivo:
 
 ```
-$ ./rust/target/release/hog-audio --info "02. Sugar (feat. Francesco Yates).flac"
+$ ./core/target/release/hog-audio --info "02. Sugar (feat. Francesco Yates).flac"
 fonte    : flac 96000 Hz / 24 bits / 2 canais / 219.1 s
 device   : Alto-falantes (MacBook Air)
 rate atual: 44100 Hz
@@ -236,12 +236,12 @@ medição funciona direto, e `#` marca comentário:
 continuar passando nestas provas.
 
 ```
-make verify FILE=testdata/t96_24.flac BITS=24
-make verify-pause FILE=testdata/t96_24.flac
-make verify-volume FILE=testdata/t96_24.flac
-make verify-lossy FILE=testdata/t44_aac.m4a
-make verify-seek FILE=testdata/t96_24.flac BITS=24
-make verify-shared FILE=testdata/t96_24.flac
+make verify FILE=core/testdata/t96_24.flac BITS=24
+make verify-pause FILE=core/testdata/t96_24.flac
+make verify-volume FILE=core/testdata/t96_24.flac
+make verify-lossy FILE=core/testdata/t44_aac.m4a
+make verify-seek FILE=core/testdata/t96_24.flac BITS=24
+make verify-shared FILE=core/testdata/t96_24.flac
 ```
 
 - **`verify`:** compara, amostra por amostra, os bytes que o player mandaria ao DAC com o PCM que
@@ -260,7 +260,7 @@ make verify-shared FILE=testdata/t96_24.flac
 
 O limite delas: todas rodam no modo `--dump`, que passa pelo decodificador, pelo ring buffer e
 pelo alinhamento de frame, mas não executa o callback de tempo real. Por isso o `io_proc` tem
-testes próprios, em `rust/src/playback.rs`, que o chamam diretamente com um `AudioBufferList`
+testes próprios, em `core/src/playback.rs`, que o chamam diretamente com um `AudioBufferList`
 sintético.
 
 Os arquivos de áudio de teste não ficam no repositório: o `make fixtures` os gera com o ffmpeg e
@@ -315,10 +315,10 @@ O que vem a seguir está no [ROADMAP](docs/ROADMAP.md).
 Duas linguagens, cada uma com um papel ([ADR 0002](docs/adr/0002-consolidar-o-core-em-rust.md)):
 
 ```
-rust/      o núcleo inteiro: HAL, formato, ring buffer, IOProc, decodificação e a CLI
-apps/      o app SwiftUI (apps/player), que fala com o núcleo por uniffi
+core/      o núcleo inteiro: HAL, formato, ring buffer, IOProc, decodificação e a CLI
+apps/      o app SwiftUI (apps/macos), que fala com o núcleo por uniffi
 tools/     verificador de bit-perfect, gerador dos arquivos de teste, ícone e instalação
-logos/     a logo e o ícone em SVG
+assets/    a logo e o ícone em SVG (brand/) e a curva de referência da afinação (curves/)
 docs/      ROADMAP, decisões (ADRs) e o design aprovado das telas
 ```
 
@@ -330,10 +330,10 @@ mais importa e a única que dá para verificar sem plugar um fone.
 Num clone novo, gere primeiro os arquivos de teste; o áudio não fica no repositório:
 
 ```
-make fixtures    # gera testdata/ com o ffmpeg e o afconvert
+make fixtures    # gera core/testdata/ com o ffmpeg e o afconvert
 make test        # fmt, clippy e os testes do núcleo e do app
 make hw-test     # os testes que ocupam o dispositivo de verdade, em série (tocam tons)
-make app         # monta apps/player/HogAudio.app sem instalar
+make app         # monta apps/macos/HogAudio.app sem instalar
 ```
 
 O `make test` trata o `clippy -D warnings` como regra obrigatória, não como sugestão: o `unsafe`
@@ -342,7 +342,7 @@ arquivo de teste ausente falha e diz qual comando rodar.
 
 O IOProc roda numa thread de tempo real: dentro dele só há cópia de memória e operações atômicas,
 nada de alocar, travar ou imprimir. Quem for mexer nesse caminho deve começar pelo comentário no
-topo de `rust/src/playback.rs`.
+topo de `core/src/playback.rs`.
 
 As regras para mudar o código estão no [CLAUDE.md](CLAUDE.md), e o vocabulário do projeto, no
 [GLOSSARY.md](GLOSSARY.md).

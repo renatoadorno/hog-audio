@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logos/hog-icon-dark.svg" width="128" alt="">
+  <img src="assets/brand/hog-icon-dark.svg" width="128" alt="">
 </p>
 
 <h1 align="center">hog-audio</h1>
@@ -154,14 +154,14 @@ The same core also runs in the terminal, without a window:
 
 ```
 make
-./rust/target/release/hog-audio musicas/faixa.flac
-./rust/target/release/hog-audio --info musicas/faixa.flac
+./core/target/release/hog-audio musicas/faixa.flac
+./core/target/release/hog-audio --info musicas/faixa.flac
 ```
 
 `--info` shows what would be negotiated, without taking the device:
 
 ```
-$ ./rust/target/release/hog-audio --info "02. Sugar (feat. Francesco Yates).flac"
+$ ./core/target/release/hog-audio --info "02. Sugar (feat. Francesco Yates).flac"
 fonte    : flac 96000 Hz / 24 bits / 2 canais / 219.1 s
 device   : Alto-falantes (MacBook Air)
 rate atual: 44100 Hz
@@ -241,12 +241,12 @@ This is what sets the project apart from an ordinary player: any change to the a
 keep passing these proofs.
 
 ```
-make verify FILE=testdata/t96_24.flac BITS=24
-make verify-pause FILE=testdata/t96_24.flac
-make verify-volume FILE=testdata/t96_24.flac
-make verify-lossy FILE=testdata/t44_aac.m4a
-make verify-seek FILE=testdata/t96_24.flac BITS=24
-make verify-shared FILE=testdata/t96_24.flac
+make verify FILE=core/testdata/t96_24.flac BITS=24
+make verify-pause FILE=core/testdata/t96_24.flac
+make verify-volume FILE=core/testdata/t96_24.flac
+make verify-lossy FILE=core/testdata/t44_aac.m4a
+make verify-seek FILE=core/testdata/t96_24.flac BITS=24
+make verify-shared FILE=core/testdata/t96_24.flac
 ```
 
 - **`verify`:** compares, sample by sample, the bytes the player would send to the DAC with the
@@ -266,7 +266,7 @@ make verify-shared FILE=testdata/t96_24.flac
 
 Their limit: all of them run in `--dump` mode, which goes through the decoder, the ring buffer and
 frame alignment, but does not run the real-time callback. That is why `io_proc` has its own tests,
-in `rust/src/playback.rs`, which call it directly with a synthetic `AudioBufferList`.
+in `core/src/playback.rs`, which call it directly with a synthetic `AudioBufferList`.
 
 The test audio files are not in the repository: `make fixtures` generates them with ffmpeg and
 `afconvert`.
@@ -321,10 +321,10 @@ Two languages, each with one role
 ([ADR 0002](docs/adr/0002-consolidar-o-core-em-rust.md), in Portuguese):
 
 ```
-rust/      the whole core: HAL, format, ring buffer, IOProc, decoding and the CLI
-apps/      the SwiftUI app (apps/player), which talks to the core through uniffi
+core/      the whole core: HAL, format, ring buffer, IOProc, decoding and the CLI
+apps/      the SwiftUI app (apps/macos), which talks to the core through uniffi
 tools/     bit-perfect verifier, test file generator, icon and install scripts
-logos/     the logo and icon as SVG
+assets/    the logo and icon as SVG (brand/) and the reference tuning curve (curves/)
 docs/      ROADMAP, decisions (ADRs) and the approved screen design
 ```
 
@@ -336,10 +336,10 @@ the rule that matters most and the only one that can be checked without plugging
 In a fresh clone, generate the test files first; audio is not stored in the repository:
 
 ```
-make fixtures    # generates testdata/ with ffmpeg and afconvert
+make fixtures    # generates core/testdata/ with ffmpeg and afconvert
 make test        # fmt, clippy and the core and app tests
 make hw-test     # the tests that take the real device, one at a time (they play tones)
-make app         # builds apps/player/HogAudio.app without installing it
+make app         # builds apps/macos/HogAudio.app without installing it
 ```
 
 `make test` treats `clippy -D warnings` as a hard rule, not a suggestion: the `unsafe` code in the
@@ -348,7 +348,7 @@ missing test file fails and says which command to run.
 
 The IOProc runs on a real-time thread: inside it there is only memory copying and atomic
 operations, never allocation, locking or printing. Anyone changing that path should start with
-the comment at the top of `rust/src/playback.rs`.
+the comment at the top of `core/src/playback.rs`.
 
 The rules for changing the code are in [CLAUDE.md](CLAUDE.md), and the project's vocabulary is in
 [GLOSSARY.md](GLOSSARY.md). Code comments, docs and commit messages are in Brazilian Portuguese.
