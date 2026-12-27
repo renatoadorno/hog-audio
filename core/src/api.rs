@@ -101,14 +101,14 @@ impl std::fmt::Display for PlayerError {
 impl std::error::Error for PlayerError {}
 
 #[derive(uniffi::Object)]
-pub struct HogPlayer {
+pub struct AudioPlayer {
     engine: Engine,
     commands: Mutex<()>,
     shutting_down: AtomicBool,
 }
 
 #[uniffi::export]
-impl HogPlayer {
+impl AudioPlayer {
     /// Cria um player novo, em repouso (`Idle`) e sem device nenhum tomado — só `load` toca no
     /// hardware.
     #[uniffi::constructor]
@@ -396,7 +396,7 @@ impl HogPlayer {
     }
 }
 
-impl HogPlayer {
+impl AudioPlayer {
     #[cfg(test)]
     fn with_engine(engine: Engine) -> Arc<Self> {
         Arc::new(Self {
@@ -567,7 +567,7 @@ mod tests {
     fn a_perda_do_device_atravessa_a_fronteira() {
         use crate::engine::testing::{engine_retendo, sinais_de_device_morto};
         let (engine, sonda, watch) = engine_retendo(PlayerState::Playing);
-        let player = HogPlayer::with_engine(engine);
+        let player = AudioPlayer::with_engine(engine);
         sonda.mudar(sinais_de_device_morto());
         watch.record(crate::device_watch::Watched::Alive);
 
@@ -596,7 +596,7 @@ mod tests {
         let segunda = crate::fixtures::path("t96_24.flac");
         engine.append_tracks(vec![primeira, segunda.clone()]);
         engine.set_current_index(Some(0));
-        let player = HogPlayer::with_engine(engine);
+        let player = AudioPlayer::with_engine(engine);
         sonda.mudar(sinais_de_device_morto());
         let atual = player.queue_items()[0].id;
 
@@ -615,7 +615,7 @@ mod tests {
     fn o_modo_e_o_hog_seguro_atravessam_a_fronteira() {
         use crate::engine::testing::engine_exclusivo;
         let (engine, _sonda, _watch) = engine_exclusivo(PlayerState::Paused);
-        let player = HogPlayer::with_engine(engine);
+        let player = AudioPlayer::with_engine(engine);
         let antes = player.snapshot();
         assert_eq!(antes.output_mode, OutputMode::Exclusive);
         assert!(antes.hog_held);
@@ -632,7 +632,7 @@ mod tests {
 
     #[test]
     fn trocar_de_modo_depois_do_shutdown_e_recusado() {
-        let player = HogPlayer::new();
+        let player = AudioPlayer::new();
         player
             .shutdown()
             .expect("shutdown em idle deveria funcionar");
@@ -645,14 +645,14 @@ mod tests {
 
     #[test]
     fn recover_sem_device_retido_nao_faz_nada() {
-        let player = HogPlayer::new();
+        let player = AudioPlayer::new();
         assert!(!player.recover().expect("recover não deveria falhar"));
         assert_eq!(player.last_problem(), None);
     }
 
     #[test]
     fn shutdown_fecha_a_fronteira_para_comandos_posteriores() {
-        let player = HogPlayer::new();
+        let player = AudioPlayer::new();
         player
             .shutdown()
             .expect("shutdown em idle deveria funcionar");
@@ -668,8 +668,8 @@ mod tests {
 
     /// Caminhos que não existem: a carga falha na abertura do arquivo, antes de consultar o
     /// device, então o teste não precisa de hardware.
-    fn fila_sem_arquivos(nomes: &[&str]) -> Arc<HogPlayer> {
-        let player = HogPlayer::new();
+    fn fila_sem_arquivos(nomes: &[&str]) -> Arc<AudioPlayer> {
+        let player = AudioPlayer::new();
         player.append_tracks(
             nomes
                 .iter()
@@ -679,7 +679,7 @@ mod tests {
         player
     }
 
-    fn caminhos(player: &HogPlayer) -> Vec<String> {
+    fn caminhos(player: &AudioPlayer) -> Vec<String> {
         player
             .queue_items()
             .into_iter()
@@ -779,7 +779,7 @@ mod tests {
 
     #[test]
     fn cada_comando_de_transporte_mede_do_zero() {
-        let player = HogPlayer::new();
+        let player = AudioPlayer::new();
         player.append_tracks(vec!["/tmp/hog-audio-nao-existe-medicao.flac".to_string()]);
 
         assert!(player.select_track(0).is_err());
@@ -797,7 +797,7 @@ mod tests {
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn tocar_mede_todas_as_etapas_da_partida() {
         crate::device::testing::wait_for_settled_output();
-        let player = HogPlayer::new();
+        let player = AudioPlayer::new();
         player.append_tracks(vec![crate::fixtures::path("t96_24.flac")]);
         player.play().expect("deveria tocar");
 
@@ -813,7 +813,7 @@ mod tests {
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn trocar_faixa_muda_o_rate_fisico_para_o_da_nova_faixa() {
         crate::device::testing::wait_for_settled_output();
-        let player = HogPlayer::new();
+        let player = AudioPlayer::new();
         player.append_tracks(vec![
             crate::fixtures::path("t96_24.flac"),
             crate::fixtures::path("t44_16.flac"),
@@ -843,7 +843,7 @@ mod tests {
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn auto_avanco_pula_faixa_invalida_e_para_na_ultima() {
         crate::device::testing::wait_for_settled_output();
-        let player = HogPlayer::new();
+        let player = AudioPlayer::new();
         player.append_tracks(vec![
             crate::fixtures::path("t96_24.flac"),
             "/tmp/hog-audio-faixa-invalida.flac".to_string(),
@@ -872,7 +872,7 @@ mod tests {
     #[ignore = "precisa negociar o formato com um device de saída real"]
     fn remover_a_faixa_atual_devolve_o_formato_de_quem_assumiu() {
         crate::device::testing::wait_for_settled_output();
-        let player = HogPlayer::new();
+        let player = AudioPlayer::new();
         player.append_tracks(vec![
             crate::fixtures::path("t96_24.flac"),
             crate::fixtures::path("t44_16.flac"),
@@ -900,7 +900,7 @@ mod tests {
         ));
         std::fs::copy(&source, &path).expect("deveria copiar a fixture");
 
-        let player = HogPlayer::new();
+        let player = AudioPlayer::new();
         player.append_tracks(vec![path.to_string_lossy().into_owned()]);
         std::fs::remove_file(&path).expect("deveria remover a cópia antes do play");
 
