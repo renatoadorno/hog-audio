@@ -67,8 +67,8 @@ public final class PlayerViewModel {
     /// O volume que o usuário pediu por último e que ainda não foi ao hardware, e se já há um
     /// worker drenando. Ambos vivem na main actor, então o arrasto os atualiza sem trava.
     /// Ver `applyVolume()`.
-    @ObservationIgnored private var volumeDesejado: Double?
-    @ObservationIgnored private var escrevendoVolume = false
+    @ObservationIgnored private var pendingVolume: Double?
+    @ObservationIgnored private var writingVolume = false
     /// O usuário está com o slider na mão.
     @ObservationIgnored private var volumeEditing = false
 
@@ -592,12 +592,12 @@ public final class PlayerViewModel {
             defer { transportCommandsInFlight -= 1 }
             await previous?.value
             guard !shuttingDown else { return }
-            let deveTocar = display.canPlay
-            let devePausar = display.canPause
-            guard deveTocar || devePausar else { return }
+            let shouldPlay = display.canPlay
+            let shouldPause = display.canPause
+            guard shouldPlay || shouldPause else { return }
             do {
-                try await timed(devePausar ? "pause" : "play", queuedAt: queuedAt) { [player] in
-                    if devePausar {
+                try await timed(shouldPause ? "pause" : "play", queuedAt: queuedAt) { [player] in
+                    if shouldPause {
                         try player.pause()
                     } else {
                         try player.play()
@@ -675,16 +675,16 @@ public final class PlayerViewModel {
         // a ordem é garantida por construção — só existe um escritor — e o arrasto todo
         // custa uma escrita, não uma por quadro. O hardware não precisa dos valores
         // intermediários, precisa do valor em que o dedo parou.
-        volumeDesejado = scalar
-        guard !escrevendoVolume else { return }
-        escrevendoVolume = true
+        pendingVolume = scalar
+        guard !writingVolume else { return }
+        writingVolume = true
         pendingCommand = Task {
-            defer { escrevendoVolume = false }
-            while let alvo = volumeDesejado {
-                volumeDesejado = nil
+            defer { writingVolume = false }
+            while let target = pendingVolume {
+                pendingVolume = nil
                 do {
                     try await Task.detached { [player] in
-                        try player.setVolume(scalar: Float(alvo))
+                        try player.setVolume(scalar: Float(target))
                     }.value
                     errorMessage = nil
                 } catch {
@@ -693,7 +693,7 @@ public final class PlayerViewModel {
                     // snapshot é a fonte confiável do volume real, mantida pelo engine — nada
                     // de cache próprio. Pedidos ainda pendentes são descartados junto: insistir
                     // com o resto do arrasto por cima de uma recusa só repetiria o erro.
-                    volumeDesejado = nil
+                    pendingVolume = nil
                     if let scalar = player.snapshot().volumeScalar {
                         volume = Double(scalar)
                     }
@@ -714,8 +714,8 @@ public final class PlayerViewModel {
         guard let scalar = snapshot.volumeScalar,
               snapshot.state == .playing || snapshot.state == .paused,
               !volumeEditing,
-              !escrevendoVolume,
-              volumeDesejado == nil,
+              !writingVolume,
+              pendingVolume == nil,
               transportCommandsInFlight == 0
         else { return }
         // A mesma tolerância da confirmação de escrita do engine: abaixo dela é o volume que

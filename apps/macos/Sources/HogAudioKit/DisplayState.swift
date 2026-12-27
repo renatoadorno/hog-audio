@@ -29,8 +29,8 @@ private func seal(snapshot: Snapshot) -> String? {
     if snapshot.hogHeld { return "hog ativo" }
     // Em Finished o device continua retido, e é quando "por que o Mac segue mudo" mais
     // surpreende; pausado sem device, a faixa ainda está em uso.
-    let emUso = [.playing, .paused, .finished].contains(snapshot.state)
-    if snapshot.outputMode == .shared, emUso { return "compartilhado" }
+    let inUse = [.playing, .paused, .finished].contains(snapshot.state)
+    if snapshot.outputMode == .shared, inUse { return "compartilhado" }
     return nil
 }
 
@@ -42,12 +42,12 @@ public func displayState(
     metadata: TrackMetadata?,
     format: TrackFormat?
 ) -> DisplayState {
-    let tocando = snapshot.state == .playing
-    let compartilhado = snapshot.outputMode == .shared
+    let isPlaying = snapshot.state == .playing
+    let isShared = snapshot.outputMode == .shared
 
-    var tecnica = ""
+    var technicalLine = ""
     if let format {
-        var partes = [
+        var parts = [
             qualityDetail(
                 sampleRate: format.sampleRate,
                 bitDepth: format.bitDepth,
@@ -55,9 +55,9 @@ public func displayState(
                 codec: format.codec
             ),
         ]
-        if let selo = seal(snapshot: snapshot) { partes.append(selo) }
-        if snapshot.underruns > 0 { partes.append("\(snapshot.underruns) underruns") }
-        tecnica = partes.joined(separator: " · ")
+        if let modeSeal = seal(snapshot: snapshot) { parts.append(modeSeal) }
+        if snapshot.underruns > 0 { parts.append("\(snapshot.underruns) underruns") }
+        technicalLine = parts.joined(separator: " · ")
     }
 
     return DisplayState(
@@ -66,16 +66,16 @@ public func displayState(
         album: metadata?.album ?? "",
         artwork: metadata?.artwork,
         canPlay: [.loaded, .paused, .finished].contains(snapshot.state),
-        canPause: tocando,
+        canPause: isPlaying,
         canGoNext: snapshot.currentIndex.map { $0 + 1 < snapshot.queueLen } ?? false,
         canGoPrevious: snapshot.currentIndex.map {
             $0 > 0 || snapshot.elapsedSeconds >= 3.0
         } ?? false,
-        isPlaying: tocando,
-        technicalLine: tecnica,
+        isPlaying: isPlaying,
+        technicalLine: technicalLine,
         outputMode: snapshot.outputMode,
-        outputModeLabel: compartilhado ? "Modo compartilhado" : "Modo exclusivo",
-        outputModeHelp: compartilhado
+        outputModeLabel: isShared ? "Modo compartilhado" : "Modo exclusivo",
+        outputModeHelp: isShared
             ? "Modo compartilhado: os outros apps tocam junto, e a reprodução nunca é "
                 + "bit-perfect. Clique para voltar ao exclusivo."
             : "Modo exclusivo: o player toma o device só para si, bit-perfect. Clique para "
@@ -91,15 +91,15 @@ public struct ClockState: Equatable, Sendable {
 }
 
 public func clockState(snapshot: Snapshot) -> ClockState {
-    let progresso: Double
+    let progress: Double
     if snapshot.totalSeconds > 0 {
-        progresso = min(1.0, max(0.0, snapshot.elapsedSeconds / snapshot.totalSeconds))
+        progress = min(1.0, max(0.0, snapshot.elapsedSeconds / snapshot.totalSeconds))
     } else {
-        progresso = 0
+        progress = 0
     }
     return ClockState(
         elapsed: formatTime(snapshot.elapsedSeconds),
         total: formatTime(snapshot.totalSeconds),
-        progress: progresso
+        progress: progress
     )
 }
