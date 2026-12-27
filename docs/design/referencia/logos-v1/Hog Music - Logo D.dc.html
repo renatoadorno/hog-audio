@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; padding: 0; background: oklch(0.13 0.004 260); }
+  body { -webkit-font-smoothing: antialiased; }
+  a { color: oklch(0.75 0.1 250); text-decoration: none; }
+  a:hover { color: oklch(0.85 0.09 250); }
+</style>
+</helmet>
+<div style="background: oklch(0.13 0.004 260); min-height: 100vh; padding: 56px 0 110px; font-family: Archivo, -apple-system, sans-serif; color: oklch(0.95 0.003 260)">
+
+  <div style="width: 1320px; margin: 0 auto; padding: 0 60px; box-sizing: border-box">
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 32px; padding-bottom: 20px; border-bottom: 1px solid oklch(0.26 0.006 260)">
+      <div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: oklch(0.72 0.13 55)">Hog Music · onda quadrada + H</div>
+        <h1 style="margin: 14px 0 0; font-size: 40px; font-weight: 700; letter-spacing: -0.03em">Um pulso que é a letra H</h1>
+      </div>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.8; letter-spacing: 0.06em; color: oklch(0.6 0.005 260); text-align: right">4 variações · sistema aplicado<br />traço constante · junções em esquadro</div>
+    </div>
+    <p style="font-size: 19px; line-height: 1.55; color: oklch(0.78 0.005 260); max-width: 70ch; margin: 26px 0 0; text-wrap: pretty">A onda quadrada tem duas transições verticais e um patamar entre elas. O H tem duas hastes e uma travessa. São a mesma figura: as transições do pulso viram as hastes, o patamar vira a travessa. A marca não é um H decorado com onda, é um sinal digital que se lê como letra.</p>
+  </div>
+
+  <div style="width: 1320px; margin: 0 auto; padding: 52px 60px 0; box-sizing: border-box">
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.005 260); font-weight: 500; margin: 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.26 0.006 260)">Variações</h2>
+
+    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: oklch(0.26 0.006 260); border: 1px solid oklch(0.26 0.006 260); margin-top: 28px">
+
+      <div style="background: oklch(0.21 0.012 55); padding: 26px 24px 28px; display: grid; gap: 18px; align-content: start; position: relative">
+        <div style="position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: oklch(0.72 0.13 55)"></div>
+        <div style="display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: oklch(0.8 0.13 55)">D1</div>
+          <h3 style="margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em">Pulso descendente</h3>
+          <span style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.12em; color: oklch(0.18 0.01 55); background: oklch(0.72 0.13 55); padding: 3px 7px">ESCOLHA</span>
+        </div>
+        <div style="display: grid; place-items: center; padding: 8px 0">
+          <svg viewBox="0 0 120 120" width="132" height="132" role="img" aria-label="Variação D1"><g fill="none" stroke="{{ accent }}" stroke-width="11" stroke-linecap="butt" stroke-linejoin="miter"><path d="M6 22 H34 V60 H86 V98 H114" /><path d="M34 60 V104" /><path d="M86 60 V16" /></g></svg>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 4px 10px; border-radius: 6px; background: oklch(0.32 0.012 270 / 0.6); justify-self: start">
+          <svg viewBox="0 0 120 120" width="16" height="16" role="img" aria-label="D1 a 16 px"><g fill="none" stroke="oklch(0.95 0.003 260)" stroke-width="17" stroke-linecap="butt" stroke-linejoin="miter"><path d="M22 18 V102" /><path d="M98 18 V102" /><path d="M22 60 H98" /></g></svg>
+          <svg viewBox="0 0 120 120" width="44" height="44" role="img" aria-label="D1 forma ampliada"><g fill="none" stroke="oklch(0.95 0.003 260)" stroke-width="17" stroke-linecap="butt" stroke-linejoin="miter"><path d="M22 18 V102" /><path d="M98 18 V102" /><path d="M22 60 H98" /></g></svg>
+        </div>
+        <p style="margin: 0; font-size: 15px; line-height: 1.5; color: oklch(0.86 0.01 55); text-wrap: pretty">O sinal entra no alto, desce um degrau, atravessa e desce outro. As duas transições passam da travessa e completam o H. A 16 px as pontas caem e sobra o monograma sólido.</p>
+      </div>
+
+      <div style="background: oklch(0.185 0.005 260); padding: 26px 24px 28px; display: grid; gap: 18px; align-content: start">
+        <div style="display: flex; align-items: baseline; gap: 10px">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: oklch(0.72 0.13 55)">D2</div>
+          <h3 style="margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em">Pulso simétrico</h3>
+        </div>
+        <div style="display: grid; place-items: center; padding: 8px 0">
+          <svg viewBox="0 0 120 120" width="132" height="132" role="img" aria-label="Variação D2"><g fill="none" stroke="{{ accent }}" stroke-width="11" stroke-linecap="butt" stroke-linejoin="miter"><path d="M6 60 H34 V16 M34 60 V104" /><path d="M34 60 H86" /><path d="M86 16 V104 M86 60 H114" /></g></svg>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 4px 10px; border-radius: 6px; background: oklch(0.32 0.012 270 / 0.6); justify-self: start">
+          <svg viewBox="0 0 120 120" width="16" height="16" role="img" aria-label="D2 a 16 px"><g fill="none" stroke="oklch(0.95 0.003 260)" stroke-width="17" stroke-linecap="butt" stroke-linejoin="miter"><path d="M22 14 V106" /><path d="M98 14 V106" /><path d="M22 60 H98" /></g></svg>
+          <svg viewBox="0 0 120 120" width="44" height="44" role="img" aria-label="D2 forma ampliada"><g fill="none" stroke="oklch(0.95 0.003 260)" stroke-width="17" stroke-linecap="butt" stroke-linejoin="miter"><path d="M22 14 V106" /><path d="M98 14 V106" /><path d="M22 60 H98" /></g></svg>
+        </div>
+        <p style="margin: 0; font-size: 15px; line-height: 1.5; color: oklch(0.78 0.004 260); text-wrap: pretty">Entrada e saída na mesma altura, hastes iguais. O H fica mais correto como letra e menos evidente como sinal — é a versão que um tipógrafo escolheria.</p>
+      </div>
+
+      <div style="background: oklch(0.185 0.005 260); padding: 26px 24px 28px; display: grid; gap: 18px; align-content: start">
+        <div style="display: flex; align-items: baseline; gap: 10px">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: oklch(0.72 0.13 55)">D3</div>
+          <h3 style="margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em">Com cauda</h3>
+        </div>
+        <div style="display: grid; place-items: center; padding: 8px 0">
+          <svg viewBox="0 0 120 120" width="132" height="132" role="img" aria-label="Variação D3"><g fill="none" stroke="{{ accent }}" stroke-width="11" stroke-linecap="butt" stroke-linejoin="miter"><path d="M4 22 H30 V60 H74 V98 H100 V72 H86 V84" /><path d="M30 60 V104" /><path d="M74 60 V16" /></g></svg>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 4px 10px; border-radius: 6px; background: oklch(0.32 0.012 270 / 0.6); justify-self: start">
+          <svg viewBox="0 0 120 120" width="16" height="16" role="img" aria-label="D3 a 16 px"><g fill="none" stroke="oklch(0.95 0.003 260)" stroke-width="16" stroke-linecap="butt" stroke-linejoin="miter"><path d="M16 16 V104" /><path d="M78 16 V104" /><path d="M16 60 H78" /><path d="M78 104 H106 V76" /></g></svg>
+          <svg viewBox="0 0 120 120" width="44" height="44" role="img" aria-label="D3 forma ampliada"><g fill="none" stroke="oklch(0.95 0.003 260)" stroke-width="16" stroke-linecap="butt" stroke-linejoin="miter"><path d="M16 16 V104" /><path d="M78 16 V104" /><path d="M16 60 H78" /><path d="M78 104 H106 V76" /></g></svg>
+        </div>
+        <p style="margin: 0; font-size: 15px; line-height: 1.5; color: oklch(0.78 0.004 260); text-wrap: pretty">A saída se enrola em degraus: rabo de porco desenhado em onda quadrada. Mantém a piada do nome, mas o H perde simetria e o desenho fica mais difícil de reduzir.</p>
+      </div>
+
+      <div style="background: oklch(0.185 0.005 260); padding: 26px 24px 28px; display: grid; gap: 18px; align-content: start">
+        <div style="display: flex; align-items: baseline; gap: 10px">
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: oklch(0.72 0.13 55)">D4</div>
+          <h3 style="margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em">Bloco</h3>
+        </div>
+        <div style="display: grid; place-items: center; padding: 8px 0">
+          <svg viewBox="0 0 120 120" width="132" height="132" role="img" aria-label="Variação D4"><g fill="{{ accent }}"><rect x="20" y="14" width="18" height="92" /><rect x="82" y="14" width="18" height="92" /><rect x="38" y="51" width="44" height="18" /><rect x="2" y="14" width="18" height="18" /><rect x="100" y="88" width="18" height="18" /></g></svg>
+        </div>
+        <div style="display: flex; align-items: center; gap: 14px; padding: 4px 10px; border-radius: 6px; background: oklch(0.32 0.012 270 / 0.6); justify-self: start">
+          <svg viewBox="0 0 120 120" width="16" height="16" role="img" aria-label="D4 a 16 px"><g fill="oklch(0.95 0.003 260)"><rect x="16" y="14" width="22" height="92" /><rect x="82" y="14" width="22" height="92" /><rect x="38" y="49" width="44" height="22" /></g></svg>
+          <svg viewBox="0 0 120 120" width="44" height="44" role="img" aria-label="D4 forma ampliada"><g fill="oklch(0.95 0.003 260)"><rect x="16" y="14" width="22" height="92" /><rect x="82" y="14" width="22" height="92" /><rect x="38" y="49" width="44" height="22" /></g></svg>
+        </div>
+        <p style="margin: 0; font-size: 15px; line-height: 1.5; color: oklch(0.78 0.004 260); text-wrap: pretty">Preenchido, com os dois degraus reduzidos a blocos soltos nos cantos. É a mais estável em qualquer tamanho e a mais dura — parece firmware, não player.</p>
+      </div>
+    </div>
+  </div>
+
+  <div style="width: 1320px; margin: 0 auto; padding: 72px 60px 0; box-sizing: border-box">
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.005 260); font-weight: 500; margin: 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.26 0.006 260)">D1 aplicada</h2>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: oklch(0.26 0.006 260); border: 1px solid oklch(0.26 0.006 260); margin-top: 28px">
+
+      <div style="background: oklch(0.185 0.005 260); padding: 30px 30px 34px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 22px">CONSTRUÇÃO</div>
+        <div style="display: grid; place-items: center">
+          <svg viewBox="0 0 120 120" width="300" height="300" role="img" aria-label="Grade de construção">
+            <rect x="0" y="0" width="120" height="120" fill="oklch(0.2 0.005 260)" />
+            <g stroke="oklch(0.3 0.008 260)" stroke-width="0.5"><line x1="34" y1="0" x2="34" y2="120" /><line x1="86" y1="0" x2="86" y2="120" /><line x1="0" y1="22" x2="120" y2="22" /><line x1="0" y1="98" x2="120" y2="98" /></g>
+            <line x1="0" y1="60" x2="120" y2="60" stroke="oklch(0.5 0.01 260)" stroke-width="0.8" stroke-dasharray="3 3" />
+            <g fill="none" stroke="{{ accent }}" stroke-width="11" stroke-linecap="butt" stroke-linejoin="miter"><path d="M6 22 H34 V60 H86 V98 H114" /><path d="M34 60 V104" /><path d="M86 60 V16" /></g>
+            <g stroke="oklch(0.7 0.09 250)" stroke-width="0.6" stroke-dasharray="2 2"><line x1="34" y1="104" x2="34" y2="112" /><line x1="86" y1="16" x2="86" y2="8" /></g>
+          </svg>
+        </div>
+        <div style="display: grid; gap: 7px; margin-top: 22px; font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.6; color: oklch(0.72 0.005 260)">
+          <div>traço 11 · constante, junções em esquadro</div>
+          <div>transições em x 34 e 86 · vão de 52</div>
+          <div>patamares em y 22, 60 e 98 · degrau de 38</div>
+          <div>hastes passam 6 além do patamar</div>
+          <div>área livre mínima: 1 traço em todos os lados</div>
+        </div>
+      </div>
+
+      <div style="background: oklch(0.185 0.005 260); padding: 30px 30px 34px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 22px">ÍCONE DO APP</div>
+        <div style="display: flex; gap: 26px; align-items: flex-end; flex-wrap: wrap">
+          <div style="display: grid; gap: 10px; justify-items: center">
+            <div style="width: 172px; height: 172px; border-radius: 40px; overflow: hidden; background: linear-gradient(165deg, oklch(0.34 0.03 55), oklch(0.19 0.006 260)); display: grid; place-items: center; box-shadow: 0 18px 40px oklch(0.05 0.01 260 / 0.65), inset 0 1.5px 0 oklch(0.62 0.03 55 / 0.45)">
+              <svg viewBox="-12 0 144 120" width="172" height="172" role="img" aria-label="Ícone escuro"><g fill="none" stroke="{{ accent }}" stroke-width="11" stroke-linecap="butt" stroke-linejoin="miter"><path d="M-24 22 H34 V60 H86 V98 H144" /><path d="M34 60 V104" /><path d="M86 60 V16" /></g></svg>
+            </div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">escuro</div>
+          </div>
+          <div style="display: grid; gap: 10px; justify-items: center">
+            <div style="width: 172px; height: 172px; border-radius: 40px; overflow: hidden; background: linear-gradient(165deg, oklch(0.97 0.008 60), oklch(0.88 0.02 60)); display: grid; place-items: center; box-shadow: 0 18px 40px oklch(0.05 0.01 260 / 0.65), inset 0 1.5px 0 oklch(1 0 0 / 0.7)">
+              <svg viewBox="-12 0 144 120" width="172" height="172" role="img" aria-label="Ícone claro"><g fill="none" stroke="oklch(0.42 0.09 50)" stroke-width="11" stroke-linecap="butt" stroke-linejoin="miter"><path d="M-24 22 H34 V60 H86 V98 H144" /><path d="M34 60 V104" /><path d="M86 60 V16" /></g></svg>
+            </div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">claro</div>
+          </div>
+        </div>
+        <p style="font-size: 15px; line-height: 1.5; color: oklch(0.78 0.004 260); margin: 24px 0 0; max-width: 46ch; text-wrap: pretty">As pontas do sinal saem de quadro nos dois lados: o pulso continua fora do ícone. No padrão de camadas do macOS 27 a onda é a camada de cima e o material fica no fundo, sem sombra dentro do vetor.</p>
+      </div>
+
+      <div style="background: oklch(0.185 0.005 260); padding: 30px 30px 34px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 26px">LOCKUPS</div>
+        <div style="display: flex; gap: 44px; align-items: center; flex-wrap: wrap">
+          <div style="display: grid; gap: 12px">
+            <div style="display: flex; align-items: center; gap: 15px">
+              <svg viewBox="0 0 120 120" width="54" height="54" role="img" aria-label="Marca"><g fill="none" stroke="{{ accent }}" stroke-width="11" stroke-linecap="butt" stroke-linejoin="miter"><path d="M6 22 H34 V60 H86 V98 H114" /><path d="M34 60 V104" /><path d="M86 60 V16" /></g></svg>
+              <div>
+                <div style="font-size: 31px; font-weight: 800; letter-spacing: -0.035em; line-height: 1; white-space: nowrap">Hog Music</div>
+                <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.14em; color: oklch(0.68 0.005 260); margin-top: 6px; white-space: nowrap">BIT-PERFECT · RUST</div>
+              </div>
+            </div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">horizontal</div>
+          </div>
+          <div style="display: grid; gap: 12px; justify-items: center">
+            <div style="display: grid; gap: 14px; justify-items: center">
+              <svg viewBox="0 0 120 120" width="74" height="74" role="img" aria-label="Marca"><g fill="none" stroke="{{ accent }}" stroke-width="11" stroke-linecap="butt" stroke-linejoin="miter"><path d="M6 22 H34 V60 H86 V98 H114" /><path d="M34 60 V104" /><path d="M86 60 V16" /></g></svg>
+              <div style="font-size: 25px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; white-space: nowrap">Hog Music</div>
+            </div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">vertical</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="background: oklch(0.185 0.005 260); padding: 30px 30px 34px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: oklch(0.72 0.13 55); margin-bottom: 22px">NO SISTEMA</div>
+
+        <div style="border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 1px oklch(0.33 0.006 260)">
+          <div style="display: flex; align-items: center; gap: 18px; height: 26px; padding: 0 12px; background: linear-gradient(150deg, oklch(0.3 0.02 250), oklch(0.24 0.01 300)); font-size: 12px">
+            <svg viewBox="0 0 120 120" width="15" height="15" role="img" aria-label="Ícone na barra"><g fill="oklch(0.95 0.003 260)"><rect x="16" y="14" width="22" height="92" /><rect x="82" y="14" width="22" height="92" /><rect x="38" y="49" width="44" height="22" /></g></svg>
+            <div style="font-weight: 600">Hog Music</div>
+            <div style="color: oklch(0.9 0.004 260)">Arquivo</div>
+            <div style="color: oklch(0.9 0.004 260)">Biblioteca</div>
+            <div style="flex: 1"></div>
+            <div style="display: flex; align-items: center; gap: 7px; padding: 2px 7px; border-radius: 5px; background: oklch(0.98 0.005 260 / 0.16); font-family: 'JetBrains Mono', monospace; font-size: 11px">
+              <svg viewBox="0 0 120 120" width="13" height="13" role="img" aria-label="Menu bar extra"><g fill="none" stroke="oklch(0.95 0.003 260)" stroke-width="17" stroke-linecap="butt" stroke-linejoin="miter"><path d="M22 18 V102" /><path d="M98 18 V102" /><path d="M22 60 H98" /></g></svg>
+              <span>Correntes Frias</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 20px">
+          <div style="display: grid; gap: 10px">
+            <div style="border-radius: 8px; background: oklch(0.21 0.005 260); box-shadow: 0 0 0 1px oklch(0.33 0.006 260); padding: 22px 20px; display: grid; gap: 14px; place-items: center">
+              <svg viewBox="0 0 120 120" width="52" height="52" role="img" aria-label="Marca no estado vazio"><g fill="none" stroke="{{ accent }}" stroke-width="11" stroke-linecap="butt" stroke-linejoin="miter"><path d="M6 22 H34 V60 H86 V98 H114" /><path d="M34 60 V104" /><path d="M86 60 V16" /></g></svg>
+              <div style="font-size: 13px; color: oklch(0.78 0.004 260)">Sem música ainda</div>
+            </div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">estado vazio</div>
+          </div>
+          <div style="display: grid; gap: 10px">
+            <div style="border-radius: 8px; background: oklch(0.95 0.006 60); padding: 22px 20px; display: grid; gap: 14px; place-items: center; box-shadow: 0 0 0 1px oklch(0.33 0.006 260)">
+              <svg viewBox="0 0 120 120" width="52" height="52" role="img" aria-label="Marca em fundo claro"><g fill="none" stroke="oklch(0.42 0.09 50)" stroke-width="11" stroke-linecap="butt" stroke-linejoin="miter"><path d="M6 22 H34 V60 H86 V98 H114" /><path d="M34 60 V104" /><path d="M86 60 V16" /></g></svg>
+              <div style="font-size: 13px; color: oklch(0.38 0.01 260)">Fundo claro</div>
+            </div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: oklch(0.56 0.005 260)">monocromática</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div style="width: 1320px; margin: 0 auto; padding: 56px 60px 0; box-sizing: border-box">
+    <h2 style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: oklch(0.62 0.005 260); font-weight: 500; margin: 0; padding-bottom: 14px; border-bottom: 1px solid oklch(0.26 0.006 260)">Onde ainda decidir</h2>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 44px; margin-top: 30px">
+      <p style="font-size: 19px; line-height: 1.55; color: oklch(0.86 0.004 260); margin: 0; text-wrap: pretty">Recomendo D1: o pulso descendente é o único em que a onda e a letra não competem — as transições fazem as hastes, e as pontas saindo de quadro dizem que o sinal continua. D4 é a versão de segurança para tamanhos mínimos, e pode conviver com D1 como ícone de sistema.</p>
+      <p style="font-size: 19px; line-height: 1.55; color: oklch(0.78 0.005 260); margin: 0; text-wrap: pretty">Falta decidir se a cauda de porco entra em algum lugar (D3) ou se o nome fica só na palavra. Diga qual seguir e eu fecho: pesos ópticos por tamanho, versão para favicon, e o arquivo em camadas para o ícone do macOS.</p>
+    </div>
+  </div>
+
+  <div style="width: 1320px; margin: 72px auto 0; padding: 22px 60px 0; box-sizing: border-box; border-top: 1px solid oklch(0.26 0.006 260); font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.08em; color: oklch(0.56 0.005 260); display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap">
+    <div>Hog Music · onda quadrada + H · 19 ago 2026</div>
+    <div><a href="Hog Music - Logo.dc.html">← quatro direções iniciais</a></div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;accent&quot;:{&quot;editor&quot;:&quot;color&quot;,&quot;default&quot;:&quot;oklch(0.72 0.13 55)&quot;,&quot;options&quot;:[&quot;oklch(0.72 0.13 55)&quot;,&quot;oklch(0.68 0.19 25)&quot;,&quot;oklch(0.78 0.16 140)&quot;,&quot;oklch(0.72 0.13 250)&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Marca&quot;}}">
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? "oklch(0.72 0.13 55)" };
+  }
+}
+</script>
+</body>
+</html>

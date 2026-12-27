@@ -289,7 +289,9 @@ Em aberto:
 
 A janela atual é uma tela só: a reprodução com a fila ao lado. A biblioteca, as playlists e os
 serviços de streaming pedem navegação, e a tela de reprodução passa a dividir espaço com eles.
-O desenho está no protótipo visual (https://claude.ai/artifact/8FixeuGM4QkPp8km6H9wWT).
+O desenho está em `docs/design/hog-audio-biblioteca.figcraft`, que abre no FigCraft: marca,
+fundamentos, ícones, componentes e telas. O protótipo que deu origem a ele está em
+`docs/design/referencia/`.
 
 Escolhido pelo usuário em 11/10/2026:
 - **Disposição A:**
@@ -307,7 +309,14 @@ Escolhido pelo usuário em 11/10/2026:
     serviços;
   - o filtro "Tudo · Neste Mac · Qobuz · Spotify" separa as origens, na biblioteca e na busca.
 
-Proposto no protótipo, a confirmar:
+Escolhido pelo usuário em 27/12/2026:
+- **O nome é Hog Audio.** Sobre o laranja, texto e ícone são escuros, nunca brancos.
+- **O botão do modo e o selo ficam na barra de reprodução,** ao lado do formato, numa peça só:
+  - exclusivo: cheio, cadeado fechado, "hog ativo";
+  - compartilhado: vazado, cadeado aberto, "compartilhado";
+  - sem faixa em uso, fica só o cadeado.
+- Fora da tela de reprodução, o fundo desfocado da capa aparece só no cabeçalho do álbum e da
+  playlist, com um véu escuro que mantém o texto legível até com capa branca.
 - A capa que vem de um serviço leva o nome dele num selo.
 - Os selos de qualidade:
   - sem perda, num selo cheio (`24/96`);
@@ -317,9 +326,7 @@ Proposto no protótipo, a confirmar:
 - A primeira execução oferece conectar uma conta, além de escolher pastas.
 
 Ainda em aberto:
-- Onde ficam, na disposição A, o botão do modo e o selo "compartilhado". Na tela atual, a Fase
-  0.2 os põe ao lado do selo "hog". O aviso de "resample" espera a decisão do resample.
-- Como o fundo desfocado e a capa grande aparecem fora da tela de reprodução.
+- O aviso de "resample", que espera a decisão do resample.
 
 ## Próximo passo
 
@@ -328,9 +335,8 @@ está decidida (ADR 0003 do core, issue #4) e especificada
 (`docs/superpowers/specs/2026-10-31-modo-compartilhado-design.md`); o próximo passo é a
 implementação, sem plano à parte.
 
-Em paralelo, sem código, o protótipo visual segue com a disposição escolhida. Falta refinar:
-- as telas do Qobuz e do Spotify: início, álbum do catálogo e busca;
-- o lugar do botão do modo e do selo "compartilhado" na disposição A.
+O desenho das telas foi aprovado em 27/12/2026, inclusive as do Qobuz e do Spotify: início, álbum do
+catálogo e busca.
 
 Depois, cada fase vira um spec e um plano, começando pela biblioteca persistente (Fase 1). A
 implementação continua em SwiftUI.

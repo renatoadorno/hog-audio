@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; padding: 0; background: oklch(0.13 0.004 260); }
+  body { -webkit-font-smoothing: antialiased; }
+  a { color: oklch(0.75 0.1 250); text-decoration: none; }
+  a:hover { color: oklch(0.85 0.09 250); }
+</style>
+</helmet>
+<div style="background: oklch(0.13 0.004 260); min-height: 100vh; padding: 56px 0 110px; font-family: -apple-system, 'SF Pro Text', 'Helvetica Neue', sans-serif; color: oklch(0.95 0.003 260)">
+
+  <div style="max-width: 1400px; margin: 0 auto; padding: 0 60px">
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 32px; padding-bottom: 20px; border-bottom: 1px solid oklch(0.26 0.006 260)">
+      <div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: oklch(0.72 0.13 55)">Direção B · Bancada</div>
+        <h1 style="margin: 14px 0 0; font-size: 40px; font-weight: 600; letter-spacing: -0.02em">Mockups de alta fidelidade</h1>
+      </div>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.8; letter-spacing: 0.06em; color: oklch(0.6 0.005 260); text-align: right">macOS 27 · tema escuro<br />SF Pro · SF Mono · cor extraída da capa</div>
+    </div>
+  </div>
+
+  <sc-if value="{{ verBiblioteca }}" hint-placeholder-val="{{ true }}">
+  <div style="max-width: 1400px; margin: 0 auto; padding: 64px 60px 0">
+    <div style="display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: oklch(0.72 0.13 55)">01</div>
+      <h2 style="margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Biblioteca</h2>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">1280 × 800 · tabela ordenável + inspector</div>
+    </div>
+
+    <div style="width: 1280px; border-radius: 12px; overflow: hidden; background: oklch(0.21 0.005 260); box-shadow: 0 40px 90px oklch(0.05 0.01 260 / 0.7), 0 0 0 1px oklch(0.33 0.006 260)">
+
+      <div style="display: flex; align-items: center; gap: 18px; height: 52px; padding: 0 16px; background: oklch(0.245 0.006 260); border-bottom: 1px solid oklch(0.19 0.005 260)">
+        <div style="display: flex; gap: 8px">
+          <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.65 0.18 25)"></div>
+          <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.78 0.15 85)"></div>
+          <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.72 0.16 145)"></div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 12px; padding: 5px 14px 5px 6px; border-radius: 8px; background: oklch(0.28 0.007 260); border: 1px solid oklch(0.33 0.008 260); min-width: 390px">
+          <div style="width: 30px; height: 30px; border-radius: 4px; background: repeating-linear-gradient(135deg, oklch(0.55 0.1 55) 0 6px, oklch(0.42 0.08 45) 6px 12px)"></div>
+          <div style="flex: 1; display: grid; gap: 5px">
+            <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px">
+              <div style="font-size: 12px; font-weight: 590; letter-spacing: -0.005em">Correntes Frias</div>
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: oklch(0.66 0.005 260)">2:41 / 5:12</div>
+            </div>
+            <div style="height: 3px; border-radius: 2px; background: oklch(0.38 0.008 260); position: relative"><div style="position: absolute; inset: 0 auto 0 0; width: 52%; border-radius: 2px; background: oklch(0.72 0.13 55)"></div></div>
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 16px">
+          <div style="width: 0; height: 0; border-style: solid; border-width: 6px 9px 6px 0; border-color: transparent oklch(0.78 0.005 260) transparent transparent"></div>
+          <div style="display: flex; gap: 3px"><div style="width: 4px; height: 15px; background: oklch(0.95 0.003 260)"></div><div style="width: 4px; height: 15px; background: oklch(0.95 0.003 260)"></div></div>
+          <div style="width: 0; height: 0; border-style: solid; border-width: 6px 0 6px 9px; border-color: transparent transparent transparent oklch(0.78 0.005 260)"></div>
+        </div>
+
+        <div style="flex: 1"></div>
+
+        <div style="display: flex; padding: 2px; border-radius: 7px; background: oklch(0.28 0.007 260); border: 1px solid oklch(0.33 0.008 260)">
+          <div style="display: grid; grid-template-columns: repeat(2, 5px); gap: 2px; padding: 7px 9px; border-radius: 5px"><div style="width: 5px; height: 5px; background: oklch(0.62 0.005 260)"></div><div style="width: 5px; height: 5px; background: oklch(0.62 0.005 260)"></div><div style="width: 5px; height: 5px; background: oklch(0.62 0.005 260)"></div><div style="width: 5px; height: 5px; background: oklch(0.62 0.005 260)"></div></div>
+          <div style="display: grid; gap: 3px; padding: 7px 9px; border-radius: 5px; background: oklch(0.4 0.008 260)"><div style="width: 14px; height: 2px; background: oklch(0.95 0.003 260)"></div><div style="width: 14px; height: 2px; background: oklch(0.95 0.003 260)"></div><div style="width: 14px; height: 2px; background: oklch(0.95 0.003 260)"></div></div>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px; width: 210px; padding: 7px 11px; border-radius: 8px; background: oklch(0.28 0.007 260); border: 1px solid oklch(0.33 0.008 260)">
+          <div style="width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid oklch(0.6 0.005 260)"></div>
+          <div style="font-size: 12px; color: oklch(0.6 0.005 260)">Buscar na biblioteca</div>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 210px 1fr 296px; height: 748px">
+
+        <div style="background: oklch(0.185 0.005 260); border-right: 1px solid oklch(0.26 0.006 260); padding: 16px 10px; display: grid; gap: 3px; align-content: start">
+          <div style="font-family: -apple-system, sans-serif; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: oklch(0.58 0.005 260); padding: 6px 10px 8px">BIBLIOTECA</div>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 7px; background: oklch(0.32 0.008 260); font-size: 13px; font-weight: 510"><div style="width: 14px; height: 14px; border-radius: 3px; background: oklch(0.72 0.13 55)"></div>Álbuns</div>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 7px; font-size: 13px; color: oklch(0.86 0.004 260)"><div style="width: 14px; height: 14px; border-radius: 50%; background: oklch(0.62 0.12 250)"></div>Artistas</div>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 7px; font-size: 13px; color: oklch(0.86 0.004 260)"><div style="width: 14px; height: 3px; background: oklch(0.68 0.12 160); box-shadow: 0 5px 0 oklch(0.68 0.12 160), 0 -5px 0 oklch(0.68 0.12 160)"></div>Faixas</div>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 7px; font-size: 13px; color: oklch(0.86 0.004 260)"><div style="width: 14px; height: 14px; border-radius: 3px; border: 2px solid oklch(0.7 0.12 300)"></div>Adicionados</div>
+
+          <div style="font-family: -apple-system, sans-serif; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: oklch(0.58 0.005 260); padding: 18px 10px 8px">SERVIÇOS</div>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 7px; font-size: 13px; color: oklch(0.86 0.004 260)"><div style="width: 14px; height: 14px; border-radius: 50%; border: 2px solid oklch(0.72 0.11 200)"></div>Qobuz</div>
+          <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 7px; font-size: 13px; color: oklch(0.86 0.004 260)"><div style="width: 14px; height: 14px; border-radius: 50%; border: 2px solid oklch(0.7 0.1 300)"></div>Tidal</div>
+
+          <div style="font-family: -apple-system, sans-serif; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: oklch(0.58 0.005 260); padding: 18px 10px 8px">PLAYLISTS</div>
+          <div style="padding: 7px 10px; font-size: 13px; color: oklch(0.86 0.004 260)">Curtidas</div>
+          <div style="padding: 7px 10px; font-size: 13px; color: oklch(0.86 0.004 260)">Escuta noturna</div>
+          <div style="padding: 7px 10px; font-size: 13px; color: oklch(0.86 0.004 260)">Testes de DAC</div>
+          <div style="padding: 7px 10px; font-size: 13px; color: oklch(0.86 0.004 260)">Sem tag</div>
+        </div>
+
+        <div style="background: oklch(0.21 0.005 260); overflow: hidden; display: flex; flex-direction: column">
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; gap: 0; align-items: center; height: 30px; padding: 0 14px; background: oklch(0.235 0.006 260); border-bottom: 1px solid oklch(0.28 0.006 260); font-size: 11px; font-weight: 590; color: oklch(0.66 0.005 260)">
+            <div>#</div>
+            <div style="display: flex; align-items: center; gap: 6px; color: oklch(0.9 0.004 260)">Título<div style="width: 0; height: 0; border-style: solid; border-width: 4px 3px 0 3px; border-color: oklch(0.72 0.13 55) transparent transparent transparent"></div></div>
+            <div>Artista</div>
+            <div>Álbum</div>
+            <div>Formato</div>
+            <div>Taxa</div>
+            <div style="text-align: right">Duração</div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">1</div><div>Areia de Ferro</div><div style="color: oklch(0.78 0.004 260)">Ateliê Nômade</div><div style="color: oklch(0.78 0.004 260)">Correntes Frias</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">FLAC</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">24/96</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">4:08</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">2</div><div>Passagem Baixa</div><div style="color: oklch(0.78 0.004 260)">Ateliê Nômade</div><div style="color: oklch(0.78 0.004 260)">Correntes Frias</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">FLAC</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">24/96</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">3:52</div></div>
+
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; background: oklch(0.32 0.05 55); border-bottom: 1px solid oklch(0.225 0.005 260); position: relative">
+            <div style="position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: oklch(0.72 0.13 55)"></div>
+            <div style="display: flex; gap: 2px; align-items: flex-end; height: 12px"><div style="width: 2px; height: 6px; background: oklch(0.82 0.12 55)"></div><div style="width: 2px; height: 11px; background: oklch(0.82 0.12 55)"></div><div style="width: 2px; height: 8px; background: oklch(0.82 0.12 55)"></div></div>
+            <div style="font-weight: 590">Correntes Frias</div><div style="color: oklch(0.88 0.02 55)">Ateliê Nômade</div><div style="color: oklch(0.88 0.02 55)">Correntes Frias</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.9 0.02 55)">FLAC</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.9 0.02 55)">24/96</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.9 0.02 55); text-align: right">5:12</div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">4</div><div>Cabo Norte</div><div style="color: oklch(0.78 0.004 260)">Ateliê Nômade</div><div style="color: oklch(0.78 0.004 260)">Correntes Frias</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">FLAC</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">24/96</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">6:31</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">5</div><div>Marés Vivas</div><div style="color: oklch(0.78 0.004 260)">Ateliê Nômade</div><div style="color: oklch(0.78 0.004 260)">Correntes Frias</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">FLAC</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">24/96</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">4:44</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">6</div><div>Quarto Escuro</div><div style="color: oklch(0.78 0.004 260)">Nadja Reis</div><div style="color: oklch(0.78 0.004 260)">Sessões de Inverno</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">ALAC</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">16/44,1</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">3:19</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">7</div><div>Fio de Cobre</div><div style="color: oklch(0.78 0.004 260)">Nadja Reis</div><div style="color: oklch(0.78 0.004 260)">Sessões de Inverno</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">ALAC</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">16/44,1</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">5:07</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">8</div><div>Sinal de Rua</div><div style="color: oklch(0.78 0.004 260)">Coletivo Meridiano</div><div style="color: oklch(0.78 0.004 260)">Faróis</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">FLAC</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">24/192</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">7:22</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">9</div><div>Vidro Fosco</div><div style="color: oklch(0.78 0.004 260)">Coletivo Meridiano</div><div style="color: oklch(0.78 0.004 260)">Faróis</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">FLAC</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">24/192</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">4:03</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">10</div><div style="display: flex; align-items: center; gap: 8px">Estrada de Terra<div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.06em; color: oklch(0.72 0.11 200); border: 1px solid oklch(0.5 0.08 200); border-radius: 3px; padding: 1px 4px">QOBUZ</div></div><div style="color: oklch(0.78 0.004 260)">Irene Vasques</div><div style="color: oklch(0.78 0.004 260)">Curvas</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">stream</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">24/48</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">3:58</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">11</div><div>Contraluz</div><div style="color: oklch(0.78 0.004 260)">Irene Vasques</div><div style="color: oklch(0.78 0.004 260)">Curvas</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">stream</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">24/48</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">5:41</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">12</div><div style="display: flex; align-items: center; gap: 8px">Pátio Vazio<div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.06em; color: oklch(0.7 0.13 30); border: 1px solid oklch(0.48 0.1 30); border-radius: 3px; padding: 1px 4px">SEM TAG</div></div><div style="color: oklch(0.6 0.005 260); font-style: italic">desconhecido</div><div style="color: oklch(0.6 0.005 260); font-style: italic">—</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">MP3</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">320 kbps</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">2:47</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">13</div><div>Terceira Margem</div><div style="color: oklch(0.78 0.004 260)">Duo Cardume</div><div style="color: oklch(0.78 0.004 260)">Rio Reverso</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">DSD64</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">2,8 MHz</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">8:14</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">14</div><div>Sal e Cinza</div><div style="color: oklch(0.78 0.004 260)">Duo Cardume</div><div style="color: oklch(0.78 0.004 260)">Rio Reverso</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">DSD64</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">2,8 MHz</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">6:02</div></div>
+          <div style="display: grid; grid-template-columns: 34px minmax(160px, 1fr) 130px 140px 66px 74px 56px; column-gap: 12px; white-space: nowrap; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; border-bottom: 1px solid oklch(0.225 0.005 260)"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">15</div><div>Anteparo</div><div style="color: oklch(0.78 0.004 260)">Duo Cardume</div><div style="color: oklch(0.78 0.004 260)">Rio Reverso</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">DSD64</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260)">2,8 MHz</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.7 0.004 260); text-align: right">4:56</div></div>
+
+          <div style="flex: 1"></div>
+          <div style="display: flex; align-items: center; justify-content: space-between; height: 30px; flex: none; padding: 0 14px; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.06em; color: oklch(0.6 0.005 260); border-top: 1px solid oklch(0.26 0.006 260); background: oklch(0.2 0.005 260)">
+            <div>2.184 faixas · 173 álbuns · 41 sem tag</div>
+            <div>saída: RME ADI-2 · modo exclusivo</div>
+          </div>
+        </div>
+
+        <sc-if value="{{ verInspector }}" hint-placeholder-val="{{ true }}">
+        <div style="background: oklch(0.195 0.005 260); border-left: 1px solid oklch(0.26 0.006 260); padding: 18px 18px 20px; display: grid; gap: 16px; align-content: start">
+          <div style="aspect-ratio: 1; border-radius: 6px; background: repeating-linear-gradient(135deg, oklch(0.5 0.09 55) 0 10px, oklch(0.38 0.07 45) 10px 20px); display: grid; place-items: end start; padding: 10px">
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.08em; color: oklch(0.18 0.01 55); background: oklch(0.9 0.03 60 / 0.85); padding: 2px 5px; border-radius: 3px">capa 1400×1400</div>
+          </div>
+          <div>
+            <div style="font-size: 17px; font-weight: 600; letter-spacing: -0.01em">Correntes Frias</div>
+            <div style="font-size: 13px; color: oklch(0.78 0.004 260); margin-top: 3px">Ateliê Nômade</div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.62 0.005 260); margin-top: 8px">2023 · faixa 3 de 9</div>
+          </div>
+
+          <sc-if value="{{ verDadosTecnicos }}" hint-placeholder-val="{{ true }}">
+          <div style="display: grid; gap: 1px; background: oklch(0.26 0.006 260); border: 1px solid oklch(0.26 0.006 260); border-radius: 7px; overflow: hidden">
+            <div style="display: flex; justify-content: space-between; gap: 12px; background: oklch(0.215 0.005 260); padding: 8px 11px; font-family: 'JetBrains Mono', monospace; font-size: 11px"><span style="color: oklch(0.62 0.005 260)">formato</span><span>FLAC</span></div>
+            <div style="display: flex; justify-content: space-between; gap: 12px; background: oklch(0.215 0.005 260); padding: 8px 11px; font-family: 'JetBrains Mono', monospace; font-size: 11px"><span style="color: oklch(0.62 0.005 260)">bits / taxa</span><span>24 bit · 96 kHz</span></div>
+            <div style="display: flex; justify-content: space-between; gap: 12px; background: oklch(0.215 0.005 260); padding: 8px 11px; font-family: 'JetBrains Mono', monospace; font-size: 11px"><span style="color: oklch(0.62 0.005 260)">bitrate</span><span>2.304 kbps</span></div>
+            <div style="display: flex; justify-content: space-between; gap: 12px; background: oklch(0.215 0.005 260); padding: 8px 11px; font-family: 'JetBrains Mono', monospace; font-size: 11px"><span style="color: oklch(0.62 0.005 260)">replay gain</span><span>−6,2 dB</span></div>
+            <div style="display: flex; justify-content: space-between; gap: 12px; background: oklch(0.215 0.005 260); padding: 8px 11px; font-family: 'JetBrains Mono', monospace; font-size: 11px"><span style="color: oklch(0.62 0.005 260)">saída</span><span style="color: oklch(0.8 0.11 145)">bit-perfect</span></div>
+            <div style="display: flex; justify-content: space-between; gap: 12px; background: oklch(0.215 0.005 260); padding: 8px 11px; font-family: 'JetBrains Mono', monospace; font-size: 11px"><span style="color: oklch(0.62 0.005 260)">tamanho</span><span>132,4 MB</span></div>
+          </div>
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; line-height: 1.6; color: oklch(0.6 0.005 260); word-break: break-all">~/Música/Ateliê Nômade/Correntes Frias/03 Correntes Frias.flac</div>
+          </sc-if>
+
+          <div style="display: grid; gap: 8px">
+            <div style="font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: oklch(0.58 0.005 260)">ETIQUETAS</div>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px">
+              <div style="font-size: 11px; padding: 4px 9px; border-radius: 20px; background: oklch(0.28 0.007 260); border: 1px solid oklch(0.34 0.008 260)">ambiente</div>
+              <div style="font-size: 11px; padding: 4px 9px; border-radius: 20px; background: oklch(0.28 0.007 260); border: 1px solid oklch(0.34 0.008 260)">gravação ao vivo</div>
+              <div style="font-size: 11px; padding: 4px 9px; border-radius: 20px; background: oklch(0.28 0.007 260); border: 1px solid oklch(0.34 0.008 260); color: oklch(0.72 0.005 260)">+ etiqueta</div>
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 8px; margin-top: 2px">
+            <div style="flex: 1; text-align: center; font-size: 12px; font-weight: 510; padding: 7px 10px; border-radius: 7px; background: oklch(0.72 0.13 55); color: oklch(0.16 0.01 55)">Editar metadados</div>
+            <div style="text-align: center; font-size: 12px; padding: 7px 12px; border-radius: 7px; background: oklch(0.28 0.007 260); border: 1px solid oklch(0.34 0.008 260)">Revelar</div>
+          </div>
+        </div>
+        </sc-if>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; max-width: 1280px; margin-top: 26px; font-size: 15px; line-height: 1.55; color: oklch(0.72 0.005 260)">
+      <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.72 0.13 55); display: block; margin-bottom: 6px">TOOLBAR UNIFICADA</span>O que está tocando vive na toolbar, num único bloco de vidro com capa, progresso e transporte — nada de barra inferior competindo com a tabela.</div>
+      <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.72 0.13 55); display: block; margin-bottom: 6px">ORIGEM VISÍVEL</span>Formato e taxa são colunas de primeira classe; faixas de streaming e sem etiqueta ganham selo discreto em vez de ícone colorido.</div>
+      <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.72 0.13 55); display: block; margin-bottom: 6px">COR COMO TINTA</span>A cor extraída da capa aparece só em três lugares: seleção, progresso e botão primário do inspector.</div>
+    </div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ verNowPlaying }}" hint-placeholder-val="{{ true }}">
+  <div style="max-width: 1400px; margin: 0 auto; padding: 96px 60px 0">
+    <div style="display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: oklch(0.72 0.13 55)">02</div>
+      <h2 style="margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Now Playing</h2>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">760 × 380 · painel destacável, ⌘0</div>
+    </div>
+
+    <div style="width: 760px; border-radius: 12px; overflow: hidden; background: oklch(0.2 0.005 260); box-shadow: 0 30px 70px oklch(0.05 0.01 260 / 0.65), 0 0 0 1px oklch(0.33 0.006 260)">
+      <div style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; background: oklch(0.235 0.006 260); border-bottom: 1px solid oklch(0.19 0.005 260)">
+        <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.65 0.18 25)"></div>
+        <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.78 0.15 85)"></div>
+        <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.72 0.16 145)"></div>
+        <div style="flex: 1; text-align: center; font-size: 12px; font-weight: 590; color: oklch(0.72 0.005 260); margin-right: 36px">Tocando agora</div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 240px 1fr; gap: 0">
+        <div style="padding: 22px; background: linear-gradient(180deg, oklch(0.26 0.03 55), oklch(0.2 0.005 260))">
+          <div style="aspect-ratio: 1; border-radius: 6px; background: repeating-linear-gradient(135deg, oklch(0.5 0.09 55) 0 10px, oklch(0.38 0.07 45) 10px 20px)"></div>
+          <div style="display: flex; gap: 6px; margin-top: 14px; font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.06em; color: oklch(0.85 0.02 55)">
+            <div style="border: 1px solid oklch(0.5 0.06 55); border-radius: 3px; padding: 2px 5px">FLAC</div>
+            <div style="border: 1px solid oklch(0.5 0.06 55); border-radius: 3px; padding: 2px 5px">24/96</div>
+            <div style="border: 1px solid oklch(0.5 0.08 145); border-radius: 3px; padding: 2px 5px; color: oklch(0.82 0.11 145)">BIT-PERFECT</div>
+          </div>
+        </div>
+
+        <div style="padding: 24px 26px 22px; display: grid; align-content: space-between; gap: 20px">
+          <div>
+            <div style="font-size: 26px; font-weight: 620; letter-spacing: -0.02em">Correntes Frias</div>
+            <div style="font-size: 15px; color: oklch(0.8 0.004 260); margin-top: 5px">Ateliê Nômade</div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.62 0.005 260); margin-top: 10px">Correntes Frias · 2023 · faixa 3 de 9</div>
+          </div>
+
+          <div style="display: grid; gap: 8px">
+            <div style="height: 4px; border-radius: 3px; background: oklch(0.32 0.007 260); position: relative"><div style="position: absolute; inset: 0 auto 0 0; width: 52%; border-radius: 3px; background: oklch(0.72 0.13 55)"></div><div style="position: absolute; left: 52%; top: 50%; width: 11px; height: 11px; border-radius: 50%; background: oklch(0.95 0.02 60); transform: translate(-50%, -50%)"></div></div>
+            <div style="display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.66 0.005 260)"><span>2:41</span><span>−2:31</span></div>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 22px">
+            <div style="width: 0; height: 0; border-style: solid; border-width: 8px 12px 8px 0; border-color: transparent oklch(0.82 0.005 260) transparent transparent"></div>
+            <div style="width: 44px; height: 44px; border-radius: 50%; background: oklch(0.72 0.13 55); display: grid; place-items: center"><div style="display: flex; gap: 4px"><div style="width: 5px; height: 18px; background: oklch(0.16 0.01 55)"></div><div style="width: 5px; height: 18px; background: oklch(0.16 0.01 55)"></div></div></div>
+            <div style="width: 0; height: 0; border-style: solid; border-width: 8px 0 8px 12px; border-color: transparent transparent transparent oklch(0.82 0.005 260)"></div>
+            <div style="flex: 1"></div>
+            <div style="display: flex; align-items: center; gap: 10px">
+              <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: oklch(0.62 0.005 260)">VOL</div>
+              <div style="width: 84px; height: 3px; border-radius: 2px; background: oklch(0.32 0.007 260); position: relative"><div style="position: absolute; inset: 0 auto 0 0; width: 68%; border-radius: 2px; background: oklch(0.78 0.005 260)"></div></div>
+            </div>
+          </div>
+
+          <div style="border-top: 1px solid oklch(0.27 0.006 260); padding-top: 14px; display: grid; gap: 9px">
+            <div style="display: flex; justify-content: space-between; align-items: baseline"><div style="font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: oklch(0.58 0.005 260)">A SEGUIR</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: oklch(0.58 0.005 260)">fila · 12 faixas</div></div>
+            <div style="display: flex; justify-content: space-between; gap: 16px; font-size: 13px"><div style="display: flex; gap: 10px"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">4</span>Cabo Norte</div><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.66 0.005 260)">6:31</span></div>
+            <div style="display: flex; justify-content: space-between; gap: 16px; font-size: 13px"><div style="display: flex; gap: 10px"><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">5</span>Marés Vivas</div><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.66 0.005 260)">4:44</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px; max-width: 760px; margin-top: 26px; font-size: 15px; line-height: 1.55; color: oklch(0.72 0.005 260)">
+      <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.72 0.13 55); display: block; margin-bottom: 6px">DADOS, NÃO CENÁRIO</span>A cor da capa entra apenas como leve gradiente na coluna da arte. O resto continua na base escura neutra, legível em qualquer posição do slider de Liquid Glass.</div>
+      <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.72 0.13 55); display: block; margin-bottom: 6px">SELO DE QUALIDADE</span>Os três chips (formato, taxa, bit-perfect) são a prova visual que o público audiófilo procura antes de comprar.</div>
+    </div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ verMenuBar }}" hint-placeholder-val="{{ true }}">
+  <div style="max-width: 1400px; margin: 0 auto; padding: 96px 60px 0">
+    <div style="display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: oklch(0.72 0.13 55)">03</div>
+      <h2 style="margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Menu bar extra</h2>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">NSMenu · célula de capa no topo, itens de menu abaixo</div>
+    </div>
+
+    <div style="width: 760px; border-radius: 10px; overflow: hidden; background: linear-gradient(150deg, oklch(0.3 0.02 250), oklch(0.22 0.01 300)); padding-bottom: 120px; box-shadow: 0 0 0 1px oklch(0.33 0.006 260)">
+      <div style="display: flex; align-items: center; gap: 20px; height: 26px; padding: 0 12px; background: oklch(0.28 0.012 270 / 0.55); backdrop-filter: blur(12px); font-size: 12px; color: oklch(0.94 0.003 260)">
+        <div style="width: 13px; height: 13px; border-radius: 3px; background: oklch(0.85 0.005 260)"></div>
+        <div style="font-weight: 590">Bancada</div>
+        <div style="color: oklch(0.9 0.004 260)">Arquivo</div>
+        <div style="color: oklch(0.9 0.004 260)">Biblioteca</div>
+        <div style="color: oklch(0.9 0.004 260)">Reprodução</div>
+        <div style="flex: 1"></div>
+        <div style="display: flex; align-items: center; gap: 14px; font-family: 'JetBrains Mono', monospace; font-size: 11px">
+          <div style="display: flex; align-items: center; gap: 6px; padding: 2px 7px; border-radius: 5px; background: oklch(0.98 0.005 260 / 0.16)">
+            <div style="display: flex; gap: 2px; align-items: flex-end; height: 9px"><div style="width: 2px; height: 5px; background: oklch(0.95 0.003 260)"></div><div style="width: 2px; height: 9px; background: oklch(0.95 0.003 260)"></div><div style="width: 2px; height: 7px; background: oklch(0.95 0.003 260)"></div></div>
+            <span>Correntes Frias</span>
+          </div>
+          <div>seg 18 ago 22:41</div>
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; padding: 8px 40px 0">
+        <div style="width: 300px; border-radius: 10px; background: oklch(0.27 0.008 270 / 0.92); backdrop-filter: blur(24px); border: 1px solid oklch(0.42 0.008 270 / 0.7); box-shadow: 0 20px 50px oklch(0.05 0.01 260 / 0.6); overflow: hidden; padding: 6px 0">
+
+          <div style="display: flex; gap: 11px; align-items: center; padding: 8px 12px 12px">
+            <div style="width: 42px; height: 42px; border-radius: 5px; background: repeating-linear-gradient(135deg, oklch(0.5 0.09 55) 0 8px, oklch(0.38 0.07 45) 8px 16px)"></div>
+            <div style="flex: 1; display: grid; gap: 3px">
+              <div style="font-size: 13px; font-weight: 590">Correntes Frias</div>
+              <div style="font-size: 12px; color: oklch(0.78 0.004 260)">Ateliê Nômade</div>
+              <div style="height: 3px; border-radius: 2px; background: oklch(0.4 0.008 260); margin-top: 3px; position: relative"><div style="position: absolute; inset: 0 auto 0 0; width: 52%; border-radius: 2px; background: oklch(0.72 0.13 55)"></div></div>
+            </div>
+          </div>
+
+          <div style="height: 1px; background: oklch(0.45 0.008 270 / 0.5); margin: 2px 10px 6px"></div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin: 0 6px; border-radius: 6px; background: oklch(0.72 0.13 55); color: oklch(0.16 0.01 55); font-size: 13px; font-weight: 510"><span>Pausar</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; opacity: 0.7">Espaço</span></div>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin: 0 6px; font-size: 13px"><span>Próxima faixa</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.68 0.005 260)">⌘→</span></div>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin: 0 6px; font-size: 13px"><span>Faixa anterior</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.68 0.005 260)">⌘←</span></div>
+
+          <div style="height: 1px; background: oklch(0.45 0.008 270 / 0.5); margin: 6px 10px"></div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin: 0 6px; font-size: 13px"><span>Curtir esta faixa</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.68 0.005 260)">⌘L</span></div>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin: 0 6px; font-size: 13px"><span>Ir para o álbum</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.68 0.005 260)">⌘⇧A</span></div>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin: 0 6px; font-size: 13px"><span>Fila</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.68 0.005 260)">12 faixas</span></div>
+
+          <div style="height: 1px; background: oklch(0.45 0.008 270 / 0.5); margin: 6px 10px"></div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin: 0 6px; font-size: 13px"><span>Saída: RME ADI-2</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.8 0.11 145)">24/96</span></div>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin: 0 6px; font-size: 13px"><span>Abrir Bancada</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.68 0.005 260)">⌘0</span></div>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; margin: 0 6px; font-size: 13px; color: oklch(0.86 0.004 260)"><span>Ajustes…</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.68 0.005 260)">⌘,</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px; max-width: 760px; margin-top: 26px; font-size: 15px; line-height: 1.55; color: oklch(0.72 0.005 260)">
+      <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.72 0.13 55); display: block; margin-bottom: 6px">MENU, NÃO POPOVER</span>Segue a orientação da Apple para menu bar extras e ainda entrega capa e progresso, numa célula customizada no topo do <span style="font-family: 'JetBrains Mono', monospace; font-size: 13px">NSMenu</span>.</div>
+      <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.72 0.13 55); display: block; margin-bottom: 6px">ATALHOS À VISTA</span>Cada item mostra seu atalho. Depois de uma semana o usuário não abre mais o menu — é assim que a Bancada some do caminho.</div>
+    </div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ verImportacao }}" hint-placeholder-val="{{ true }}">
+  <div style="max-width: 1400px; margin: 0 auto; padding: 96px 60px 0">
+    <div style="display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: oklch(0.72 0.13 55)">04</div>
+      <h2 style="margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Primeira execução e importação</h2>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">estado vazio · a tela que decide se o app é adotado</div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 940px 300px; gap: 24px; align-items: start">
+      <div style="border-radius: 12px; overflow: hidden; background: oklch(0.21 0.005 260); box-shadow: 0 30px 70px oklch(0.05 0.01 260 / 0.65), 0 0 0 1px oklch(0.33 0.006 260)">
+        <div style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; background: oklch(0.235 0.006 260); border-bottom: 1px solid oklch(0.19 0.005 260)">
+          <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.65 0.18 25)"></div>
+          <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.78 0.15 85)"></div>
+          <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.72 0.16 145)"></div>
+          <div style="flex: 1; text-align: center; font-size: 12px; font-weight: 590; color: oklch(0.72 0.005 260); margin-right: 36px">Bancada</div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 210px 1fr; height: 520px">
+          <div style="background: oklch(0.185 0.005 260); border-right: 1px solid oklch(0.26 0.006 260); padding: 16px 10px; display: grid; gap: 3px; align-content: start">
+            <div style="font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: oklch(0.5 0.005 260); padding: 6px 10px 8px">BIBLIOTECA</div>
+            <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; font-size: 13px; color: oklch(0.5 0.005 260)"><div style="width: 14px; height: 14px; border-radius: 3px; background: oklch(0.3 0.006 260)"></div>Álbuns</div>
+            <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; font-size: 13px; color: oklch(0.5 0.005 260)"><div style="width: 14px; height: 14px; border-radius: 50%; background: oklch(0.3 0.006 260)"></div>Artistas</div>
+            <div style="display: flex; align-items: center; gap: 10px; padding: 7px 10px; font-size: 13px; color: oklch(0.5 0.005 260)"><div style="width: 14px; height: 3px; background: oklch(0.3 0.006 260); box-shadow: 0 5px 0 oklch(0.3 0.006 260), 0 -5px 0 oklch(0.3 0.006 260)"></div>Faixas</div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; line-height: 1.6; color: oklch(0.46 0.005 260); padding: 14px 10px 0">nada aqui ainda</div>
+          </div>
+
+          <div style="display: grid; place-items: center; padding: 40px">
+            <div style="width: 100%; max-width: 560px; display: grid; gap: 26px; justify-items: center; text-align: center">
+              <div style="width: 100%; border: 2px dashed oklch(0.42 0.02 55); border-radius: 12px; padding: 40px 30px; display: grid; gap: 14px; justify-items: center; background: oklch(0.235 0.008 55 / 0.35)">
+                <div style="width: 54px; height: 54px; border-radius: 10px; background: repeating-linear-gradient(135deg, oklch(0.5 0.09 55) 0 8px, oklch(0.38 0.07 45) 8px 16px)"></div>
+                <div style="font-size: 21px; font-weight: 600; letter-spacing: -0.015em">Solte pastas de música aqui</div>
+                <div style="font-size: 14px; line-height: 1.5; color: oklch(0.76 0.004 260); max-width: 42ch">FLAC, ALAC, WAV, AIFF, DSD, MP3 e AAC. Sem converter, sem reorganizar seus arquivos — a Bancada lê onde eles já estão.</div>
+                <div style="display: flex; gap: 10px; margin-top: 6px">
+                  <div style="font-size: 13px; font-weight: 510; padding: 8px 16px; border-radius: 8px; background: oklch(0.72 0.13 55); color: oklch(0.16 0.01 55)">Escolher pasta…</div>
+                  <div style="font-size: 13px; padding: 8px 16px; border-radius: 8px; background: oklch(0.28 0.007 260); border: 1px solid oklch(0.36 0.008 260)">Importar do app Música</div>
+                </div>
+              </div>
+
+              <div style="width: 100%; display: grid; gap: 10px; text-align: left">
+                <div style="font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: oklch(0.58 0.005 260)">AO IMPORTAR</div>
+                <div style="display: flex; align-items: center; gap: 10px; font-size: 13px"><div style="width: 15px; height: 15px; border-radius: 4px; background: oklch(0.72 0.13 55); display: grid; place-items: center"><div style="width: 7px; height: 3px; border-left: 2px solid oklch(0.16 0.01 55); border-bottom: 2px solid oklch(0.16 0.01 55); transform: rotate(-45deg) translate(0, -1px)"></div></div>Ler etiquetas e agrupar álbuns de múltiplos discos</div>
+                <div style="display: flex; align-items: center; gap: 10px; font-size: 13px"><div style="width: 15px; height: 15px; border-radius: 4px; background: oklch(0.72 0.13 55); display: grid; place-items: center"><div style="width: 7px; height: 3px; border-left: 2px solid oklch(0.16 0.01 55); border-bottom: 2px solid oklch(0.16 0.01 55); transform: rotate(-45deg) translate(0, -1px)"></div></div>Buscar capas faltantes</div>
+                <div style="display: flex; align-items: center; gap: 10px; font-size: 13px; color: oklch(0.82 0.004 260)"><div style="width: 15px; height: 15px; border-radius: 4px; background: oklch(0.3 0.007 260); border: 1px solid oklch(0.4 0.008 260)"></div>Analisar ReplayGain (mais lento, roda em segundo plano)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: grid; gap: 20px; align-content: start">
+        <div>
+          <div style="border-radius: 10px; background: oklch(0.24 0.006 260); border: 1px solid oklch(0.34 0.008 260); padding: 14px 16px 16px; display: grid; gap: 11px; box-shadow: 0 16px 40px oklch(0.05 0.01 260 / 0.5)">
+            <div style="display: flex; justify-content: space-between; align-items: baseline"><div style="font-size: 13px; font-weight: 590">Importando</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: oklch(0.66 0.005 260)">72%</div></div>
+            <div style="height: 4px; border-radius: 3px; background: oklch(0.33 0.007 260); position: relative"><div style="position: absolute; inset: 0 auto 0 0; width: 72%; border-radius: 3px; background: oklch(0.72 0.13 55)"></div></div>
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; line-height: 1.7; color: oklch(0.68 0.005 260)">2.184 de 3.010 faixas<br />173 álbuns · 41 sem etiqueta<br />12 capas encontradas</div>
+            <div style="display: flex; gap: 8px; margin-top: 2px">
+              <div style="flex: 1; text-align: center; font-size: 12px; padding: 6px 10px; border-radius: 7px; background: oklch(0.3 0.007 260); border: 1px solid oklch(0.38 0.008 260)">Pausar</div>
+              <div style="flex: 1; text-align: center; font-size: 12px; padding: 6px 10px; border-radius: 7px; background: oklch(0.3 0.007 260); border: 1px solid oklch(0.38 0.008 260)">Ver detalhes</div>
+            </div>
+          </div>
+          <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.08em; color: oklch(0.56 0.005 260); padding-top: 10px">card flutuante · canto inferior direito, dispensável</div>
+        </div>
+
+        <div style="font-size: 15px; line-height: 1.55; color: oklch(0.72 0.005 260)"><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.72 0.13 55); display: block; margin-bottom: 6px">POR QUE ESTA TELA IMPORTA</span>A importação é o momento em que o usuário decide se confia no app com 30 mil arquivos. Prometer explicitamente que nada é movido nem convertido remove a objeção principal de quem já perdeu uma biblioteca no iTunes.</div>
+      </div>
+    </div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ verEditor }}" hint-placeholder-val="{{ true }}">
+  <div style="max-width: 1400px; margin: 0 auto; padding: 96px 60px 0">
+    <div style="display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.14em; color: oklch(0.72 0.13 55)">05</div>
+      <h2 style="margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Edição de metadados em massa</h2>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">sheet sobre a tabela · 41 faixas selecionadas</div>
+    </div>
+
+    <div style="width: 940px; border-radius: 12px; overflow: hidden; background: oklch(0.21 0.005 260); box-shadow: 0 30px 70px oklch(0.05 0.01 260 / 0.65), 0 0 0 1px oklch(0.33 0.006 260); position: relative">
+      <div style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; background: oklch(0.235 0.006 260); border-bottom: 1px solid oklch(0.19 0.005 260)">
+        <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.4 0.006 260)"></div>
+        <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.4 0.006 260)"></div>
+        <div style="width: 12px; height: 12px; border-radius: 50%; background: oklch(0.4 0.006 260)"></div>
+        <div style="flex: 1; text-align: center; font-size: 12px; font-weight: 590; color: oklch(0.6 0.005 260); margin-right: 36px">Faixas sem etiqueta</div>
+      </div>
+
+      <div style="position: relative; height: 468px; background: oklch(0.21 0.005 260)">
+        <div style="position: absolute; inset: 0; padding: 0; opacity: 0.35">
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 30px; padding: 0 14px; background: oklch(0.235 0.006 260); border-bottom: 1px solid oklch(0.28 0.006 260); font-size: 11px; color: oklch(0.66 0.005 260)"><div>#</div><div>Título</div><div>Artista</div><div>Álbum</div><div>Formato</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; background: oklch(0.3 0.02 55)"><div style="width: 13px; height: 13px; border-radius: 3px; background: oklch(0.72 0.13 55)"></div><div>Pátio Vazio</div><div style="color: oklch(0.6 0.005 260); font-style: italic">desconhecido</div><div style="color: oklch(0.6 0.005 260); font-style: italic">—</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">MP3</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; background: oklch(0.3 0.02 55)"><div style="width: 13px; height: 13px; border-radius: 3px; background: oklch(0.72 0.13 55)"></div><div>Faixa 02</div><div style="color: oklch(0.6 0.005 260); font-style: italic">desconhecido</div><div style="color: oklch(0.6 0.005 260); font-style: italic">—</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">MP3</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px; background: oklch(0.3 0.02 55)"><div style="width: 13px; height: 13px; border-radius: 3px; background: oklch(0.72 0.13 55)"></div><div>Faixa 03</div><div style="color: oklch(0.6 0.005 260); font-style: italic">desconhecido</div><div style="color: oklch(0.6 0.005 260); font-style: italic">—</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">MP3</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">4</div><div>Sinal de Rua</div><div style="color: oklch(0.78 0.004 260)">Coletivo Meridiano</div><div style="color: oklch(0.78 0.004 260)">Faróis</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">FLAC</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">5</div><div>Vidro Fosco</div><div style="color: oklch(0.78 0.004 260)">Coletivo Meridiano</div><div style="color: oklch(0.78 0.004 260)">Faróis</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">FLAC</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">6</div><div>Terceira Margem</div><div style="color: oklch(0.78 0.004 260)">Duo Cardume</div><div style="color: oklch(0.78 0.004 260)">Rio Reverso</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">DSD64</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">7</div><div>Sal e Cinza</div><div style="color: oklch(0.78 0.004 260)">Duo Cardume</div><div style="color: oklch(0.78 0.004 260)">Rio Reverso</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">DSD64</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">8</div><div>Anteparo</div><div style="color: oklch(0.78 0.004 260)">Duo Cardume</div><div style="color: oklch(0.78 0.004 260)">Rio Reverso</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">DSD64</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">9</div><div>Areia de Ferro</div><div style="color: oklch(0.78 0.004 260)">Ateliê Nômade</div><div style="color: oklch(0.78 0.004 260)">Correntes Frias</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">FLAC</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">10</div><div>Passagem Baixa</div><div style="color: oklch(0.78 0.004 260)">Ateliê Nômade</div><div style="color: oklch(0.78 0.004 260)">Correntes Frias</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">FLAC</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">11</div><div>Quarto Escuro</div><div style="color: oklch(0.78 0.004 260)">Nadja Reis</div><div style="color: oklch(0.78 0.004 260)">Sessões de Inverno</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">ALAC</div></div>
+          <div style="display: grid; grid-template-columns: 34px 1fr 130px 140px 66px; column-gap: 12px; align-items: center; height: 34px; padding: 0 14px; font-size: 13px"><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: oklch(0.58 0.005 260)">12</div><div>Fio de Cobre</div><div style="color: oklch(0.78 0.004 260)">Nadja Reis</div><div style="color: oklch(0.78 0.004 260)">Sessões de Inverno</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px">ALAC</div></div>
+        </div>
+        <div style="position: absolute; inset: 0; background: oklch(0.12 0.004 260 / 0.55)"></div>
+
+        <div style="position: absolute; left: 50%; top: 26px; transform: translateX(-50%); width: 620px; border-radius: 12px; background: oklch(0.245 0.006 260); border: 1px solid oklch(0.38 0.008 260); box-shadow: 0 30px 70px oklch(0.04 0.01 260 / 0.7); overflow: hidden">
+          <div style="padding: 20px 24px 0">
+            <div style="font-size: 17px; font-weight: 620; letter-spacing: -0.01em">Editar 41 faixas</div>
+            <div style="font-size: 13px; color: oklch(0.74 0.004 260); margin-top: 4px">Campos em branco ficam como estão. Escreva para aplicar a todas as faixas selecionadas.</div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 128px 1fr; gap: 22px; padding: 22px 24px 20px">
+            <div style="display: grid; gap: 8px; align-content: start">
+              <div style="aspect-ratio: 1; border-radius: 6px; border: 2px dashed oklch(0.44 0.01 260); display: grid; place-items: center; text-align: center; padding: 10px"><div style="font-family: 'JetBrains Mono', monospace; font-size: 9px; line-height: 1.6; letter-spacing: 0.06em; color: oklch(0.62 0.005 260)">soltar capa<br />ou buscar</div></div>
+              <div style="text-align: center; font-size: 12px; padding: 6px 8px; border-radius: 7px; background: oklch(0.3 0.007 260); border: 1px solid oklch(0.38 0.008 260)">Buscar capa</div>
+            </div>
+
+            <div style="display: grid; gap: 12px">
+              <div style="display: grid; gap: 5px">
+                <div style="font-size: 11px; font-weight: 590; color: oklch(0.68 0.005 260)">Artista</div>
+                <div style="height: 30px; border-radius: 7px; background: oklch(0.19 0.005 260); border: 1px solid oklch(0.4 0.008 260); display: flex; align-items: center; padding: 0 10px; font-size: 13px">Irene Vasques</div>
+              </div>
+              <div style="display: grid; gap: 5px">
+                <div style="font-size: 11px; font-weight: 590; color: oklch(0.68 0.005 260)">Álbum</div>
+                <div style="height: 30px; border-radius: 7px; background: oklch(0.19 0.005 260); border: 1px solid oklch(0.4 0.008 260); display: flex; align-items: center; padding: 0 10px; font-size: 13px; color: oklch(0.56 0.005 260)">valores diferentes</div>
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px">
+                <div style="display: grid; gap: 5px">
+                  <div style="font-size: 11px; font-weight: 590; color: oklch(0.68 0.005 260)">Ano</div>
+                  <div style="height: 30px; border-radius: 7px; background: oklch(0.19 0.005 260); border: 1px solid oklch(0.4 0.008 260); display: flex; align-items: center; padding: 0 10px; font-family: 'JetBrains Mono', monospace; font-size: 13px">2019</div>
+                </div>
+                <div style="display: grid; gap: 5px">
+                  <div style="font-size: 11px; font-weight: 590; color: oklch(0.68 0.005 260)">Gênero</div>
+                  <div style="height: 30px; border-radius: 7px; background: oklch(0.19 0.005 260); border: 1px solid oklch(0.4 0.008 260); display: flex; align-items: center; justify-content: space-between; padding: 0 10px; font-size: 13px; color: oklch(0.56 0.005 260)"><span>manter</span><div style="width: 0; height: 0; border-style: solid; border-width: 4px 3.5px 0 3.5px; border-color: oklch(0.62 0.005 260) transparent transparent transparent"></div></div>
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 9px; margin-top: 2px">
+                <div style="width: 15px; height: 15px; border-radius: 4px; background: oklch(0.72 0.13 55); display: grid; place-items: center"><div style="width: 7px; height: 3px; border-left: 2px solid oklch(0.16 0.01 55); border-bottom: 2px solid oklch(0.16 0.01 55); transform: rotate(-45deg) translate(0, -1px)"></div></div>
+                <div style="font-size: 13px">Numerar faixas na ordem atual da tabela</div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 9px">
+                <div style="width: 15px; height: 15px; border-radius: 4px; background: oklch(0.3 0.007 260); border: 1px solid oklch(0.42 0.008 260)"></div>
+                <div style="font-size: 13px; color: oklch(0.84 0.004 260)">Renomear arquivos no disco para o padrão da biblioteca</div>
+              </div>
+            </div>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 24px; background: oklch(0.225 0.006 260); border-top: 1px solid oklch(0.33 0.008 260)">
+            <div style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: oklch(0.62 0.005 260)">grava nos arquivos · desfazer disponível</div>
+            <div style="display: flex; gap: 8px">
+              <div style="font-size: 13px; padding: 7px 16px; border-radius: 7px; background: oklch(0.3 0.007 260); border: 1px solid oklch(0.38 0.008 260)">Cancelar</div>
+              <div style="font-size: 13px; font-weight: 510; padding: 7px 16px; border-radius: 7px; background: oklch(0.72 0.13 55); color: oklch(0.16 0.01 55)">Aplicar a 41 faixas</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px; max-width: 940px; margin-top: 26px; font-size: 15px; line-height: 1.55; color: oklch(0.72 0.005 260)">
+      <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.72 0.13 55); display: block; margin-bottom: 6px">“VALORES DIFERENTES”</span>O campo misto tem estado próprio: em branco mantém o que existe, digitar sobrescreve tudo. É o detalhe que separa um editor de tags usável de um perigoso.</div>
+      <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: oklch(0.72 0.13 55); display: block; margin-bottom: 6px">ESCRITA NO ARQUIVO</span>A gravação é no arquivo, não só no banco — e o rodapé diz isso, junto com a promessa de desfazer. Sem essa frase, ninguém seleciona 41 faixas de uma vez.</div>
+    </div>
+  </div>
+  </sc-if>
+
+  <div style="max-width: 1400px; margin: 96px auto 0; padding: 22px 60px 0; border-top: 1px solid oklch(0.26 0.006 260); font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.08em; color: oklch(0.56 0.005 260); display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap">
+    <div>Direção B · Bancada · 18 ago 2026</div>
+    <div><a href="Pesquisa — Music Player macOS.dc.html">← voltar à pesquisa</a></div>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;superficie&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;todas&quot;,&quot;biblioteca&quot;,&quot;now playing&quot;,&quot;menu bar&quot;,&quot;importação&quot;,&quot;editor de tags&quot;],&quot;default&quot;:&quot;todas&quot;,&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Superfícies&quot;},&quot;verInspector&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Biblioteca&quot;},&quot;verDadosTecnicos&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Biblioteca&quot;}}">
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.props.superficie ?? "todas";
+    const all = s === "todas";
+    return {
+      verBiblioteca: all || s === "biblioteca",
+      verNowPlaying: all || s === "now playing",
+      verMenuBar: all || s === "menu bar",
+      verImportacao: all || s === "importação",
+      verEditor: all || s === "editor de tags",
+      verInspector: this.props.verInspector ?? true,
+      verDadosTecnicos: this.props.verDadosTecnicos ?? true
+    };
+  }
+}
+</script>
+</body>
+</html>
