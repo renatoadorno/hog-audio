@@ -159,7 +159,7 @@ app: bindings
 	@mkdir -p $(APP_DIR)/Contents/MacOS $(APP_DIR)/Contents/Resources
 	@cp apps/macos/Resources/Info.plist $(APP_DIR)/Contents/Info.plist
 	@cp apps/macos/Resources/AppIcon.icns $(APP_DIR)/Contents/Resources/
-	@cp apps/macos/.build/release/HogPlayer $(APP_DIR)/Contents/MacOS/HogAudio
+	@cp apps/macos/.build/release/HogAudio $(APP_DIR)/Contents/MacOS/
 	@echo "app montado em $(APP_DIR)"
 
 # Builda e instala em /Applications. O mesmo alvo serve para a primeira instalação e para

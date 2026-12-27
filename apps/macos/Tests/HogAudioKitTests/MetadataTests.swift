@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-@testable import HogPlayerKit
+@testable import HogAudioKit
 
 private func item(_ keySpace: String, _ key: String, _ value: String) -> MetadataItem {
     MetadataItem(keySpace: keySpace, key: key, stringValue: value, dataValue: nil)

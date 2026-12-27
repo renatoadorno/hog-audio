@@ -1,4 +1,4 @@
-import HogPlayerKit
+import HogAudioKit
 import SwiftUI
 
 /// Uma linha da fila: miniatura, título, "Artista — Álbum", selo de qualidade e duração.

@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-@testable import HogPlayerKit
+@testable import HogAudioKit
 import HogAudioBindings
 
 /// Dublê que registra o que foi chamado. Permite testar a lógica de comando sem tomar o
@@ -10,7 +10,7 @@ import HogAudioBindings
 /// fora da main actor, mais de um `Task.detached` pode chamar este dublê ao mesmo tempo (é
 /// exatamente o que o teste de corrida de metadados provoca de propósito) — daí o `lock`
 /// em vez de confiar apenas no `@unchecked Sendable`.
-final class FakePlayer: HogPlayerProtocol, @unchecked Sendable {
+final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     private let lock = NSLock()
     var chamadas: [String] = []
     var estado: PlayerState = .idle

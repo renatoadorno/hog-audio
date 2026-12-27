@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import HogAudioBindings
-@testable import HogPlayerKit
+@testable import HogAudioKit
 import Testing
 
 private let tags = TrackMetadata(

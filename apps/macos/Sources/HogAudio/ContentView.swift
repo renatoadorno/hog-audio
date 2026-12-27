@@ -1,6 +1,6 @@
 import AppKit
 import CoreImage
-import HogPlayerKit
+import HogAudioKit
 import SwiftUI
 import UniformTypeIdentifiers
 

@@ -12,20 +12,20 @@ let linkRust: [LinkerSetting] = [
 ]
 
 let package = Package(
-    name: "HogPlayer",
+    name: "HogAudio",
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "HogAudioFFI"),
         .target(name: "HogAudioBindings", dependencies: ["HogAudioFFI"]),
-        .target(name: "HogPlayerKit", dependencies: ["HogAudioBindings"]),
+        .target(name: "HogAudioKit", dependencies: ["HogAudioBindings"]),
         .executableTarget(
-            name: "HogPlayer",
-            dependencies: ["HogPlayerKit"],
+            name: "HogAudio",
+            dependencies: ["HogAudioKit"],
             linkerSettings: linkRust
         ),
         .testTarget(
-            name: "HogPlayerKitTests",
-            dependencies: ["HogPlayerKit"],
+            name: "HogAudioKitTests",
+            dependencies: ["HogAudioKit"],
             linkerSettings: linkRust
         ),
     ]

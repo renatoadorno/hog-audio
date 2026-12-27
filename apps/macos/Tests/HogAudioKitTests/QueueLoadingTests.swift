@@ -1,6 +1,6 @@
 import Foundation
 import HogAudioBindings
-@testable import HogPlayerKit
+@testable import HogAudioKit
 import Testing
 
 /// Registra quem começou, em que ordem e quantos rodavam juntos — é o que prova o limite de

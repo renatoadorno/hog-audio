@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import HogPlayerKit
+@testable import HogAudioKit
 
 @Test func expandePastasAninhadasFiltraEOrdenaAudio() throws {
     let root = FileManager.default.temporaryDirectory

@@ -2,7 +2,7 @@ import Testing
 import HogAudioBindings
 
 @Test func playerNovoComecaEmIdle() {
-    let player = HogPlayer()
+    let player = AudioPlayer()
     let snapshot = player.snapshot()
     #expect(snapshot.state == .idle)
     #expect(snapshot.elapsedSeconds == 0)
@@ -10,7 +10,7 @@ import HogAudioBindings
 }
 
 @Test func arquivoInexistenteLancaErroTipado() {
-    let player = HogPlayer()
+    let player = AudioPlayer()
     _ = player.appendTracks(paths: ["/tmp/nao-existe-mesmo-12345.flac"])
     do {
         _ = try player.selectTrack(index: 0)

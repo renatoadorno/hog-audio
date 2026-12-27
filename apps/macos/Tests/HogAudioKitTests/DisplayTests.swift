@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-@testable import HogPlayerKit
+@testable import HogAudioKit
 import HogAudioBindings
 
 @Test func formataSegundosComoRelogio() {
