@@ -290,6 +290,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toca e troca de modo duas vezes"]
     fn trocar_de_modo_tocando_mantem_o_device_a_posicao_e_o_volume() {
+        crate::device::testing::wait_for_settled_output();
         let device = crate::device::query_default_output_device().expect("device");
         if device.volume < 0.0 {
             eprintln!("pulando: device sem controle de volume");

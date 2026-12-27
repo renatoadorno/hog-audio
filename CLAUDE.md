@@ -43,8 +43,8 @@ propósito. Neste projeto, testes que não conseguiam reprovar já esconderam de
 ## Documentação
 
 - **Decisão que vale para o futuro:** ADR em `docs/adr/`, com o próximo número da sequência.
-- **Spec e plano:** ficam em `docs/superpowers/` só enquanto o trabalho está aberto. O PR que o
-  conclui leva a decisão para uma ADR, a pendência para uma issue, e apaga a spec e o plano.
+- **Spec e plano:** ficam em `docs/plans/` só enquanto o trabalho está aberto. O PR que o conclui
+  leva a decisão para uma ADR, a pendência para uma issue, e apaga a spec e o plano.
 - **ROADMAP:** o PR que entrega um item o atualiza.
 - **READMEs:** `README.md` (inglês) e `README.pt-BR.md` mudam juntos.
 

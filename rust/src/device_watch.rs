@@ -517,6 +517,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; mexe no volume dele por um instante"]
     fn escrever_volume_no_device_padrao_sobe_a_geracao_de_volume() {
+        crate::device::testing::wait_for_settled_output();
         let device = crate::device::query_default_output_device().expect("device");
         if device.volume < 0.0 {
             eprintln!("pulando: device sem controle de volume");

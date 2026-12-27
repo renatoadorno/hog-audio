@@ -6,6 +6,7 @@
 //! chama `set_volume` continuamente durante o arrasto, o custo virava 30 ms × N e o som só
 //! mudava bem depois de o usuário soltar o controle.
 
+use hog_audio::device::settled_default_output;
 use hog_audio::engine::Engine;
 use hog_audio::fixtures;
 use std::time::Instant;
@@ -20,6 +21,10 @@ const MAX_MS_PER_REQUEST: f64 = 15.0;
 #[test]
 #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
 fn arrasto_do_slider_chega_ao_hardware_sem_atraso_perceptivel() {
+    assert!(
+        settled_default_output(None).is_some(),
+        "a saída padrão não assentou"
+    );
     let fixture = fixtures::path("t96_longo.flac");
 
     let engine = Engine::new();

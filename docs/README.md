@@ -21,7 +21,7 @@ substituiu.
 
 ## Specs e planos
 
-Ficam em `superpowers/` só enquanto o trabalho está aberto. Os que já foram concluídos estão no
+Ficam em `plans/` só enquanto o trabalho está aberto. Os que já foram concluídos estão no
 histórico do git:
 
 ```

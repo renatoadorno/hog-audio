@@ -2599,6 +2599,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real"]
     fn load_de_flac_valido_vai_para_loaded() {
+        crate::device::testing::wait_for_settled_output();
         let path = crate::fixtures::path("t96_24.flac");
         let engine = Engine::new();
         let track = engine.load(&path).expect("deveria carregar");
@@ -2617,6 +2618,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real"]
     fn load_de_aac_negocia_float32_no_rate_do_arquivo() {
+        crate::device::testing::wait_for_settled_output();
         let engine = Engine::new();
         let track = engine
             .load(&crate::fixtures::path("t44_aac.m4a"))
@@ -2632,6 +2634,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real"]
     fn carregar_de_novo_substitui_a_faixa_anterior() {
+        crate::device::testing::wait_for_settled_output();
         let a = crate::fixtures::path("t96_24.flac");
         let b = crate::fixtures::path("t44_16.flac");
         let engine = Engine::new();
@@ -2644,6 +2647,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real"]
     fn negociacao_recusada_preserva_a_faixa_carregada() {
+        crate::device::testing::wait_for_settled_output();
         // 192 kHz não está entre os rates do device built-in: a negociação recusa antes de
         // qualquer teardown acontecer.
         let anterior = crate::fixtures::path("t96_24.flac");
@@ -2674,6 +2678,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn carregar_segunda_faixa_com_device_retido_nao_troca_de_hardware() {
+        crate::device::testing::wait_for_settled_output();
         // Sob hog mode, o macOS aponta "o device de saída padrão" para outro hardware — o
         // mesmo efeito documentado no README (seção Volume) e que fez o teste de mutação da
         // Correção 1 desta onda ter que sair do nível de `Engine`. Sem a correção que reusa
@@ -2736,6 +2741,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn ciclo_play_pause_play_shutdown() {
+        crate::device::testing::wait_for_settled_output();
         let path = crate::fixtures::path("t96_24.flac");
         let engine = Engine::new();
         engine.load(&path).expect("deveria carregar");
@@ -2770,6 +2776,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn tocar_de_novo_apos_o_fim_nao_duplica_a_posse_do_device() {
+        crate::device::testing::wait_for_settled_output();
         // Verificação estrutural, não de fumaça: sob o defeito antigo, o Drop do
         // HoggedDevice velho reverte hog mode e sample rate por baixo da sessão nova, e toda
         // chamada envolvida retorna noErr — estado do engine (Playing, tempo avançando,
@@ -2860,6 +2867,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos e mexe no volume"]
     fn volume_baixado_durante_a_reproducao_sobrevive_ao_fim_da_faixa() {
+        crate::device::testing::wait_for_settled_output();
         // Reproduz o bug: o usuário baixa o volume enquanto o device está retido (`hogged` é
         // `Some`), a faixa termina, e o player toca de novo. Sem persistir o pedido em
         // `inner.volume` nesse ramo, `stop_and_release` restaura o volume pré-hog e a

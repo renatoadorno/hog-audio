@@ -1179,6 +1179,21 @@ impl Drop for HoggedDevice {
 }
 
 #[cfg(test)]
+pub(crate) mod testing {
+    /// Todo teste de hardware da lib começa por aqui; os de `tests/` chamam direto
+    /// `settled_default_output`. Depois que o teste anterior solta o hog, a saída padrão pode
+    /// demorar a voltar ao device (até 7 ms, medido em 27/12/2026 com um monitor ligado); quem a
+    /// lê nesse intervalo testa outro hardware, com outros rates. Garante só que ela parou de
+    /// mudar, não qual device é.
+    pub(crate) fn wait_for_settled_output() {
+        assert!(
+            super::settled_default_output(None).is_some(),
+            "a saída padrão não assentou"
+        );
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1245,6 +1260,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de duas saídas de áudio; troca a saída padrão por um instante, sem som"]
     fn a_saida_padrao_trocada_avisa_e_assenta_no_device_novo() {
+        crate::device::testing::wait_for_settled_output();
         let watch = crate::device_watch::default_output_watch().expect("deveria registrar");
         let original = settled_default_output(Some(&watch)).expect("a saída padrão");
         let Some(outra) = outra_saida(original) else {
@@ -1271,6 +1287,7 @@ mod tests {
     #[test]
     #[ignore = "toma o device em exclusivo por um instante, sem som; mede a volta da saída padrão"]
     fn a_saida_padrao_volta_ao_device_depois_de_soltar_o_hog() {
+        crate::device::testing::wait_for_settled_output();
         let watch = crate::device_watch::default_output_watch().expect("deveria registrar");
         let device = query_default_output_device().expect("device");
         let engine = crate::engine::Engine::new();
@@ -1461,6 +1478,7 @@ mod tests {
     #[test]
     #[ignore]
     fn toma_o_device_e_restaura() {
+        crate::device::testing::wait_for_settled_output();
         let device = query_default_output_device().expect("device");
         let rate_antes = device.nominal_rate;
         let alvo = if same_rate(rate_antes, 44100.0) {
@@ -1499,6 +1517,7 @@ mod tests {
     #[test]
     #[ignore]
     fn acquire_ignora_nominal_rate_cacheado_e_le_o_hardware_ao_vivo() {
+        crate::device::testing::wait_for_settled_output();
         // Reproduz, no nível onde a correção mora, o bug mais grave da onda: `Engine::load()`
         // consulta o device *antes* de `stop_and_release` devolvê-lo (de propósito, para
         // poder negociar sem apagar a faixa em reprodução se a negociação falhar) — então,
@@ -1551,7 +1570,7 @@ mod tests {
         } // Drop restaura
 
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let depois_de_a = query_default_output_device().expect("device").nominal_rate;
+        let depois_de_a = rate_do_hardware(device.id);
         assert!(
             same_rate(depois_de_a, rate_original),
             "pré-condição do teste falhou: deveria estar em {rate_original} depois da sessão \
@@ -1562,7 +1581,7 @@ mod tests {
         // pela sessão A: mesmo id/stream/caps, mas `nominal_rate` travado no valor que a sessão
         // A impôs — o hardware real já voltou a `rate_original`, só este campo ficou
         // desatualizado, exatamente como uma consulta feita com o device ainda hogado faria.
-        let mut device_stale = query_default_output_device().expect("device");
+        let mut device_stale = query_output_device(device.id).expect("device");
         device_stale.nominal_rate = rate_a;
 
         // Sessão B: adquire com o `OutputDevice` stale, pedindo um rate diferente de ambos.
@@ -1588,7 +1607,7 @@ mod tests {
 
         drop(hog_b); // Drop restaura
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let rate_final = query_default_output_device().expect("device").nominal_rate;
+        let rate_final = rate_do_hardware(device.id);
         assert!(
             same_rate(rate_final, rate_original),
             "o device deveria voltar a {rate_original} Hz (o original de antes de qualquer \
@@ -1599,6 +1618,7 @@ mod tests {
     #[test]
     #[ignore]
     fn a_linha_de_base_continua_valendo_depois_de_o_device_assentar() {
+        crate::device::testing::wait_for_settled_output();
         // Uma linha de base lida antes de o formato assentar viraria perda falsa: o player
         // pararia sozinho no meio da faixa.
         let device = query_default_output_device().expect("device");
@@ -1637,6 +1657,7 @@ mod tests {
     #[test]
     #[ignore]
     fn a_soltura_do_compartilhado_nao_devolve_volume_nem_rate() {
+        crate::device::testing::wait_for_settled_output();
         let device = query_default_output_device().expect("device");
         if device.volume < 0.0 {
             eprintln!("pulando: device sem controle de volume");
@@ -1699,6 +1720,7 @@ mod tests {
     #[test]
     #[ignore]
     fn ajusta_e_restaura_o_volume() {
+        crate::device::testing::wait_for_settled_output();
         let device = query_default_output_device().expect("device");
         if device.volume < 0.0 {
             eprintln!("pulando: device sem controle de volume");
@@ -1738,6 +1760,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device e baixa o volume por um instante"]
     fn a_soltura_que_mantem_o_volume_nao_devolve_o_de_antes_do_hog() {
+        crate::device::testing::wait_for_settled_output();
         let device = query_default_output_device().expect("device");
         if device.volume < 0.02 {
             eprintln!("pulando: device sem controle de volume ou já no mínimo");

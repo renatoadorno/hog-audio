@@ -796,6 +796,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn tocar_mede_todas_as_etapas_da_partida() {
+        crate::device::testing::wait_for_settled_output();
         let player = HogPlayer::new();
         player.append_tracks(vec![crate::fixtures::path("t96_24.flac")]);
         player.play().expect("deveria tocar");
@@ -811,6 +812,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn trocar_faixa_muda_o_rate_fisico_para_o_da_nova_faixa() {
+        crate::device::testing::wait_for_settled_output();
         let player = HogPlayer::new();
         player.append_tracks(vec![
             crate::fixtures::path("t96_24.flac"),
@@ -840,6 +842,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn auto_avanco_pula_faixa_invalida_e_para_na_ultima() {
+        crate::device::testing::wait_for_settled_output();
         let player = HogPlayer::new();
         player.append_tracks(vec![
             crate::fixtures::path("t96_24.flac"),
@@ -868,6 +871,7 @@ mod tests {
     #[test]
     #[ignore = "precisa negociar o formato com um device de saída real"]
     fn remover_a_faixa_atual_devolve_o_formato_de_quem_assumiu() {
+        crate::device::testing::wait_for_settled_output();
         let player = HogPlayer::new();
         player.append_tracks(vec![
             crate::fixtures::path("t96_24.flac"),
@@ -888,6 +892,7 @@ mod tests {
     #[test]
     #[ignore = "precisa negociar o formato com um device de saída real"]
     fn arquivo_removido_entre_carga_e_play_e_falha_da_faixa() {
+        crate::device::testing::wait_for_settled_output();
         let source = crate::fixtures::path("t44_16.flac");
         let path = std::env::temp_dir().join(format!(
             "hog-audio-playlist-disappeared-{}.flac",
