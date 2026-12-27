@@ -988,12 +988,12 @@ impl Engine {
             // o próximo poll, 100 ms depois, pega o fim da faixa se for o caso.
             return;
         };
-        let terminou = inner.state == PlayerState::Playing
+        let finished = inner.state == PlayerState::Playing
             && inner
                 .playback
                 .as_ref()
                 .is_some_and(|p| p.finished.load(std::sync::atomic::Ordering::Acquire));
-        if terminou {
+        if finished {
             if let Some(hogged) = inner.hogged.as_mut() {
                 hogged.stop();
             }
