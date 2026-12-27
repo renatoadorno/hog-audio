@@ -1,7 +1,7 @@
-# Core de áudio
+# Hog Audio
 
-O core que leva o arquivo ao device pelo caminho digital mais curto que o macOS permite, e que
-diz na tela, sem exceção, quando esse caminho não é bit-perfect.
+Player de música para macOS que leva o arquivo ao device pelo caminho digital mais curto que o
+sistema permite, e que diz na tela, sem exceção, quando esse caminho não é bit-perfect.
 
 ## Language
 
@@ -27,7 +27,12 @@ _Avoid_: tuning, EQ, equalizador
 **Modo exclusivo**:
 O player toma o device só para si: nenhum outro app toca nele enquanto isso, e o macOS manda o
 som dos outros para outra saída. É o padrão.
-_Avoid_: hog, modo bit-perfect
+_Avoid_: modo hog, modo bit-perfect
+
+**Hog**:
+O mecanismo do macOS (hog mode) que dá a posse do device a um processo só. É como o modo
+exclusivo se realiza, e não o nome do modo; na tela, aparece só no selo do modo.
+_Avoid_: hog como sinônimo de modo exclusivo
 
 **Modo compartilhado**:
 O player toca no device sem tomá-lo, e o macOS mistura o som dele com o dos outros apps. Nunca
@@ -48,3 +53,30 @@ _Avoid_: device desconectado, erro de device
 O limite de segurança que o modo exclusivo aplica ao volume ao começar a tocar, para proteger o
 ouvido e o equipamento ligado à saída.
 _Avoid_: volume máximo, limite de volume
+
+### Tela
+
+**Fila**:
+As faixas que o player vai tocar, em ordem. A mesma faixa pode entrar mais de uma vez.
+_Avoid_: playlist, lista de reprodução
+
+**Tela de reprodução**:
+A tela da faixa atual, com a capa grande, os controles e a fila ao lado.
+_Avoid_: player, now playing
+
+**Barra de reprodução**:
+A faixa fixa no rodapé da biblioteca, com a faixa atual e os controles. Abre a tela de reprodução.
+_Avoid_: mini player
+
+**Linha técnica**:
+O texto que diz o que chega ao device: rate, bits ou bitrate, codec e o selo do modo.
+_Avoid_: status, rodapé
+
+**Selo do modo**:
+O texto curto que diz como o player usa o device: "hog ativo" no modo exclusivo, "compartilhado"
+no modo compartilhado.
+_Avoid_: badge, selo hog
+
+**Selo de qualidade**:
+O texto curto com a resolução da faixa: "24/96" na faixa sem perda, "AAC 339" na faixa com perda.
+_Avoid_: badge, tag de formato
