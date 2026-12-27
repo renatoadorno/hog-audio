@@ -1,4 +1,4 @@
-# 2. Arquivo com perda toca, sem perda acrescentada pelo app
+# 4. Arquivo com perda toca, sem perda acrescentada pelo app
 
 Data: 2026-10-11
 
@@ -31,7 +31,7 @@ o caminho do app, não o arquivo.
   com perda nessa condição.
 - **Continua recusado** tudo que obrigaria o app a mexer nas amostras: resample (rate que o device
   não suporta) e arredondar o float do decodificador para inteiro (device sem float32).
-- **O modo afinado** ([ADR 0001 do core](0001-modo-afinado-ao-lado-do-bit-perfect.md)) continua
+- **O modo afinado** ([ADR 0003](0003-modo-afinado-ao-lado-do-bit-perfect.md)) continua
   a única exceção declarada, escolhida pelo usuário e sinalizada.
 
 O `FileFormat` passa a dizer qual dos dois casos é (`Resolution::Lossless { bits }` ou
@@ -76,4 +76,5 @@ decodificador por outra ferramenta.
 - AAC e MP3 em 22,05 ou 32 kHz continuam recusados neste Mac, pela mesma regra do FLAC de
   192 kHz: rate não suportado.
 
-Desenho e provas em `docs/superpowers/specs/2026-10-11-audio-com-perda-design.md`.
+Desenho e provas no histórico do git:
+`git show 399743b:docs/superpowers/specs/2026-10-11-audio-com-perda-design.md`.

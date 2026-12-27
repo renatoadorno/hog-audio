@@ -19,8 +19,7 @@ Três coisas aconteceram desde então, e todas são fato verificado, não previs
 1. **O port para Rust foi feito e provado.** O `--dump` grava os bytes que iriam ao IOProc, e
    o `ffmpeg` extrai o PCM de referência do mesmo arquivo. As três comparações — C++ contra o
    oráculo, Rust contra o oráculo, e um contra o outro — bateram amostra a amostra em
-   1.152.000 amostras. Registrado em
-   [`port-rust-resultado.md`](../superpowers/specs/2026-08-16-port-rust-resultado.md).
+   1.152.000 amostras. O registro está no histórico do git (ver Referências).
 2. **O Rust pegou um defeito que o C++ escondia.** O mesmo bug de wrap-around no ring buffer
    era `heap-buffer-overflow` silencioso em C++ — passava no teste ingênuo e só aparecia sob
    AddressSanitizer — e virou panic imediato em Rust. A classe inteira de corrupção silenciosa
@@ -102,5 +101,7 @@ comparação cujo valor probatório já vem do ffmpeg.
 ## Referências
 
 - [ADR 0001 — Arquitetura em hub](0001-arquitetura-cpp-rust-swift.md) (superseded)
-- [Resultado do port para Rust](../superpowers/specs/2026-08-16-port-rust-resultado.md)
-- [Design do mini player](../superpowers/specs/2026-08-18-mini-player-design.md)
+- Resultado do port para Rust:
+  `git show 399743b:docs/superpowers/specs/2026-08-16-port-rust-resultado.md`
+- Design do mini player:
+  `git show 399743b:docs/superpowers/specs/2026-08-18-mini-player-design.md`

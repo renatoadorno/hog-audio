@@ -86,7 +86,7 @@ fn print_tuning_report(curve: Option<&Curve>, lossy: bool, mode: OutputMode) {
 }
 
 /// A faixa com perda nunca é chamada de bit-perfect, mesmo com o PCM do decodificador intacto
-/// (ADR 0002 do core), e o modo compartilhado também não (ADR 0003 do core).
+/// (ADR 0004), e o modo compartilhado também não (ADR 0005).
 fn tuning_line(curve: Option<&Curve>, lossy: bool, mode: OutputMode) -> String {
     match curve {
         None if mode == OutputMode::Shared => {
@@ -570,7 +570,7 @@ mod tests {
         );
     }
 
-    // ADR 0002 do core: a faixa com perda nunca é chamada de bit-perfect, mesmo com o PCM do
+    // ADR 0004: a faixa com perda nunca é chamada de bit-perfect, mesmo com o PCM do
     // decodificador intacto.
     #[test]
     fn sem_afinacao_a_faixa_com_perda_nao_se_diz_bit_perfect() {
@@ -580,7 +580,7 @@ mod tests {
         );
     }
 
-    // ADR 0003 do core: o compartilhado nunca se declara bit-perfect, porque outro som pode
+    // ADR 0005: o compartilhado nunca se declara bit-perfect, porque outro som pode
     // entrar a qualquer momento.
     #[test]
     fn no_compartilhado_nenhuma_faixa_se_diz_bit_perfect() {

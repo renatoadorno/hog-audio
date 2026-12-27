@@ -1,15 +1,15 @@
-# 3. Modo compartilhado ao lado do exclusivo, sem mexer no exclusivo
+# 5. Modo compartilhado ao lado do exclusivo, sem mexer no exclusivo
 
 Data: 2026-10-31
 
 ## Status
 
-Aceito. Implementação acompanhada na issue #4. Muda a premissa do README de que o player sempre
+Aceito. Muda a premissa do README de que o player sempre
 toma o device em modo exclusivo (seção "O que ele faz"); o exclusivo continua sendo o padrão.
 
 ## Contexto
 
-O usuário ouve de dois jeitos ([ADR 0002](0002-arquivo-com-perda-sem-perda-do-app.md)): na
+O usuário ouve de dois jeitos ([ADR 0004](0004-arquivo-com-perda-sem-perda-do-app.md)): na
 escuta dedicada, bit-perfect e na maior qualidade possível, e no dia a dia, sem essa exigência.
 Hoje toda reprodução toma o device, e enquanto o player toca nenhum outro app usa aquela saída.
 
@@ -60,7 +60,7 @@ muda.
   buffer e o device um conversor que o core não controla. Numa saída com outro rate, ela
   resamplearia em silêncio, e a tela teria de adivinhar o que chegou ao DAC. Também traria um
   segundo callback de tempo real e provas novas.
-- **Manter o rate do device e resamplear.** Contradiz a ADR 0002, porque o app passaria a
+- **Manter o rate do device e resamplear.** Contradiz a ADR 0004, porque o app passaria a
   alterar amostras, e antecipa a decisão do resample, que fica para depois.
 - **Trocar o rate só quando nenhum outro app estiver tocando.** Depende de saber quais apps
   tocam, o que exige medir antes a API de processos do macOS 14.
@@ -83,9 +83,9 @@ muda.
 - O teto de volume deixa de proteger no compartilhado. O risco passa a ser o mesmo de qualquer
   outro app do Mac naquele volume.
 - O seek vira parte do core, com prova própria contra um oráculo cortado na mesma posição. Ele
-  também tira a limitação da [ADR 0001](0001-modo-afinado-ao-lado-do-bit-perfect.md), em que
-  trocar a afinação reinicia a faixa.
+  também abre caminho para trocar a afinação sem reiniciar a faixa, o que o
+  [ADR 0003](0003-modo-afinado-ao-lado-do-bit-perfect.md) ainda não faz.
 - A API pública ganha o modo, e o app Swift acompanha.
-- O README passa a descrever os dois modos quando o código entrar.
+- O README passa a descrever os dois modos.
 - Ficam de fora: AUHAL, resample, gapless, a detecção de outros apps tocando e a opção por
   device.

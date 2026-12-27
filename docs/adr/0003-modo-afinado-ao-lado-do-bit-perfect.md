@@ -1,4 +1,4 @@
-# 1. Modo afinado ao lado do bit-perfect, não no lugar dele
+# 3. Modo afinado ao lado do bit-perfect, não no lugar dele
 
 Data: 2026-09-08
 
@@ -40,9 +40,10 @@ Consequências que decorrem disso, e que foram escolhidas de propósito:
   ninguém pediu — o modo bit-perfect deixaria de ser literal, e passaria a depender de um
   `if`. Os dois modos são caminhos separados no código.
 - **Trocar de modo reinicia a faixa.** O formato de entrega é decidido na partida do stream.
-  Trocar com o device tocando significaria mudar o formato debaixo do `io_proc`. Retomar da
-  posição atual depende de `ExtAudioFileSeek`, que ainda não existe; até lá, `set_tuning` só
-  vale a partir do próximo `play`.
+  Trocar com o device tocando significaria mudar o formato debaixo do `io_proc`. Por isso
+  `set_tuning` só vale a partir do próximo `play`. O core já sabe retomar de uma posição, com o
+  seek que veio no [ADR 0005](0005-modo-compartilhado-ao-lado-do-exclusivo.md), mas a afinação
+  não o usa: trocar a curva sem reiniciar a faixa é trabalho da issue #3.
 - **A negociação de formato não muda.** O modo afinado usa o formato que a negociação
   escolheu — inteiro, quando o device prefere inteiro — e requantiza com dither TPDF. Fazer a
   negociação preferir float32 no modo afinado seria uma segunda decisão, e não é necessária.

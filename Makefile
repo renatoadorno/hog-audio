@@ -132,7 +132,7 @@ verify-seek: rust
 # make verify-shared FILE=testdata/t96_24.flac
 # O compartilhado usa o mesmo IOProc, ring e produtora do exclusivo, só sem tomar o hog: até o
 # callback, os bytes têm de ser os mesmos. A prova para no callback; que o mixer do macOS não
-# altere nada depois dele é hipótese (ADR 0003 do core).
+# altere nada depois dele é hipótese (ADR 0005).
 verify-shared: rust
 	@test -n "$(FILE)" || { echo "uso: make verify-shared FILE=arquivo"; exit 2; }
 	@./$(RUST_BIN) --dump /tmp/hog_exclusivo.raw "$(FILE)" >/dev/null

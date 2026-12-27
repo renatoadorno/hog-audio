@@ -46,7 +46,7 @@ pub struct QueueItem {
 #[derive(uniffi::Record)]
 pub struct TrackFormat {
     pub sample_rate: f64,
-    /// `None` na faixa com perda: o arquivo não tem profundidade de bits (ADR 0002 do core).
+    /// `None` na faixa com perda: o arquivo não tem profundidade de bits (ADR 0004).
     pub bit_depth: Option<u32>,
     /// Só na faixa com perda: o bitrate médio que o arquivo publica.
     pub bitrate_kbps: Option<u32>,
@@ -59,7 +59,7 @@ pub struct TrackFormat {
 #[derive(uniffi::Record)]
 pub struct TrackProbe {
     pub sample_rate: f64,
-    /// `None` na faixa com perda: o arquivo não tem profundidade de bits (ADR 0002 do core).
+    /// `None` na faixa com perda: o arquivo não tem profundidade de bits (ADR 0004).
     pub bit_depth: Option<u32>,
     /// Só na faixa com perda: o bitrate médio que o arquivo publica.
     pub bitrate_kbps: Option<u32>,
@@ -342,7 +342,7 @@ impl HogPlayer {
         }
     }
 
-    /// Troca o modo na hora (ADR 0003 do core). Tocando, a reprodução continua da mesma posição
+    /// Troca o modo na hora (ADR 0005). Tocando, a reprodução continua da mesma posição
     /// no modo novo, com o mesmo volume; pausado, indo para o compartilhado, o hog sai na hora.
     /// `PlayerError::Device` quando o modo novo recusou a faixa: o player fica pausado na
     /// posição. O core não guarda a escolha entre sessões; quem guarda é a interface.
