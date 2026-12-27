@@ -672,13 +672,13 @@ mod tests {
         .expect("ler o rate do device")
     }
 
-    fn rates_match(a: f64, b: f64) -> bool {
+    fn same_rate(a: f64, b: f64) -> bool {
         (a - b).abs() < 0.5
     }
 
     /// Uma faixa cujo rate é diferente do atual, para a troca de rate acontecer de verdade.
     fn track_at_other_rate(current_rate: f64) -> (String, f64) {
-        if rates_match(current_rate, 44_100.0) {
+        if same_rate(current_rate, 44_100.0) {
             (crate::fixtures::path("t96_24.flac"), 96_000.0)
         } else {
             (crate::fixtures::path("t44_16.flac"), 44_100.0)
@@ -710,10 +710,7 @@ mod tests {
             "ninguém tem o hog"
         );
         let tocando = device_rate(device);
-        assert!(
-            rates_match(tocando, rate_da_faixa),
-            "rate {tocando} tocando"
-        );
+        assert!(same_rate(tocando, rate_da_faixa), "rate {tocando} tocando");
         assert!(engine.status().elapsed_seconds() > 0.0, "o IOProc anda");
 
         engine
@@ -721,7 +718,7 @@ mod tests {
             .expect("a soltura final deveria funcionar");
         let depois = device_rate(device);
         assert!(
-            rates_match(depois, rate_original),
+            same_rate(depois, rate_original),
             "a soltura final deveria devolver {rate_original} Hz, está em {depois} Hz"
         );
     }
@@ -733,7 +730,7 @@ mod tests {
         let (engine, device, rate_original, rate_da_faixa) = playing_shared();
         let rate_de_outro = [48_000.0, 88_200.0]
             .into_iter()
-            .find(|&rate| !rates_match(rate, rate_original) && !rates_match(rate, rate_da_faixa))
+            .find(|&rate| !same_rate(rate, rate_original) && !same_rate(rate, rate_da_faixa))
             .expect("um terceiro rate");
         let endereco = crate::ffi::property_address(
             coreaudio_sys::kAudioDevicePropertyNominalSampleRate,
@@ -750,7 +747,7 @@ mod tests {
         crate::ffi::set_property(device, &endereco, &rate_original);
         std::thread::sleep(std::time::Duration::from_millis(500));
         assert!(
-            rates_match(depois, rate_de_outro),
+            same_rate(depois, rate_de_outro),
             "o rate de quem trocou ({rate_de_outro} Hz) deveria ficar, está em {depois} Hz"
         );
     }

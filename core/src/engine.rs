@@ -2035,7 +2035,7 @@ pub(crate) mod testing {
 
     /// Um engine que retém um device de mentira, com a sonda e os listeners na mão do teste.
     pub(crate) fn engine_holding(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
-        engine_holding_track(state, &crate::fixtures::path("t44_16.flac"))
+        engine_holding_with_track(state, &crate::fixtures::path("t44_16.flac"))
     }
 
     /// Uma sonda que começa com estes sinais, com o volume em 50%, sem mudo, e com a saída
@@ -2139,7 +2139,7 @@ pub(crate) mod testing {
         }
     }
 
-    pub(crate) fn engine_holding_track(
+    pub(crate) fn engine_holding_with_track(
         state: PlayerState,
         path: &str,
     ) -> (Engine, FakeProbe, Arc<WatchState>) {
@@ -2443,7 +2443,7 @@ mod tests {
     #[test]
     fn retomar_com_formato_mudado_e_partida_que_falha_volta_a_loaded() {
         // Sem isto o player ficava pausado sem device, e o Play seguinte só dizia "recarregue".
-        let (engine, sonda, _watch) = engine_holding_track(
+        let (engine, sonda, _watch) = engine_holding_with_track(
             PlayerState::Paused,
             "/tmp/hog-audio-nao-existe-retomar.flac",
         );
