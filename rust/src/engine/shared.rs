@@ -707,6 +707,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; troca o rate dele por alguns segundos"]
     fn no_compartilhado_o_hog_fica_sem_dono_e_o_rate_e_o_da_faixa() {
+        crate::device::testing::wait_for_settled_output();
         let (engine, device, rate_original, rate_da_faixa) = tocando_no_compartilhado();
         std::thread::sleep(std::time::Duration::from_millis(300));
 
@@ -732,6 +733,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; troca o rate dele por alguns segundos"]
     fn a_soltura_final_nao_devolve_o_rate_que_outro_app_trocou() {
+        crate::device::testing::wait_for_settled_output();
         let (engine, device, rate_original, rate_da_faixa) = tocando_no_compartilhado();
         let rate_de_outro = [48_000.0, 88_200.0]
             .into_iter()
