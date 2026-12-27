@@ -29,6 +29,7 @@ SwiftUI (`apps/macos/`) mostra e comanda. Os dois se falam por uniffi. Cada past
   variáveis.
 - **Em pt-BR:** os comentários, os textos da tela e o nome da função de teste, que é uma frase sobre o
   comportamento (`volume_mudado_por_fora_e_adotado_para_a_proxima_faixa`).
+- **Livre:** as variáveis locais do corpo de um teste.
 
 ## Comandos
 
