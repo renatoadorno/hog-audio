@@ -51,7 +51,7 @@
   connected to the output, be it headphones, speakers or an external DAC.
 - **Plays AAC and MP3 without adding loss.** The audio Apple's decoder delivers, as float32,
   reaches the device untouched; the only loss is the one from compression
-  ([core ADR 0002](rust/docs/adr/0002-arquivo-com-perda-sem-perda-do-app.md), in Portuguese).
+  ([ADR 0004](docs/adr/0004-arquivo-com-perda-sem-perda-do-app.md), in Portuguese).
 - **Keeps a queue.** Each track shows its cover, title, artist, album, duration and a quality
   badge ("24/96", "16/44.1", "AAC 256"). When a track ends, the next one starts.
 - **Gives the device back as it found it.** In exclusive mode, when it finishes, it restores the
@@ -93,7 +93,7 @@ There is no prebuilt download yet: the app is built from source.
 
 Requirements:
 - macOS 14 or later, tested on a MacBook Air M1;
-- Rust 1.88 or later, tested with 1.98;
+- Rust 1.88 or later, tested with 1.100;
 - the Swift 6 toolchain (Xcode or the Command Line Tools);
 - ffmpeg, only for the tests and the proofs (`brew install ffmpeg`).
 
@@ -129,7 +129,7 @@ puts everything back. To play along with other apps, use shared mode.
 The padlock button, next to the technical line, switches between the two modes, and the app
 remembers the choice between sessions. Exclusive is the default. In shared mode, the player plays
 without taking the device, and macOS mixes its sound with the other apps'
-([core ADR 0003](rust/docs/adr/0003-modo-compartilhado-ao-lado-do-exclusivo.md), in Portuguese).
+([ADR 0005](docs/adr/0005-modo-compartilhado-ao-lado-do-exclusivo.md), in Portuguese).
 
 - **The same bytes as exclusive mode, up to the callback.** The decoder, the ring buffer and the
   IOProc are the same, and `make verify-shared` proves the dumps of both modes are identical. That
@@ -233,7 +233,7 @@ measurement works as is, and `#` starts a comment:
   positive gain in the digital domain clips.
 - On an integer-format device, the conversion back from float uses TPDF dither.
 - The bit-perfect mode does not run a single line of the tuning code
-  ([core ADR 0001](rust/docs/adr/0001-modo-afinado-ao-lado-do-bit-perfect.md), in Portuguese).
+  ([ADR 0003](docs/adr/0003-modo-afinado-ao-lado-do-bit-perfect.md), in Portuguese).
 
 ## How bit-perfect is proven
 
@@ -325,22 +325,7 @@ rust/      the whole core: HAL, format, ring buffer, IOProc, decoding and the CL
 apps/      the SwiftUI app (apps/player), which talks to the core through uniffi
 tools/     bit-perfect verifier, test file generator, icon and install scripts
 logos/     the logo and icon as SVG
-docs/      ROADMAP, ADRs and the record of past work
-```
-
-The core, by module:
-
-```
-rust/src/format.rs       decides the sample rate and format; pure code, no Core Audio
-rust/src/volume.rs       interprets the requested volume and the ceiling; pure code
-rust/src/transitions.rs  state machine rules; pure code
-rust/src/ring.rs         lock-free queue between the decoder and the real-time thread
-rust/src/source.rs       decoding through ExtAudioFile
-rust/src/device.rs       HAL: exclusive mode, format lock, volume, IOProc, restore
-rust/src/playback.rs     the state the IOProc reads and the real-time callback itself
-rust/src/engine.rs       the layer that coordinates hardware, files and threads
-rust/src/api.rs          the uniffi interface the Swift app sees, control only
-rust/src/main.rs         the CLI
+docs/      ROADMAP, decisions (ADRs) and the approved screen design
 ```
 
 The decision "can this play without loss?" is kept apart from the hardware, in pure code: it is
@@ -365,7 +350,8 @@ The IOProc runs on a real-time thread: inside it there is only memory copying an
 operations, never allocation, locking or printing. Anyone changing that path should start with
 the comment at the top of `rust/src/playback.rs`.
 
-Code comments, docs and commit messages are in Brazilian Portuguese.
+The rules for changing the code are in [CLAUDE.md](CLAUDE.md), and the project's vocabulary is in
+[GLOSSARY.md](GLOSSARY.md). Code comments, docs and commit messages are in Brazilian Portuguese.
 
 ## License
 
