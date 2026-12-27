@@ -1,0 +1,36 @@
+# Core em Rust
+
+## Onde a mudança entra
+
+- **Regra nova:** nos módulos puros (`format`, `volume`, `transitions`, `queue`, `recovery` e
+  `tuning/`, que não tocam no hardware), com teste ao lado.
+- **Efeito no hardware, em arquivo ou em thread:** em `device`, `source` e `engine`, que só aplicam a
+  regra.
+- **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`.
+- **O que o Swift enxerga:** em `api`. A CLI (`main`) usa o `Engine` direto, sem passar por ela.
+
+O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão do usuário.
+
+## Device
+
+- **A ordem da aquisição é hog → rate → formato → volume.** O `make verify` compara bytes e não
+  percebe uma ordem trocada.
+- **Com o hog tomado, a saída padrão do macOS aponta para outro device.** Use o device já retido; para
+  ler a saída padrão depois de soltar, use `settled_default_output`.
+- **`noErr` não prova que a escrita valeu.** O HAL descarta em silêncio a primeira mudança de volume
+  depois de reconfigurar o formato. Releia o valor, como faz `write_volume_confirmed`.
+- **O macOS já impede o repouso enquanto o player toca no modo exclusivo:** o `coreaudiod` segura a
+  asserção de energia em nome do processo. No compartilhado isso não foi medido.
+
+## Concorrência
+
+- **`snapshot()` e `try_queue_items()` nunca esperam o engine.** A interface os chama dez vezes por
+  segundo, e um comando segura o lock por centenas de milissegundos. Campo novo do poll vai no
+  `SharedStatus`, como atômico.
+
+## Provas
+
+- **Os `make verify*` rodam em `--dump`, que não executa o `io_proc`.** Mudança no callback precisa de
+  teste direto em `playback.rs`, com um `AudioBufferList` sintético.
+- **Faixa sem perda tem o ffmpeg como oráculo; faixa com perda, o `afconvert`.** O decodificador de AAC
+  e MP3 do ffmpeg difere do da Apple nos últimos bits.

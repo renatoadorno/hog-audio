@@ -1,13 +1,55 @@
+# Hog Audio
+
+Player de música para macOS. O core em Rust (`rust/`) toca o áudio e segura o device; o app em
+SwiftUI (`apps/player/`) mostra e comanda. Os dois se falam por uniffi. Cada pasta tem o próprio
+`CLAUDE.md`, com as regras da stack.
+
+## Onde ler
+
+- `GLOSSARY.md`: os termos do domínio. Leia antes de nomear um conceito em código, tela ou doc.
+- `docs/adr/`: as decisões e as alternativas descartadas. Leia as do assunto antes de mudar o desenho.
+  Se a mudança contradiz uma ADR, diga isso ao usuário antes de seguir.
+- `docs/ROADMAP.md`: o que vem a seguir e o que está fora do projeto. Leia antes de propor feature.
+- `docs/design/`: o design aprovado das telas. Leia antes de mexer na interface.
+
+## Invariantes
+
+- **O app nunca altera uma amostra do que o decodificador entrega.** A única exceção é o modo
+  afinado, ligado pelo ouvinte (ADR 0003 e 0004). Volume se muda no hardware, nunca no sinal.
+- **A tela só diz bit-perfect quando é.** Faixa com perda, modo compartilhado e modo afinado nunca
+  são.
+- **O IOProc roda em tempo real:** só copia memória e usa atômicos. Alocar, travar ou imprimir ali
+  falha no ouvido, não no teste.
+- **Pela fronteira uniffi passam só controle e estado,** nunca áudio.
+- **O app fica fora da sandbox,** porque o hog mode não funciona dentro dela.
+
+## Comandos
+
+- `make fixtures`: gera os áudios de teste. Rode uma vez num clone novo, antes dos testes.
+- `make test`: o gate de toda mudança. Junta fmt, clippy, testes Rust e testes Swift.
+- `make verify*`: as provas de bit-perfect. Rode todas quando a mudança toca o caminho do áudio; o uso
+  está no comentário de cada alvo no `Makefile`.
+- `make hw-test`: os testes no device de verdade. Leva uns 4 minutos.
+- `make app`: monta o `.app` sem instalar.
+
+**`make verify*`, `make hw-test` e a CLI tocando tomam a saída de áudio do Mac.** Peça ao usuário
+antes de rodar, com o fone plugado, o volume baixo e o app fechado. O `--info` da CLI não toma nada.
+
+## Testes
+
+Um teste novo só vale depois de visto reprovando: contra um stub ou com o código sabotado de
+propósito. Neste projeto, testes que não conseguiam reprovar já esconderam defeito.
+
+## Documentação
+
+- **Decisão que vale para o futuro:** ADR em `docs/adr/`, com o próximo número da sequência.
+- **Spec e plano:** ficam em `docs/superpowers/` só enquanto o trabalho está aberto. O PR que o
+  conclui leva a decisão para uma ADR, a pendência para uma issue, e apaga a spec e o plano.
+- **ROADMAP:** o PR que entrega um item o atualiza.
+- **READMEs:** `README.md` (inglês) e `README.pt-BR.md` mudam juntos.
+
 ## Agent skills
 
-### Issue tracker
-
-As issues deste repositório são acompanhadas no GitHub Issues via `gh`. Veja `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-O projeto usa os cinco labels canônicos de triagem. Veja `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-O projeto usa documentação de domínio multi-context. Veja `docs/agents/domain.md`.
+- **Issues:** GitHub Issues, pela CLI `gh`. Veja `docs/agents/issue-tracker.md`.
+- **Labels de triagem:** os cinco canônicos. Veja `docs/agents/triage-labels.md`.
+- **Domínio:** contexto único, com `GLOSSARY.md` na raiz e ADRs em `docs/adr/`.
