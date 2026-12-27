@@ -13,8 +13,8 @@
 # não depende desta ferramenta — só regenerar depois de mexer no SVG.
 set -euo pipefail
 
-SVG="${1:-logos/hog-icon-dark.svg}"
-DEST="${2:-apps/player/Resources/AppIcon.icns}"
+SVG="${1:-assets/brand/hog-icon-dark.svg}"
+DEST="${2:-apps/macos/Resources/AppIcon.icns}"
 
 command -v rsvg-convert >/dev/null || { echo "falta rsvg-convert (brew install librsvg)"; exit 1; }
 test -f "$SVG" || { echo "svg não encontrado: $SVG"; exit 1; }
