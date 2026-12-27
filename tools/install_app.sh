@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SOURCE="$ROOT/apps/player/HogAudio.app"
+SOURCE="$ROOT/apps/macos/HogAudio.app"
 INSTALL_DIR="${HOG_AUDIO_INSTALL_DIR:-/Applications}"
 DEST="$INSTALL_DIR/HogAudio.app"
 OPEN_APP="${OPEN_APP:-1}"

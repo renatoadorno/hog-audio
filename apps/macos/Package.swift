@@ -2,7 +2,7 @@
 import PackageDescription
 
 // Caminho relativo ao diretório do pacote: verificado que o SPM resolve corretamente.
-let rustLib = "../../rust/target/release"
+let rustLib = "../../core/target/release"
 
 let linkRust: [LinkerSetting] = [
     .unsafeFlags(["-L\(rustLib)", "-lhog_audio"]),

@@ -13,7 +13,7 @@
 # e o `make verify` — que compara contra o PCM que o próprio ffmpeg extrai — o denuncia.
 set -euo pipefail
 
-DEST="${1:-testdata}"
+DEST="${1:-core/testdata}"
 FORCE="${FORCE:-0}"
 
 TMP="$(mktemp -d)"

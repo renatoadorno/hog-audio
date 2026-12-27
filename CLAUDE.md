@@ -1,7 +1,7 @@
 # Hog Audio
 
-Player de música para macOS. O core em Rust (`rust/`) toca o áudio e segura o device; o app em
-SwiftUI (`apps/player/`) mostra e comanda. Os dois se falam por uniffi. Cada pasta tem o próprio
+Player de música para macOS. O core em Rust (`core/`) toca o áudio e segura o device; o app em
+SwiftUI (`apps/macos/`) mostra e comanda. Os dois se falam por uniffi. Cada pasta tem o próprio
 `CLAUDE.md`, com as regras da stack.
 
 ## Onde ler

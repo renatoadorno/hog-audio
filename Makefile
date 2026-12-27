@@ -1,8 +1,8 @@
 # Orquestra o core Rust, o app Swift e as provas de bit-perfect.
-RUST_BIN  := rust/target/release/hog-audio
-FFI_DIR   := apps/player/Sources/HogAudioFFI
-BIND_DIR  := apps/player/Sources/HogAudioBindings
-APP_DIR   := apps/player/HogAudio.app
+RUST_BIN  := core/target/release/hog-audio
+FFI_DIR   := apps/macos/Sources/HogAudioFFI
+BIND_DIR  := apps/macos/Sources/HogAudioBindings
+APP_DIR   := apps/macos/HogAudio.app
 INSTALL_DIR ?= /Applications
 OPEN_APP   ?= 1
 
@@ -14,32 +14,32 @@ OPEN_APP   ?= 1
 all: rust
 
 rust:
-	@cd rust && cargo build --release
+	@cd core && cargo build --release
 
 # Formatação e clippy são gate, não sugestão. O `unsafe` do HAL e do IOProc é onde moram os
 # defeitos caros deste projeto, e o clippy é a única ferramenta que os lê antes do usuário
 # ouvir o resultado — `not_unsafe_ptr_arg_deref` existe exatamente para esta classe de código.
 fmt:
-	@cd rust && cargo fmt
+	@cd core && cargo fmt
 
 fmt-check:
-	@cd rust && cargo fmt --check
+	@cd core && cargo fmt --check
 
 lint:
-	@cd rust && cargo clippy --all-targets -- -D warnings
+	@cd core && cargo clippy --all-targets -- -D warnings
 
 rust-test:
-	@cd rust && cargo test
+	@cd core && cargo test
 
 # Os testes de hardware tomam o device de saída de verdade. Em paralelo eles disputam o mesmo
 # device e reprovam sem que haja defeito, então rodam em série.
 hw-test:
-	@cd rust && cargo test -- --ignored --test-threads=1
+	@cd core && cargo test -- --ignored --test-threads=1
 
 # Os bindings são gerados a partir da staticlib, então o .app não precisa embarcar dylib.
 bindings: rust
 	@mkdir -p $(FFI_DIR)/include $(BIND_DIR)
-	@cd rust && cargo run -q --release --bin uniffi-bindgen -- \
+	@cd core && cargo run -q --release --bin uniffi-bindgen -- \
 	  generate --library target/release/libhog_audio.a \
 	  --language swift --out-dir /tmp/hog_bindings
 	@cp /tmp/hog_bindings/hog_audioFFI.h $(FFI_DIR)/include/
@@ -49,7 +49,7 @@ bindings: rust
 	@echo "bindings gerados em $(FFI_DIR) e $(BIND_DIR)"
 
 swift-test: bindings
-	@cd apps/player && swift test
+	@cd apps/macos && swift test
 
 test: fmt-check lint rust-test swift-test
 
@@ -59,7 +59,7 @@ test: fmt-check lint rust-test swift-test
 fixtures:
 	@./tools/make_fixtures.sh
 
-# make verify FILE=testdata/t96_24.flac BITS=24
+# make verify FILE=core/testdata/t96_24.flac BITS=24
 # Compara os bytes que o player entregaria ao IOProc com o PCM que o ffmpeg extrai do mesmo
 # arquivo. O ffmpeg é o oráculo: é ele que torna a prova independente deste código.
 verify: rust
@@ -68,7 +68,7 @@ verify: rust
 	@./$(RUST_BIN) --dump /tmp/hog_rust.raw "$(FILE)"
 	@python3 tools/verify_bitperfect.py /tmp/hog_ref.raw /tmp/hog_rust.raw --bits $(BITS)
 
-# make verify-pause FILE=testdata/t96_24.flac
+# make verify-pause FILE=core/testdata/t96_24.flac
 # O pause não pode descartar nem duplicar bytes do ring buffer: o dump com uma pausa
 # injetada no meio tem de sair idêntico ao dump sem pausa.
 verify-pause: rust
@@ -80,7 +80,7 @@ verify-pause: rust
 	@cmp /tmp/hog_sem_pausa.raw /tmp/hog_com_pausa.raw \
 	  && echo "pause: fluxo idêntico com e sem pausa"
 
-# make verify-volume FILE=testdata/t96_24.flac
+# make verify-volume FILE=core/testdata/t96_24.flac
 # O volume é aplicado no device, nunca nas amostras que o dump grava. O modo dump adquire o
 # device e aplica o volume de verdade, mas não registra o AudioDeviceIOProc: um ganho aplicado
 # dentro do callback de reprodução passaria despercebido por este teste (ver README).
@@ -93,7 +93,7 @@ verify-volume: rust
 	@cmp /tmp/hog_vol20.raw /tmp/hog_vol90.raw \
 	  && echo "volume: amostras idênticas a 20% e 90%"
 
-# make verify-lossy FILE=testdata/t44_aac.m4a
+# make verify-lossy FILE=core/testdata/t44_aac.m4a
 # Na faixa com perda o ffmpeg não serve de oráculo: o decodificador de AAC e MP3 dele difere do
 # da Apple nos últimos bits. O afconvert usa o mesmo decodificador da Apple por outra ferramenta,
 # então bater byte a byte prova que o app não acrescentou nada depois do decodificador. O ffmpeg
@@ -107,8 +107,8 @@ verify-lossy: rust
 	@cmp /tmp/hog_lossy_ref.raw /tmp/hog_lossy.raw \
 	  && echo "com perda: o dump é idêntico ao que o decodificador da Apple entrega"
 
-# make verify-seek FILE=testdata/t96_24.flac BITS=24 [START=100003]
-# make verify-seek FILE=testdata/t44_aac.m4a [START=100003]
+# make verify-seek FILE=core/testdata/t96_24.flac BITS=24 [START=100003]
+# make verify-seek FILE=core/testdata/t44_aac.m4a [START=100003]
 # O dump que parte de um frame tem de ser a referência inteira cortada no mesmo frame. Sem perda
 # (com BITS), o oráculo é o ffmpeg, como no verify; com perda (sem BITS), o afconvert, como no
 # verify-lossy. Um seek deslocado diverge até o fim, e a divergência de aquecimento do
@@ -129,7 +129,7 @@ verify-seek: rust
 	python3 tools/verify_seek.py /tmp/hog_seek_ref.raw /tmp/hog_seek.raw \
 	  --start $(START) --channels $$canais --reference-format $$formato
 
-# make verify-shared FILE=testdata/t96_24.flac
+# make verify-shared FILE=core/testdata/t96_24.flac
 # O compartilhado usa o mesmo IOProc, ring e produtora do exclusivo, só sem tomar o hog: até o
 # callback, os bytes têm de ser os mesmos. A prova para no callback; que o mixer do macOS não
 # altere nada depois dele é hipótese (ADR 0005).
@@ -155,11 +155,11 @@ play: rust
 # Monta o .app: sem Info.plist o macOS trata o binário como processo de segundo plano e
 # ele nunca abre janela nem recebe foco de teclado.
 app: bindings
-	@cd apps/player && swift build -c release
+	@cd apps/macos && swift build -c release
 	@mkdir -p $(APP_DIR)/Contents/MacOS $(APP_DIR)/Contents/Resources
-	@cp apps/player/Resources/Info.plist $(APP_DIR)/Contents/Info.plist
-	@cp apps/player/Resources/AppIcon.icns $(APP_DIR)/Contents/Resources/
-	@cp apps/player/.build/release/HogPlayer $(APP_DIR)/Contents/MacOS/HogAudio
+	@cp apps/macos/Resources/Info.plist $(APP_DIR)/Contents/Info.plist
+	@cp apps/macos/Resources/AppIcon.icns $(APP_DIR)/Contents/Resources/
+	@cp apps/macos/.build/release/HogPlayer $(APP_DIR)/Contents/MacOS/HogAudio
 	@echo "app montado em $(APP_DIR)"
 
 # Builda e instala em /Applications. O mesmo alvo serve para a primeira instalação e para
@@ -179,4 +179,4 @@ run-app: app
 	@$(APP_DIR)/Contents/MacOS/HogAudio "$(FILE)"
 
 clean:
-	@rm -rf rust/target apps/player/.build $(APP_DIR)
+	@rm -rf core/target apps/macos/.build $(APP_DIR)

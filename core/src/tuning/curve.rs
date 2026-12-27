@@ -346,7 +346,7 @@ mod curva_versionada {
     use super::*;
 
     fn dourada() -> Curve {
-        let path = "../curves/dourada.curve";
+        let path = "../assets/curves/golden.curve";
         let text = std::fs::read_to_string(path)
             .unwrap_or_else(|e| panic!("não consegui ler {path}: {e}"));
         parse(&text).expect("a curva versionada deveria ser válida")

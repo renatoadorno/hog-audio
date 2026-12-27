@@ -9,14 +9,14 @@
 //! (`tests/volume_latency.rs`) não enxerga o que é compilado só para os testes internos — e
 //! uma política que não alcança todos os testes não é uma política.
 
-/// Caminho de uma fixture a partir de `rust/`, que é de onde o `cargo test` roda.
+/// Caminho de uma fixture a partir de `core/`, que é de onde o `cargo test` roda.
 ///
 /// # Panics
 ///
 /// Se o arquivo não existir. É deliberado: um teste que depende de fixture e não a encontra
 /// tem de reprovar, nunca passar por omissão.
 pub fn path(name: &str) -> String {
-    let path = format!("../testdata/{name}");
+    let path = format!("testdata/{name}");
     assert!(
         std::path::Path::new(&path).exists(),
         "fixture ausente: {path}\nrode `make fixtures` na raiz do repositório para gerá-la"
