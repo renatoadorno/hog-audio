@@ -180,9 +180,9 @@ pub fn request_applies(request_uid: Option<&str>, device_uid: &str) -> bool {
 mod tests {
     use super::*;
 
-    const EU: i32 = 4242;
+    const OWN_PID: i32 = 4242;
 
-    fn formato(sample_rate: f64) -> PhysicalFormat {
+    fn format(sample_rate: f64) -> PhysicalFormat {
         PhysicalFormat {
             sample_rate,
             format_id: coreaudio_sys::kAudioFormatLinearPCM,
@@ -195,39 +195,39 @@ mod tests {
 
     fn base() -> Baseline {
         Baseline {
-            pid: EU,
+            pid: OWN_PID,
             nominal_rate: 96_000.0,
-            physical: formato(96_000.0),
+            physical: format(96_000.0),
         }
     }
 
-    fn tudo_certo() -> LiveSignals {
+    fn all_good() -> LiveSignals {
         LiveSignals {
             alive: Some(true),
-            hog_owner: Some(EU),
+            hog_owner: Some(OWN_PID),
             nominal_rate: Some(96_000.0),
-            physical: Some(formato(96_000.0)),
+            physical: Some(format(96_000.0)),
         }
     }
 
     #[test]
     fn device_igual_ao_da_aquisicao_nao_e_problema() {
-        assert_eq!(verdict(&tudo_certo(), &base()), None);
+        assert_eq!(verdict(&all_good(), &base()), None);
     }
 
     #[test]
     fn device_que_morreu_ou_nao_responde_foi_desconectado() {
         let morto = LiveSignals {
             alive: Some(false),
-            ..tudo_certo()
+            ..all_good()
         };
         let mudo = LiveSignals {
             alive: None,
-            ..tudo_certo()
+            ..all_good()
         };
         let sem_hog_legivel = LiveSignals {
             hog_owner: None,
-            ..tudo_certo()
+            ..all_good()
         };
         assert_eq!(verdict(&morto, &base()), Some(Problem::Disconnected));
         assert_eq!(verdict(&mudo, &base()), Some(Problem::Disconnected));
@@ -243,7 +243,7 @@ mod tests {
             alive: Some(false),
             hog_owner: Some(99),
             nominal_rate: Some(44_100.0),
-            physical: Some(formato(44_100.0)),
+            physical: Some(format(44_100.0)),
         };
         assert_eq!(verdict(&tudo_errado, &base()), Some(Problem::Disconnected));
     }
@@ -252,11 +252,11 @@ mod tests {
     fn hog_de_outro_processo_ou_de_ninguem_foi_perdido() {
         let outro = LiveSignals {
             hog_owner: Some(99),
-            ..tudo_certo()
+            ..all_good()
         };
         let ninguem = LiveSignals {
             hog_owner: Some(-1),
-            ..tudo_certo()
+            ..all_good()
         };
         assert_eq!(
             verdict(&outro, &base()),
@@ -272,17 +272,17 @@ mod tests {
     fn rate_ou_formato_diferente_da_aquisicao_mudou_por_fora() {
         let rate = LiveSignals {
             nominal_rate: Some(44_100.0),
-            ..tudo_certo()
+            ..all_good()
         };
-        let mut bits = formato(96_000.0);
+        let mut bits = format(96_000.0);
         bits.bits_per_channel = 24;
         let formato_fisico = LiveSignals {
             physical: Some(bits),
-            ..tudo_certo()
+            ..all_good()
         };
         let ilegivel = LiveSignals {
             physical: None,
-            ..tudo_certo()
+            ..all_good()
         };
         assert_eq!(verdict(&rate, &base()), Some(Problem::FormatChanged));
         assert_eq!(
@@ -296,8 +296,8 @@ mod tests {
     fn rate_com_ruido_de_ponto_flutuante_continua_igual() {
         let quase = LiveSignals {
             nominal_rate: Some(96_000.000_1),
-            physical: Some(formato(96_000.000_1)),
-            ..tudo_certo()
+            physical: Some(format(96_000.000_1)),
+            ..all_good()
         };
         assert_eq!(verdict(&quase, &base()), None);
     }
@@ -326,46 +326,43 @@ mod tests {
         }
     }
 
-    fn base_compartilhada() -> SharedBaseline {
+    fn shared_base() -> SharedBaseline {
         SharedBaseline {
             nominal_rate: 96_000.0,
-            physical: formato(96_000.0),
+            physical: format(96_000.0),
         }
     }
 
     /// No compartilhado ninguém tem o hog: é o estado normal, e não a perda.
-    fn compartilhado_certo() -> LiveSignals {
+    fn shared_all_good() -> LiveSignals {
         LiveSignals {
             hog_owner: Some(-1),
-            ..tudo_certo()
+            ..all_good()
         }
     }
 
     #[test]
     fn compartilhado_igual_a_base_e_sem_dono_do_hog_nao_e_problema() {
-        assert_eq!(
-            shared_verdict(&compartilhado_certo(), &base_compartilhada()),
-            None
-        );
+        assert_eq!(shared_verdict(&shared_all_good(), &shared_base()), None);
     }
 
     #[test]
     fn compartilhado_com_device_morto_ou_mudo_foi_desconectado() {
         let morto = LiveSignals {
             alive: Some(false),
-            ..compartilhado_certo()
+            ..shared_all_good()
         };
         let sem_resposta = LiveSignals {
             alive: None,
-            ..compartilhado_certo()
+            ..shared_all_good()
         };
         let sem_hog_legivel = LiveSignals {
             hog_owner: None,
-            ..compartilhado_certo()
+            ..shared_all_good()
         };
         for sinais in [morto, sem_resposta, sem_hog_legivel] {
             assert_eq!(
-                shared_verdict(&sinais, &base_compartilhada()),
+                shared_verdict(&sinais, &shared_base()),
                 Some(Problem::Disconnected),
                 "{sinais:?}"
             );
@@ -376,10 +373,10 @@ mod tests {
     fn compartilhado_com_o_hog_de_outro_processo_foi_perdido() {
         let tomado = LiveSignals {
             hog_owner: Some(99),
-            ..compartilhado_certo()
+            ..shared_all_good()
         };
         assert_eq!(
-            shared_verdict(&tomado, &base_compartilhada()),
+            shared_verdict(&tomado, &shared_base()),
             Some(Problem::HogLost { owner: 99 })
         );
     }
@@ -388,21 +385,21 @@ mod tests {
     fn compartilhado_com_rate_ou_formato_diferente_da_base_teve_o_rate_trocado() {
         let rate = LiveSignals {
             nominal_rate: Some(44_100.0),
-            ..compartilhado_certo()
+            ..shared_all_good()
         };
-        let mut bits = formato(96_000.0);
+        let mut bits = format(96_000.0);
         bits.bits_per_channel = 24;
         let formato_fisico = LiveSignals {
             physical: Some(bits),
-            ..compartilhado_certo()
+            ..shared_all_good()
         };
         let ilegivel = LiveSignals {
             nominal_rate: None,
-            ..compartilhado_certo()
+            ..shared_all_good()
         };
         for sinais in [rate, formato_fisico, ilegivel] {
             assert_eq!(
-                shared_verdict(&sinais, &base_compartilhada()),
+                shared_verdict(&sinais, &shared_base()),
                 Some(Problem::RateChanged),
                 "{sinais:?}"
             );
@@ -415,18 +412,18 @@ mod tests {
             alive: Some(false),
             hog_owner: Some(99),
             nominal_rate: Some(44_100.0),
-            physical: Some(formato(44_100.0)),
+            physical: Some(format(44_100.0)),
         };
         let hog_e_rate = LiveSignals {
             alive: Some(true),
             ..tudo_errado
         };
         assert_eq!(
-            shared_verdict(&tudo_errado, &base_compartilhada()),
+            shared_verdict(&tudo_errado, &shared_base()),
             Some(Problem::Disconnected)
         );
         assert_eq!(
-            shared_verdict(&hog_e_rate, &base_compartilhada()),
+            shared_verdict(&hog_e_rate, &shared_base()),
             Some(Problem::HogLost { owner: 99 })
         );
     }
@@ -435,10 +432,10 @@ mod tests {
     fn compartilhado_com_ruido_de_ponto_flutuante_no_rate_continua_igual() {
         let quase = LiveSignals {
             nominal_rate: Some(96_000.000_1),
-            physical: Some(formato(96_000.000_1)),
-            ..compartilhado_certo()
+            physical: Some(format(96_000.000_1)),
+            ..shared_all_good()
         };
-        assert_eq!(shared_verdict(&quase, &base_compartilhada()), None);
+        assert_eq!(shared_verdict(&quase, &shared_base()), None);
     }
 
     #[test]

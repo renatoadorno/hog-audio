@@ -345,7 +345,7 @@ mod tests {
 mod curva_versionada {
     use super::*;
 
-    fn dourada() -> Curve {
+    fn golden() -> Curve {
         let path = "../assets/curves/golden.curve";
         let text = std::fs::read_to_string(path)
             .unwrap_or_else(|e| panic!("não consegui ler {path}: {e}"));
@@ -354,7 +354,7 @@ mod curva_versionada {
 
     #[test]
     fn dourada_cobre_a_banda_audivel_inteira() {
-        let c = dourada();
+        let c = golden();
         let pontos = c.points();
 
         assert!(
@@ -370,7 +370,7 @@ mod curva_versionada {
     /// que define o timbre, não a altura absoluta.
     #[test]
     fn dourada_normalizada_so_atenua() {
-        let n = dourada().normalized();
+        let n = golden().normalized();
 
         for p in n.points() {
             assert!(p.db <= 1e-9, "ganho positivo em {} Hz: {} dB", p.hz, p.db);
@@ -384,7 +384,7 @@ mod curva_versionada {
     /// O relevo que se ouve: o grave sobe ~13 dB sobre 1 kHz, e a presença de 3 kHz, ~10,6 dB.
     #[test]
     fn dourada_mantem_o_relevo_depois_do_preamp() {
-        let c = dourada();
+        let c = golden();
         let n = c.normalized();
 
         assert!((c.preamp_db() - -12.6).abs() < 0.05);

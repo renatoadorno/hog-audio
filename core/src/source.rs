@@ -372,7 +372,7 @@ mod tests {
     }
 
     /// O formato de entrega deste Mac: float32 intercalado, no rate do arquivo.
-    fn entrega_float32(source: &AudioSource) -> AudioStreamBasicDescription {
+    fn float32_delivery(source: &AudioSource) -> AudioStreamBasicDescription {
         let format = source.format();
         AudioStreamBasicDescription {
             mSampleRate: format.sample_rate,
@@ -387,41 +387,41 @@ mod tests {
         }
     }
 
-    /// Abre o arquivo pronto para ler, posicionado em `inicio` quando há um.
-    fn aberto_em(nome: &str, inicio: Option<i64>) -> (AudioSource, usize) {
-        let mut source = AudioSource::open(&crate::fixtures::path(nome)).expect("abrir");
-        let entrega = entrega_float32(&source);
-        source.set_client_format(&entrega).expect("formato");
-        if let Some(frame) = inicio {
+    /// Abre o arquivo pronto para ler, posicionado em `start` quando há um.
+    fn opened_at(name: &str, start: Option<i64>) -> (AudioSource, usize) {
+        let mut source = AudioSource::open(&crate::fixtures::path(name)).expect("abrir");
+        let delivery = float32_delivery(&source);
+        source.set_client_format(&delivery).expect("formato");
+        if let Some(frame) = start {
             source.seek(frame).expect("seek");
         }
-        (source, entrega.mBytesPerFrame as usize)
+        (source, delivery.mBytesPerFrame as usize)
     }
 
-    fn ler_ate_o_fim(source: &mut AudioSource, bytes_por_frame: usize) -> Vec<u8> {
-        let mut tudo = Vec::new();
-        let mut bloco = vec![0u8; 4096 * bytes_por_frame];
+    fn read_to_end(source: &mut AudioSource, bytes_per_frame: usize) -> Vec<u8> {
+        let mut all = Vec::new();
+        let mut block = vec![0u8; 4096 * bytes_per_frame];
         loop {
-            let frames = source.read(&mut bloco, 4096) as usize;
+            let frames = source.read(&mut block, 4096) as usize;
             if frames == 0 {
-                return tudo;
+                return all;
             }
-            tudo.extend_from_slice(&bloco[..frames * bytes_por_frame]);
+            all.extend_from_slice(&block[..frames * bytes_per_frame]);
         }
     }
 
-    /// Frames de `cortado` que diferem do trecho de `inteiro` a partir de `inicio`.
-    fn frames_divergentes(
-        inteiro: &[u8],
-        cortado: &[u8],
-        inicio: usize,
-        bytes_por_frame: usize,
+    /// Frames de `cut` que diferem do trecho de `whole` a partir de `start`.
+    fn diverging_frames(
+        whole: &[u8],
+        cut: &[u8],
+        start: usize,
+        bytes_per_frame: usize,
     ) -> Vec<usize> {
-        let referencia = &inteiro[inicio * bytes_por_frame..];
-        assert_eq!(referencia.len(), cortado.len(), "o seek mudou a duração");
-        referencia
-            .chunks(bytes_por_frame)
-            .zip(cortado.chunks(bytes_por_frame))
+        let reference = &whole[start * bytes_per_frame..];
+        assert_eq!(reference.len(), cut.len(), "o seek mudou a duração");
+        reference
+            .chunks(bytes_per_frame)
+            .zip(cut.chunks(bytes_per_frame))
             .enumerate()
             .filter(|(_, (a, b))| a != b)
             .map(|(frame, _)| frame)
@@ -431,15 +431,15 @@ mod tests {
     #[test]
     fn seek_no_flac_entrega_o_mesmo_que_ler_do_inicio_e_pular() {
         const INICIO: i64 = 100_003;
-        let (mut inteiro, bytes_por_frame) = aberto_em("t44_16.flac", None);
-        let (mut cortado, _) = aberto_em("t44_16.flac", Some(INICIO));
+        let (mut inteiro, bytes_por_frame) = opened_at("t44_16.flac", None);
+        let (mut cortado, _) = opened_at("t44_16.flac", Some(INICIO));
 
-        let tudo = ler_ate_o_fim(&mut inteiro, bytes_por_frame);
-        let resto = ler_ate_o_fim(&mut cortado, bytes_por_frame);
+        let tudo = read_to_end(&mut inteiro, bytes_por_frame);
+        let resto = read_to_end(&mut cortado, bytes_por_frame);
 
         assert!(!resto.is_empty());
         assert_eq!(
-            frames_divergentes(&tudo, &resto, INICIO as usize, bytes_por_frame),
+            diverging_frames(&tudo, &resto, INICIO as usize, bytes_por_frame),
             Vec::<usize>::new()
         );
     }
@@ -451,14 +451,14 @@ mod tests {
     fn seek_com_perda_entrega_o_mesmo_que_ler_do_inicio_e_pular() {
         const INICIO: i64 = 100_003;
         for nome in ["t44_aac.m4a", "t44_mp3.mp3"] {
-            let (mut inteiro, bytes_por_frame) = aberto_em(nome, None);
-            let (mut cortado, _) = aberto_em(nome, Some(INICIO));
+            let (mut inteiro, bytes_por_frame) = opened_at(nome, None);
+            let (mut cortado, _) = opened_at(nome, Some(INICIO));
 
-            let tudo = ler_ate_o_fim(&mut inteiro, bytes_por_frame);
-            let resto = ler_ate_o_fim(&mut cortado, bytes_por_frame);
+            let tudo = read_to_end(&mut inteiro, bytes_por_frame);
+            let resto = read_to_end(&mut cortado, bytes_por_frame);
 
             assert_eq!(
-                frames_divergentes(&tudo, &resto, INICIO as usize, bytes_por_frame),
+                diverging_frames(&tudo, &resto, INICIO as usize, bytes_por_frame),
                 Vec::<usize>::new(),
                 "{nome}"
             );
@@ -467,7 +467,7 @@ mod tests {
 
     #[test]
     fn seek_alem_do_fim_e_recusado() {
-        let (mut source, _) = aberto_em("t44_16.flac", None);
+        let (mut source, _) = opened_at("t44_16.flac", None);
         let total = source.total_frames();
 
         assert!(source.seek(total + 1).is_err());
