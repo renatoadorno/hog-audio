@@ -1180,9 +1180,10 @@ impl Drop for HoggedDevice {
 
 #[cfg(test)]
 pub(crate) mod testing {
-    /// Todo teste de hardware começa por aqui. Depois que o teste anterior solta o hog, o macOS
-    /// leva alguns milissegundos para devolver a saída padrão ao device; quem a lê nesse
-    /// intervalo testa outro hardware, com outros rates.
+    /// Todo teste de hardware da lib começa por aqui; os de `tests/` chamam direto
+    /// `settled_default_output`. Depois que o teste anterior solta o hog, o macOS leva alguns
+    /// milissegundos para devolver a saída padrão ao device; quem a lê nesse intervalo testa
+    /// outro hardware, com outros rates. Garante só que ela parou de mudar, não qual device é.
     pub(crate) fn wait_for_settled_output() {
         assert!(
             super::settled_default_output(None).is_some(),

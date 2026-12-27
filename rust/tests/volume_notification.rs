@@ -19,7 +19,7 @@
 use std::time::{Duration, Instant};
 
 use coreaudio_sys::*;
-use hog_audio::device::{HoggedDevice, query_default_output_device};
+use hog_audio::device::{HoggedDevice, query_default_output_device, settled_default_output};
 use hog_audio::device_watch::{Watched, watch};
 use hog_audio::ffi::{get_property, property_address, set_property};
 
@@ -141,6 +141,10 @@ fn wait_rate(device: AudioObjectID, target: f64) {
 #[test]
 #[ignore = "experimento: toma o device de saída por alguns minutos"]
 fn escrita_de_volume_descartada_gera_notificacao() {
+    assert!(
+        settled_default_output(None).is_some(),
+        "a saída padrão não assentou"
+    );
     let device = query_default_output_device().expect("device");
     assert!(
         device.volume >= 0.0,
