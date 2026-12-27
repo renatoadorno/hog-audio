@@ -23,6 +23,13 @@ SwiftUI (`apps/macos/`) mostra e comanda. Os dois se falam por uniffi. Cada past
 - **Pela fronteira uniffi passam só controle e estado,** nunca áudio.
 - **O app fica fora da sandbox,** porque o hog mode não funciona dentro dela.
 
+## Idioma
+
+- **Em inglês:** os identificadores de produção e dos helpers de teste, com seus campos, parâmetros e
+  variáveis.
+- **Em pt-BR:** os comentários, os textos da tela e o nome da função de teste, que é uma frase sobre o
+  comportamento (`volume_mudado_por_fora_e_adotado_para_a_proxima_faixa`).
+
 ## Comandos
 
 - `make fixtures`: gera os áudios de teste. Rode uma vez num clone novo, antes dos testes.
