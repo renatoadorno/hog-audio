@@ -5,8 +5,8 @@ Data: 2026-12-27. Base: `2dc4018`.
 Reorganiza o repo para a biblioteca, as playlists e o streaming entrarem sobre fronteiras claras.
 **Nenhum comportamento muda:** o app toca, mostra e recusa exatamente o que faz hoje.
 
-Segue o `feedback-monorepo-hog-audio.md` e os padrões que ele cita (monorepo, Rust, Swift e
-restrições). Onde o plano se afasta deles, o motivo está em [Desvios](#desvios-do-feedback).
+Segue o `feedback-monorepo-hog-audio.md`, guardado fora do repo, e os padrões que ele cita
+(monorepo, Rust, Swift e restrições). Onde o plano se afasta deles, o motivo está em [Desvios](#desvios-do-feedback).
 
 ## Decisões
 
