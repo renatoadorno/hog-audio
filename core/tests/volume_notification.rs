@@ -140,6 +140,10 @@ fn wait_rate(device: AudioObjectID, target: f64) {
 
 #[test]
 #[ignore = "experimento: toma o device de saída por alguns minutos"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "é um experimento só, com os dois casos medidos no mesmo ciclo"
+)]
 fn escrita_de_volume_descartada_gera_notificacao() {
     assert!(
         settled_default_output(None).is_some(),

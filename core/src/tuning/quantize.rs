@@ -144,6 +144,10 @@ impl Quantizer {
             let scaled = f64::from(sample) * scale + self.noise.tpdf();
             let rounded = scaled.round();
             let limited = rounded.clamp(min, max);
+            #[expect(
+                clippy::float_cmp,
+                reason = "a igualdade exata é a pergunta: o `clamp` mudou o valor?"
+            )]
             if limited != rounded {
                 self.clipped += 1;
             }

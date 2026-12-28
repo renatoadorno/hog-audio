@@ -87,12 +87,20 @@ fn describe_format(f: &AudioStreamBasicDescription) -> String {
 /// Sem esta linha não há como saber, olhando a saída, se o que tocou passou pelo filtro ou
 /// foi entregue byte a byte — e essa é a diferença que o projeto inteiro existe para tornar
 /// explícita.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "`lossy` é um fato lido da faixa, não uma opção"
+)]
 fn print_tuning_report(curve: Option<&Curve>, lossy: bool, mode: OutputMode) {
     println!("{}", tuning_line(curve, lossy, mode));
 }
 
 /// A faixa com perda nunca é chamada de bit-perfect, mesmo com o PCM do decodificador intacto
 /// (ADR 0004), e o modo compartilhado também não (ADR 0005).
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "`lossy` é um fato lido da faixa, não uma opção"
+)]
 fn tuning_line(curve: Option<&Curve>, lossy: bool, mode: OutputMode) -> String {
     match curve {
         None if mode == OutputMode::Shared => {
@@ -117,6 +125,10 @@ fn tuning_line(curve: Option<&Curve>, lossy: bool, mode: OutputMode) -> String {
 }
 
 /// No compartilhado o volume é o do sistema, e o teto não existe: quem pediu um precisa saber.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "diz se o ouvinte passou `--max-volume`"
+)]
 fn ceiling_notice(mode: OutputMode, ceiling_given: bool) -> Option<String> {
     (mode == OutputMode::Shared && ceiling_given)
         .then(|| "aviso    : --max-volume não tem efeito no compartilhado".to_string())
@@ -170,6 +182,10 @@ fn describe_volume_outcome(outcome: &VolumeOutcome) -> String {
 /// Espelha as linhas que a CLI sempre imprimiu para o volume: pedido explícito, teto que não
 /// precisou agir, teto que baixou o volume, teto que falhou ao baixar (não-fatal, mas o
 /// motivo não pode se perder), ou device sem controle algum.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "diz se o ouvinte passou `--volume`"
+)]
 fn print_volume_outcome(outcome: &VolumeOutcome, explicit_request: bool, ceiling: f64) {
     if let Some(warning) = &outcome.warning {
         println!("aviso    : {warning}");
@@ -260,6 +276,10 @@ struct Options {
     ceiling_given: bool,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "é um braço por opção da linha de comando"
+)]
 fn parse_args() -> Result<Options, i32> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options {
@@ -376,6 +396,10 @@ fn main() {
     std::process::exit(run());
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "é a CLI inteira em ordem, do argumento ao código de saída"
+)]
 fn run() -> i32 {
     for sig in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
         // SAFETY: `on_interrupt` tem a assinatura que o `signal` espera, existe o programa inteiro e

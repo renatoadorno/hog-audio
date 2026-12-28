@@ -150,6 +150,10 @@ fn read_bitrate_kbps(file: ExtAudioFileRef) -> Option<u32> {
 
 impl AudioSource {
     /// Devolve mensagem de erro; `Ok` em caso de sucesso.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "é uma sequência de chamadas ao Core Audio, cada uma com a própria limpeza"
+    )]
     pub fn open(path: &str) -> Result<Self, String> {
         let bytes = path.as_bytes();
         // SAFETY: `bytes` vive até a chamada voltar, e o tamanho passado é o dele. O alocador nulo é o
@@ -375,6 +379,11 @@ impl Drop for AudioSource {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::assert_is_empty,
+        reason = "as contagens são pequenas, e o `assert!` confere só que há dados"
+    )]
+
     use super::*;
 
     #[test]

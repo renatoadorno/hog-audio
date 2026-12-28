@@ -129,6 +129,10 @@ impl Processor {
         for frame in 0..frames {
             let value = self.scratch[frame].re + overlap.get(frame).copied().unwrap_or(0.0);
             let limited = value.clamp(-FULL_SCALE, FULL_SCALE);
+            #[expect(
+                clippy::float_cmp,
+                reason = "a igualdade exata é a pergunta: o `clamp` mudou o valor?"
+            )]
             if limited != value {
                 self.clipped += 1;
             }
@@ -175,6 +179,11 @@ impl Processor {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::unreadable_literal,
+        reason = "o ruído sai em `f32` de propósito, e as constantes são as do gerador, como publicadas"
+    )]
+
     use super::*;
     use crate::tuning::curve::parse;
     use crate::tuning::design::{DEFAULT_TAPS, design};

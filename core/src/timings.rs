@@ -68,6 +68,11 @@ impl TimingLog {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::unchecked_time_subtraction,
+        reason = "o relógio do teste já andou bem mais que 10 ms"
+    )]
+
     use super::*;
 
     #[test]

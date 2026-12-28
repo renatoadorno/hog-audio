@@ -101,6 +101,10 @@ impl std::fmt::Display for PlayerError {
 impl std::error::Error for PlayerError {}
 
 #[derive(uniffi::Object)]
+#[expect(
+    missing_debug_implementations,
+    reason = "guarda o `Engine`, que não implementa `Debug`"
+)]
 pub struct AudioPlayer {
     engine: Engine,
     commands: Mutex<()>,
@@ -163,6 +167,10 @@ impl AudioPlayer {
         let (current, len) = self.engine.queue_position();
         let elapsed = self.engine.status().elapsed_seconds();
         let action = on_navigate(current, len, elapsed, steps).ok_or_else(|| {
+            #[expect(
+                clippy::comparison_chain,
+                reason = "são três mensagens, uma por direção"
+            )]
             let message = if steps > 0 {
                 "já está na última faixa"
             } else if steps < 0 {
@@ -455,6 +463,10 @@ impl AudioPlayer {
         self.load_queue_index(index, was_playing, true)
     }
 
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "cada comando decide os dois: se toca depois de carregar e se para na falha"
+    )]
     fn load_queue_index(
         &self,
         index: usize,
@@ -544,6 +556,10 @@ fn track_format(track: LoadedTrack) -> TrackFormat {
 /// passa pelo `Engine` nem pelo lock de comandos, nunca toca no device e pode rodar em
 /// paralelo — é o que a fila usa para mostrar a qualidade de cada faixa.
 #[uniffi::export]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "o uniffi entrega a `String` por valor"
+)]
 pub fn probe_track(path: String) -> Result<TrackProbe, PlayerError> {
     let source = AudioSource::open(&path).map_err(|message| PlayerError::Load { message })?;
     let format = source.format();
@@ -560,6 +576,10 @@ pub fn probe_track(path: String) -> Result<TrackProbe, PlayerError> {
 /// Interpreta `35`, `35%` ou `-18dB` do mesmo jeito que a linha de comando, para a interface
 /// não precisar reimplementar a regra.
 #[uniffi::export]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "o uniffi entrega a `String` por valor"
+)]
 pub fn parse_volume_text(text: String) -> Option<f32> {
     let parsed: VolumeRequest = parse_volume(&text);
     if !parsed.valid || parsed.unit != VolumeUnit::Percent {

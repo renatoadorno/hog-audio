@@ -115,6 +115,10 @@ fn supported_rates_text(rates: &[SampleRateRange]) -> String {
         if same_rate(r.minimum, r.maximum) {
             out.push_str(&rate_text(r.minimum));
         } else {
+            #[expect(
+                clippy::format_push_string,
+                reason = "`write!` devolveria um `Result` que não tem como falhar"
+            )]
             out.push_str(&format!(
                 "{}-{}",
                 rate_text(r.minimum),
@@ -173,6 +177,10 @@ fn is_better(candidate: &PhysicalFormatDesc, current: &PhysicalFormatDesc) -> bo
 /// Decide se o arquivo pode ser reproduzido sem resample e sem perda de bits, e com qual
 /// formato físico. Nunca escolhe um formato que exija conversão destrutiva: quando não há
 /// caminho íntegro, devolve `play == false` com o motivo preenchido.
+#[expect(
+    clippy::too_many_lines,
+    reason = "cada recusa sai com o próprio motivo, na ordem em que é conferida"
+)]
 pub fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
     let mut d = Decision::default();
 
@@ -317,6 +325,12 @@ pub fn validate_interleaved_format(
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::assert_is_empty,
+        clippy::unreadable_literal,
+        reason = "os rates aparecem como na ficha do device, e o `assert!` confere só que há motivo"
+    )]
+
     use super::*;
 
     fn int_format(index: i32, rate: f64, bits: u32) -> PhysicalFormatDesc {

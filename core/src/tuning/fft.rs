@@ -127,6 +127,11 @@ fn transform(data: &mut [Complex], sign: f64) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::unreadable_literal,
+        reason = "os índices são pequenos, e as constantes são as do gerador, como publicadas"
+    )]
+
     use super::*;
 
     /// A definição da DFT, sem otimização nenhuma: o oráculo contra o qual a radix-2 responde.

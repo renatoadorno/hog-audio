@@ -31,6 +31,10 @@ pub struct TransitionError {
     pub message: &'static str,
 }
 
+#[expect(
+    clippy::match_same_arms,
+    reason = "cada braço é uma linha da tabela, e juntar os iguais esconderia a regra"
+)]
 pub fn next_state(current: PlayerState, command: Command) -> Result<PlayerState, TransitionError> {
     use Command::{DeviceLost, DeviceReleased, Load, Pause, Play, Stop};
     use PlayerState::{Failed, Finished, Idle, Loaded, Paused, Playing};

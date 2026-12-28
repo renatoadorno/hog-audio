@@ -51,6 +51,10 @@ fn device_gone(status: OSStatus) -> bool {
 /// Só se restaura rate, formato e volume de um device vivo e ainda nosso. Escrever num device
 /// que outro processo tomou mexeria no áudio dele; num device que sumiu, cada escrita só
 /// espera o teto.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "são fatos lidos do device, separados para a regra ter teste sem hardware"
+)]
 fn may_restore(hogged: bool, alive: bool, owner: Option<pid_t>, me: pid_t) -> bool {
     hogged && alive && owner == Some(me)
 }
@@ -58,6 +62,10 @@ fn may_restore(hogged: bool, alive: bool, owner: Option<pid_t>, me: pid_t) -> bo
 /// No compartilhado, a soltura final só devolve o rate original a um device vivo, sem dono do
 /// hog e ainda no rate que o player pôs: quem trocou o rate depois, como uma DAW, fez de
 /// propósito.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "são fatos lidos do device, separados para a regra ter teste sem hardware"
+)]
 fn may_restore_shared_rate(
     alive: bool,
     owner: Option<pid_t>,
@@ -264,6 +272,10 @@ pub fn query_default_output_device() -> Result<OutputDevice, String> {
 }
 
 /// Descreve um device de saída: o que ele aceita e como está agora.
+#[expect(
+    clippy::too_many_lines,
+    reason = "é uma leitura do HAL por campo, em sequência"
+)]
 pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
     let name = get_string_property(
         id,
@@ -463,6 +475,10 @@ pub fn live_signals(device: AudioObjectID, stream: AudioObjectID) -> LiveSignals
 
 /// Toma o device para uso exclusivo e trava rate e formato físico. O `Drop` devolve tudo ao
 /// estado anterior — inclusive quando a aquisição falha no meio do caminho.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "cada um é um fato independente sobre a posse do device"
+)]
 #[derive(Debug)]
 pub struct HoggedDevice {
     device_id: AudioObjectID,
@@ -585,6 +601,10 @@ impl HoggedDevice {
         self.stop_failed && self.destroy_failed
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a ordem hog, rate e formato se lê de cima a baixo"
+    )]
     pub fn acquire(
         &mut self,
         device: &OutputDevice,
@@ -749,6 +769,10 @@ impl HoggedDevice {
     /// hog e sem gravar formato nenhum. `physical` é o formato que a negociação escolheu, e o
     /// device tem de estar nele. Sem o hog, `restore` não escreve nada: a soltura deste device
     /// só para e destrói o IOProc.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a ordem das conferências antes de alimentar o device se lê de cima a baixo"
+    )]
     pub fn acquire_shared(
         &mut self,
         device: &OutputDevice,
@@ -1209,6 +1233,11 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::unchecked_time_subtraction,
+        reason = "os dois instantes vêm do mesmo relógio, em ordem"
+    )]
+
     use super::*;
 
     // Requerem hardware e tomam o device por 1-2 segundos: rodar com `mise run hw-test`. Em
@@ -1531,6 +1560,10 @@ mod tests {
 
     #[test]
     #[ignore = "toma o device de saída por um instante"]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a sequência toda é o cenário do defeito, e só faz sentido inteira"
+    )]
     fn acquire_ignora_nominal_rate_cacheado_e_le_o_hardware_ao_vivo() {
         testing::wait_for_settled_output();
         // Reproduz, no nível onde a correção mora, o bug mais grave da onda: `Engine::load()`

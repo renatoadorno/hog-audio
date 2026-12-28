@@ -44,6 +44,10 @@ unsafe impl Send for Playback {}
 /// tem de ser o `*mut Playback` registrado em `AudioDeviceCreateIOProcID`, vivo durante toda
 /// a chamada. Os testes deste módulo cumprem o mesmo contrato à mão, com um `AudioBufferList`
 /// sintético.
+#[expect(
+    clippy::too_many_lines,
+    reason = "o callback fica inteiro sob um `SAFETY` só, com os mesmos três invariantes"
+)]
 pub unsafe extern "C" fn io_proc(
     _device: AudioObjectID,
     _now: *const AudioTimeStamp,
@@ -144,6 +148,10 @@ pub unsafe extern "C" fn io_proc(
 }
 
 impl Playback {
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "`non_interleaved` é um fato lido do formato do device, não uma opção"
+    )]
     pub fn new(
         capacity_bytes: usize,
         client: &AudioStreamBasicDescription,

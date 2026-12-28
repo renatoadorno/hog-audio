@@ -136,6 +136,11 @@ pub fn apply_ceiling(current_scalar: f64, ceiling_scalar: f64) -> CeilingDecisio
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::assert_is_empty,
+        reason = "o `assert!` confere só que o texto existe"
+    )]
+
     use super::*;
 
     fn near(a: f64, b: f64) -> bool {

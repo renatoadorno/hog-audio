@@ -175,6 +175,10 @@ impl DeviceProbe for HalProbe {
     }
 }
 
+#[expect(
+    missing_debug_implementations,
+    reason = "nada imprime o engine, e implementar `Debug` muda o código de máquina do player"
+)]
 pub struct Engine {
     status: Arc<SharedStatus>,
     inner: Mutex<EngineInner>,
@@ -1040,6 +1044,10 @@ impl Engine {
     }
 
     /// `from_frame` é o frame do arquivo em que a produtora começa a ler.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "só o `--dump` passa falso, para percorrer este mesmo caminho sem o IOProc"
+    )]
     fn start_common(
         &self,
         inner: &mut EngineInner,
@@ -1058,6 +1066,14 @@ impl Engine {
         started
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a ordem da partida, e o que cada falha desfaz, se lê de cima a baixo"
+    )]
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "só o `--dump` passa falso, para percorrer este mesmo caminho sem o IOProc"
+    )]
     fn start_playback(
         &self,
         inner: &mut EngineInner,
@@ -1421,6 +1437,10 @@ impl Engine {
     }
 
     /// `adopt_volume` falso quando o device se perdeu: o volume dele já não é o nosso.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "só a perda do device passa falso, pelo motivo que a documentação dá"
+    )]
     fn release_device(&self, inner: &mut EngineInner, adopt_volume: bool) -> Result<(), String> {
         if let Some(hogged) = inner.hogged.as_mut() {
             hogged.stop();
@@ -1618,6 +1638,10 @@ fn build_tuning(
     #[expect(
         clippy::disallowed_methods,
         reason = "a semente do dither tem de mudar a cada execução, e só o relógio dá isso aqui"
+    )]
+    #[expect(
+        clippy::map_unwrap_or,
+        reason = "a forma com `map_or` muda o código de máquina do player"
     )]
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2195,6 +2219,12 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::assert_is_empty,
+        clippy::items_after_statements,
+        reason = "o `assert!` confere só a presença, e os `use` ficam junto do que explicam"
+    )]
+
     use super::testing::*;
     use super::*;
 

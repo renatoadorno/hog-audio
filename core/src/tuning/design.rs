@@ -138,6 +138,10 @@ pub fn design(curve: &Curve, sample_rate: f64, taps: usize) -> Result<Fir, Strin
 
 /// Meia janela de Hann sobre a cauda. O começo do impulso — onde a energia da fase mínima
 /// está — fica intocado.
+#[expect(
+    clippy::manual_midpoint,
+    reason = "é a fórmula da janela de Hann; `midpoint` faria outra conta"
+)]
 fn apply_tail_window(impulse: &mut [f64]) {
     let n = impulse.len();
     let tail = (n as f64 * TAIL_WINDOW_FRACTION) as usize;
