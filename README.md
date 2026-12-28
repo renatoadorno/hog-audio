@@ -101,7 +101,6 @@ Requirements:
 In the repository folder:
 
 ```
-mise trust
 mise run install-app
 ```
 

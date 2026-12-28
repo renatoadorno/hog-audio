@@ -99,7 +99,6 @@ Requisitos:
 Na pasta do repositório:
 
 ```
-mise trust
 mise run install-app
 ```
 
