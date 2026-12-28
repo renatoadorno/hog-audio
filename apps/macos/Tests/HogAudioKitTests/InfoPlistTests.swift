@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 private func audioDocumentType() throws -> [String: Any] {
     let data = try Data(contentsOf: URL(fileURLWithPath: "Resources/Info.plist"))
     let plist = try #require(
-        try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        try unsafe PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
     )
     let types = try #require(plist["CFBundleDocumentTypes"] as? [[String: Any]])
     return try #require(

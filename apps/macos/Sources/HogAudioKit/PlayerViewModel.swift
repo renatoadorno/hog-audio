@@ -503,7 +503,8 @@ public final class PlayerViewModel {
             // Outra faixa pode ter assumido enquanto esta lia: o resultado dela não vale mais.
             guard !Task.isCancelled, currentPath == path else { return }
             let elapsed = milliseconds(ContinuousClock.now - startedAt)
-            logger.notice("metadados: \(String(format: "%.0f", elapsed), privacy: .public) ms")
+            logger.notice(
+                "metadados: \(unsafe String(format: "%.0f", elapsed), privacy: .public) ms")
             metadata = loaded
             metadataPath = path
             refresh()
@@ -531,7 +532,7 @@ public final class PlayerViewModel {
     ) {
         let finishedAt = ContinuousClock.now
         let phases = player.lastTimings()
-        let message = String(
+        let message = unsafe String(
             format: "%@: espera %.0f ms, comando %.0f ms "
                 + "(open %.1f, release %.1f, reopen %.1f, acquire %.1f, volume %.1f, "
                 + "prefill %.1f, start %.1f)",

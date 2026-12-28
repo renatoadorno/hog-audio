@@ -8,7 +8,7 @@ public func audioFiles(from urls: [URL]) -> [URL] {
 
     for url in urls {
         var isDirectory: ObjCBool = false
-        guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+        guard unsafe fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
             continue
         }
         if isDirectory.boolValue {
