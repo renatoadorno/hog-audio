@@ -35,7 +35,7 @@ depends = ["//core:hw-test"]
 # `check` — sem as fixtures os testes que dependem delas falham, de propósito, em vez de passar
 # sem exercitar nada.
 [tasks.fixtures]
-description = "Gera os áudios de teste em core/testdata/ (FORCE=1 regera)"
+description = "Gera os áudios de teste em core/testdata/ (FORCE=1 mise run fixtures regera)"
 run = "tools/make_fixtures.sh"
 
 # As provas de bit-perfect. O porquê de cada uma está no topo do script dela.
@@ -109,9 +109,10 @@ raw = true
 run = 'apps/macos/HogAudio.app/Contents/MacOS/HogAudio "$usage_file"'
 
 # A mesma task serve para a primeira instalação e para atualizações.
-# INSTALL_DIR=$HOME/Applications instala só para o usuário atual; OPEN_APP=0 não abre no fim.
+# INSTALL_DIR="$HOME/Applications" mise run install-app instala só para o usuário atual, e
+# OPEN_APP=0 mise run install-app não abre no fim.
 [tasks.install-app]
-description = "Compila e instala o app em /Applications (INSTALL_DIR, OPEN_APP)"
+description = "Compila e instala o app em /Applications"
 alias = "update-app"
 run = "tools/install_app.sh"
 
@@ -122,4 +123,4 @@ run = "tools/make_icon.sh"
 
 [tasks.clean]
 description = "Apaga o que foi compilado"
-run = "rm -rf core/target apps/macos/.build apps/macos/HogAudio.app"
+run = "tools/clean.sh"

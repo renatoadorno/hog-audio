@@ -15,6 +15,7 @@ set -euo pipefail
 
 DEST="${1:-core/testdata}"
 FORCE="${FORCE:-0}"
+[[ "$DEST" != *=* ]] || { echo "destino recusado: $DEST. Use FORCE=1 $0" >&2; exit 2; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
