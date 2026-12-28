@@ -1200,7 +1200,7 @@ mod tests {
     // Requerem hardware e tomam o device por 1-2 segundos: rodar com
     //   cargo test -- --ignored --test-threads=1
     // Em paralelo eles disputam o mesmo device e reprovam sem que haja defeito nenhum — daí
-    // o `--test-threads=1`, que o alvo `make hw-test` já traz.
+    // o `--test-threads=1`, que a task `mise run hw-test` já traz.
 
     /// Lê o rate direto do device que o teste tem na mão.
     ///
