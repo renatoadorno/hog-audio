@@ -7,9 +7,9 @@ import Foundation
 private func formatKilohertz(_ hz: Double) -> String {
     let khz = hz / 1000
     if khz.truncatingRemainder(dividingBy: 1) == 0 {
-        return String(format: "%.0f", khz)
+        return unsafe String(format: "%.0f", khz)
     }
-    return String(format: "%.1f", khz)
+    return unsafe String(format: "%.1f", khz)
 }
 
 /// "44.1 kHz · 24 bit · flac" ou, na faixa com perda, "48 kHz · AAC 339 kbps": a linha técnica

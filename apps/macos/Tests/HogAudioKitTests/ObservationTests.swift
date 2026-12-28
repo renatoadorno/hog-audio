@@ -1,8 +1,9 @@
 import Foundation
 import HogAudioBindings
-@testable import HogAudioKit
 import Observation
 import Testing
+
+@testable import HogAudioKit
 
 /// `withObservationTracking` chama o `onChange` na thread de quem muda o valor e exige um
 /// closure `@Sendable`. Aqui o model só muda na main actor, a mesma dos testes.
@@ -44,6 +45,8 @@ private func playingModel() async -> (PlayerViewModel, FakePlayer) {
     model.refresh()
     return (model, fake)
 }
+
+// swiftlint:disable multiple_closures_with_trailing_closure - o que se lê e, depois, o que muda
 
 @Test @MainActor func mudancaDeEstadoNotificaQuemLeATela() async {
     let (model, fake) = await playingModel()
@@ -104,3 +107,5 @@ private func playingModel() async -> (PlayerViewModel, FakePlayer) {
 
     #expect(!notificou)
 }
+
+// swiftlint:enable multiple_closures_with_trailing_closure

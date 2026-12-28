@@ -19,10 +19,12 @@ depends = ["//core:build"]
 
 # Uma etapa por vez, e a primeira que falha encerra o gate.
 [tasks.check]
-description = "O gate de toda mudança: fmt, clippy, testes Rust e testes Swift"
+description = "O gate de toda mudança: formatação, lint e testes, no Rust e no Swift"
 run = [
   { task = "//core:fmt-check" },
+  { task = "//apps/macos:fmt-check" },
   { task = "//core:lint" },
+  { task = "//apps/macos:lint" },
   { task = "//core:test" },
   { task = "//apps/macos:test" },
 ]

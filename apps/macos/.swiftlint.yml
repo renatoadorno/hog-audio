@@ -1,0 +1,112 @@
+included:
+  - Package.swift
+  - Sources
+  - Tests
+
+excluded:
+  - .build
+  # Gerados pelo uniffi.
+  - Sources/HogAudioBindings
+  - Sources/HogAudioFFI
+
+opt_in_rules:
+  - empty_count
+  - empty_string
+  - explicit_init
+  - fatal_error_message
+  - first_where
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - implicit_optional_initialization
+  - unowned_variable_capture
+  - discouraged_direct_init
+
+disabled_rules:
+  # O `swift format` decide a vírgula final e onde quebra a linha de uma closure longa.
+  - trailing_comma
+  - closure_parameter_position
+
+force_cast: error
+force_try: error
+force_unwrapping: error
+implicitly_unwrapped_optional: error
+fatal_error_message: error
+
+# O `swift format` põe a chave na linha de baixo quando a condição ocupa várias linhas.
+opening_brace:
+  ignore_multiline_statement_conditions: true
+
+# A lista substitui a do SwiftLint, que já trazia o `id`. O `hz` é a unidade.
+identifier_name:
+  excluded:
+    - "^id$"
+    - "^hz$"
+
+line_length:
+  warning: 120
+  error: 140
+  ignores_urls: true
+  ignores_comments: true
+
+# O `function_body_length` não mede o `body` de uma view, que é propriedade computada: quem segura
+# uma tela que cresce é o tamanho do tipo e do arquivo.
+file_length:
+  warning: 400
+  error: 600
+
+function_body_length:
+  warning: 60
+  error: 80
+
+cyclomatic_complexity:
+  warning: 12
+  error: 15
+
+function_parameter_count:
+  warning: 5
+  error: 6
+
+nesting:
+  type_level: 2
+  function_level: 3
+
+# O `excluded` casa com o caminho absoluto, por isso leva a pasta do app.
+custom_rules:
+  no_print:
+    name: "Sem print em produção"
+    regex: '\bprint\s*\('
+    excluded: '/apps/macos/Tests/'
+    message: "Use os.Logger em vez de print()."
+    severity: error
+
+  no_direct_date_now:
+    name: "Relógio apenas na borda"
+    regex: '\bDate\s*\(\s*\)|\bDate\.now\b'
+    excluded: '/apps/macos/Tests/'
+    message: "Injete o relógio (Clock / DateProvider) em vez de ler Date() direto."
+    severity: error
+
+  no_global_env_or_defaults:
+    name: "Ambiente e UserDefaults apenas na borda"
+    regex: '\bProcessInfo\.processInfo\.environment\b|\bUserDefaults\.standard\b'
+    excluded: '/apps/macos/Tests/'
+    message: "Receba o ambiente e as preferências por parâmetro."
+    severity: error
+
+  no_anyview:
+    name: "Proibido AnyView"
+    regex: '\bAnyView\b'
+    message: "AnyView quebra a identidade e performance do SwiftUI; use @ViewBuilder ou Group."
+    severity: error
+
+  no_legacy_observable_object:
+    name: "Use @Observable em vez de ObservableObject"
+    regex: '\bObservableObject\b|@(StateObject|ObservedObject)\b'
+    message: "Use a macro @Observable moderna com @State / @Bindable."
+    severity: error
+
+  no_screen_main_layout:
+    name: "Sem tamanho fixo pela tela"
+    regex: '\b(UIScreen|NSScreen)\.main\b'
+    message: "Evite medir tela global para layout; use layout fluido, containerRelativeFrame ou GeometryReader."
+    severity: error

@@ -37,7 +37,8 @@ private let artworkKeys: Set<String> = ["artwork", "METADATA_BLOCK_PICTURE", "AP
 private func firstText(_ items: [MetadataItem], _ keys: Set<String>) -> String? {
     for item in items where keys.contains(item.key) {
         if let value = item.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !value.isEmpty {
+            !value.isEmpty
+        {
             return value
         }
     }
@@ -76,24 +77,27 @@ public func loadMetadata(from url: URL) async -> TrackMetadata {
     func convert(_ items: [AVMetadataItem]) async -> [MetadataItem] {
         var result: [MetadataItem] = []
         for item in items {
-            let rawKey = item.commonKey?.rawValue
+            let rawKey =
+                item.commonKey?.rawValue
                 ?? item.key.map { "\($0)" }
                 ?? item.identifier?.rawValue
                 ?? ""
             let text = try? await item.load(.stringValue)
             let data = try? await item.load(.dataValue)
-            result.append(MetadataItem(
-                keySpace: item.keySpace?.rawValue ?? "",
-                key: rawKey,
-                stringValue: text ?? nil,
-                dataValue: data ?? nil
-            ))
+            result.append(
+                MetadataItem(
+                    keySpace: item.keySpace?.rawValue ?? "",
+                    key: rawKey,
+                    stringValue: text ?? nil,
+                    dataValue: data ?? nil
+                ))
         }
         return result
     }
 
     guard let common = try? await asset.load(.commonMetadata),
-          let raw = try? await asset.load(.metadata) else {
+        let raw = try? await asset.load(.metadata)
+    else {
         return TrackMetadata(title: name, artist: nil, album: nil, artwork: nil)
     }
 

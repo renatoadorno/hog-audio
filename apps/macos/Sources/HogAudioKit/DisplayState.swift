@@ -53,7 +53,7 @@ public func displayState(
                 bitDepth: format.bitDepth,
                 bitrateKbps: format.bitrateKbps,
                 codec: format.codec
-            ),
+            )
         ]
         if let modeSeal = seal(snapshot: snapshot) { parts.append(modeSeal) }
         if snapshot.underruns > 0 { parts.append("\(snapshot.underruns) underruns") }

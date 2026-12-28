@@ -1,5 +1,5 @@
-import Testing
 import HogAudioBindings
+import Testing
 
 @Test func playerNovoComecaEmIdle() {
     let player = AudioPlayer()

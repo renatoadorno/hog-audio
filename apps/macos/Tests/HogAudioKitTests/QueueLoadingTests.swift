@@ -1,7 +1,8 @@
 import Foundation
 import HogAudioBindings
-@testable import HogAudioKit
 import Testing
+
+@testable import HogAudioKit
 
 /// Registra quem começou, em que ordem e quantos rodavam juntos — é o que prova o limite de
 /// cargas simultâneas sem depender de relógio.

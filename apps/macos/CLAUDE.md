@@ -24,6 +24,16 @@
 - **O que muda a cada tique fica em view própria,** como o relógio. Ler esse valor numa view maior a
   redesenha dez vezes por segundo.
 
+## Lints
+
+- **Aviso do compilador é erro** em todo alvo, menos nos gerados.
+- **Exceção do SwiftLint leva o motivo na mesma linha,** depois da regra:
+  `// swiftlint:disable:next force_try - o motivo`.
+- **`unsafe` marca a chamada que o compilador não confere.** No `String(format:)`, confira cada `%`
+  com o tipo do argumento.
+- **Quem quebra as linhas é o `swift format`.** Se o SwiftLint reprovar o que ele escreveu, ajuste a
+  regra no `.swiftlint.yml`, não o código.
+
 ## Diagnóstico
 
 O `Logger` registra a espera, a duração e as etapas de cada comando:

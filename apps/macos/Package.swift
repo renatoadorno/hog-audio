@@ -1,4 +1,4 @@
-// swift-tools-version:6.0
+// swift-tools-version:6.2
 import PackageDescription
 
 // Caminho relativo ao diretório do pacote: verificado que o SPM resolve corretamente.
@@ -30,3 +30,13 @@ let package = Package(
         ),
     ]
 )
+
+// As travas valem para todo alvo, menos os que o uniffi gera e que não as seguem.
+let generated = ["HogAudioFFI", "HogAudioBindings"]
+for target in package.targets where !generated.contains(target.name) {
+    target.swiftSettings = [
+        .swiftLanguageMode(.v6),
+        .strictMemorySafety(),
+        .treatAllWarnings(as: .error),
+    ]
+}

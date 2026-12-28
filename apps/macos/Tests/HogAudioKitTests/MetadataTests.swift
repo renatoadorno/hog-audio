@@ -1,5 +1,6 @@
-import Testing
 import Foundation
+import Testing
+
 @testable import HogAudioKit
 
 private func item(_ keySpace: String, _ key: String, _ value: String) -> MetadataItem {
@@ -60,8 +61,9 @@ private func item(_ keySpace: String, _ key: String, _ value: String) -> Metadat
 @Test func aCapaVemDoMetadataBlockPicture() {
     let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10])
     let raw = [
-        MetadataItem(keySpace: "vorb", key: "METADATA_BLOCK_PICTURE",
-                     stringValue: nil, dataValue: jpeg)
+        MetadataItem(
+            keySpace: "vorb", key: "METADATA_BLOCK_PICTURE",
+            stringValue: nil, dataValue: jpeg)
     ]
     let meta = trackMetadata(common: [], raw: raw, fallbackFilename: "faixa")
     #expect(meta.artwork == jpeg)

@@ -1,3 +1,4 @@
+// swiftlint:disable file_length - transporte, fila e volume leem o estado um do outro
 import Foundation
 import HogAudioBindings
 import Observation
@@ -18,6 +19,7 @@ private func milliseconds(_ duration: Duration) -> Double {
 /// igual não notifica: a macro compara os tipos `Equatable` antes de avisar quem observa.
 @Observable
 @MainActor
+// swiftlint:disable:next type_body_length - o mesmo motivo do tamanho do arquivo
 public final class PlayerViewModel {
     public private(set) var display: DisplayState
     /// Separado de `display` porque muda a cada tique enquanto toca.
@@ -189,12 +191,13 @@ public final class PlayerViewModel {
             advancedFinishedIndex = nil
         }
         if !shuttingDown,
-           snapshot.state == .finished,
-           let current = snapshot.currentIndex,
-           current + 1 < snapshot.queueLen,
-           !advancing,
-           transportCommandsInFlight == 0,
-           advancedFinishedIndex != current {
+            snapshot.state == .finished,
+            let current = snapshot.currentIndex,
+            current + 1 < snapshot.queueLen,
+            !advancing,
+            transportCommandsInFlight == 0,
+            advancedFinishedIndex != current
+        {
             advanceFromFinished(index: current)
         }
     }
@@ -502,7 +505,8 @@ public final class PlayerViewModel {
             // Outra faixa pode ter assumido enquanto esta lia: o resultado dela não vale mais.
             guard !Task.isCancelled, currentPath == path else { return }
             let elapsed = milliseconds(ContinuousClock.now - startedAt)
-            logger.notice("metadados: \(String(format: "%.0f", elapsed), privacy: .public) ms")
+            logger.notice(
+                "metadados: \(unsafe String(format: "%.0f", elapsed), privacy: .public) ms")
             metadata = loaded
             metadataPath = path
             refresh()
@@ -530,7 +534,7 @@ public final class PlayerViewModel {
     ) {
         let finishedAt = ContinuousClock.now
         let phases = player.lastTimings()
-        let message = String(
+        let message = unsafe String(
             format: "%@: espera %.0f ms, comando %.0f ms "
                 + "(open %.1f, release %.1f, reopen %.1f, acquire %.1f, volume %.1f, "
                 + "prefill %.1f, start %.1f)",
@@ -712,11 +716,11 @@ public final class PlayerViewModel {
     /// uma escrita ou um comando o hardware ainda tem o valor de antes.
     private func followDeviceVolume(_ snapshot: Snapshot) {
         guard let scalar = snapshot.volumeScalar,
-              snapshot.state == .playing || snapshot.state == .paused,
-              !volumeEditing,
-              !writingVolume,
-              pendingVolume == nil,
-              transportCommandsInFlight == 0
+            snapshot.state == .playing || snapshot.state == .paused,
+            !volumeEditing,
+            !writingVolume,
+            pendingVolume == nil,
+            transportCommandsInFlight == 0
         else { return }
         // A mesma tolerância da confirmação de escrita do engine: abaixo dela é o volume que
         // nós mesmos pedimos, só que ida e volta por `Float`.
@@ -741,7 +745,8 @@ public final class PlayerViewModel {
             try player.shutdown()
         } catch {
             errorMessage = "\(error)"
-            logger.error("falha ao encerrar o player: \(String(describing: error), privacy: .public)")
+            logger.error(
+                "falha ao encerrar o player: \(String(describing: error), privacy: .public)")
         }
     }
 }

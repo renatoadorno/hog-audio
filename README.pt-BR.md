@@ -92,8 +92,8 @@ Ainda não há versão pronta para baixar: o app é compilado a partir do códig
 Requisitos:
 - macOS 14 ou mais novo, testado num MacBook Air M1;
 - [mise](https://mise.jdx.dev) (`brew install mise`), que roda os comandos do projeto e instala
-  o Rust na versão fixada, a 1.100.0, e as ferramentas de teste;
-- toolchain do Swift 6 (Xcode ou Command Line Tools);
+  o Rust na versão fixada, a 1.100.0, e as ferramentas de teste e de lint;
+- toolchain do Swift 6.2 ou mais novo, testado com o 6.4.4 (Xcode ou Command Line Tools);
 - ffmpeg, só para os testes e as provas (`brew install ffmpeg`).
 
 Na pasta do repositório:
@@ -338,7 +338,7 @@ Num clone novo, gere primeiro os arquivos de teste; o áudio não fica no reposi
 
 ```
 mise run fixtures    # gera core/testdata/ com o ffmpeg e o afconvert
-mise run check       # fmt, clippy e os testes do núcleo e do app
+mise run check       # formatação, lint e testes, do núcleo e do app
 mise run hw-test     # os testes que ocupam o dispositivo de verdade, em série (tocam tons)
 mise run app         # monta apps/macos/HogAudio.app sem instalar
 ```
