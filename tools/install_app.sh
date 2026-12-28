@@ -20,6 +20,18 @@ esac
 command -v ditto >/dev/null || { echo "falta ditto (incluído no macOS)" >&2; exit 1; }
 command -v open >/dev/null || { echo "falta open (incluído no macOS)" >&2; exit 1; }
 
+# O app instalado tem de sair de um commit. Arquivo novo só conta onde muda o build: o que está
+# solto no resto do repo, como a `.claude/`, não impede a instalação.
+BUILD_PATHS=('mise*' .cargo core apps/macos assets tools)
+changed="$(git -C "$ROOT" status --porcelain --untracked-files=no)"
+new_files="$(git -C "$ROOT" ls-files --others --exclude-standard -- "${BUILD_PATHS[@]}")"
+if [[ -n "$changed$new_files" ]]; then
+  echo "instalação recusada: há alteração não commitada" >&2
+  [[ -z "$changed" ]] || printf '%s\n' "$changed" >&2
+  [[ -z "$new_files" ]] || printf 'arquivo novo: %s\n' "$new_files" >&2
+  exit 1
+fi
+
 printf '==> Buildando HogAudio\n'
 mise -C "$ROOT" run app
 
