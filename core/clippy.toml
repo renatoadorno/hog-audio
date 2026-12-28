@@ -11,10 +11,10 @@ allowed-wildcard-imports = ["coreaudio_sys"]
 # Nomes próprios, não código: não pedem crase na documentação.
 doc-valid-idents = ["IOProc", "SwiftUI", "MacBook", ".."]
 disallowed-macros = [
-    { path = "std::matches", reason = "use match completo, para a variante nova não passar calada" },
+  { path = "std::matches", reason = "use match completo, para a variante nova não passar calada" },
 ]
 disallowed-methods = [
-    { path = "std::env::var", reason = "o ambiente só é lido na borda" },
-    { path = "std::env::var_os", reason = "o ambiente só é lido na borda" },
-    { path = "std::time::SystemTime::now", reason = "o relógio só é lido na borda" },
+  { path = "std::env::var", reason = "o ambiente só é lido na borda" },
+  { path = "std::env::var_os", reason = "o ambiente só é lido na borda" },
+  { path = "std::time::SystemTime::now", reason = "o relógio só é lido na borda" },
 ]
