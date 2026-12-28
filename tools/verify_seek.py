@@ -2,8 +2,8 @@
 """Compara o dump que partiu de um frame com a referência inteira cortada no mesmo frame.
 
 O dump contém float32, o formato que o device entrega ao IOProc. A referência é PCM inteiro do
-ffmpeg (faixa sem perda, comparada pela ida e volta exata, como no verify) ou float32 do
-afconvert (faixa com perda, comparada byte a byte, como no verify-lossy).
+ffmpeg (faixa sem perda, convertida para float32, o que é exato até 24 bits) ou float32 do
+afconvert (faixa com perda). Nos dois casos a comparação é byte a byte, como no verify.
 
 Um seek deslocado diverge até o fim: a fixture tem frequências diferentes em cada canal e
 nenhum período inteiro de frames. Uma divergência só no começo é o decodificador aquecendo
@@ -14,34 +14,32 @@ import struct
 import sys
 
 
-def read_reference(path, sample_format):
+SAMPLE_BYTES = {"s16": 2, "s24": 3, "f32": 4}
+
+
+def read_float32(path, sample_format):
+    """O arquivo em float32. O PCM inteiro é convertido; o que já é float32 sai como está."""
     with open(path, "rb") as handle:
         data = handle.read()
+    width = SAMPLE_BYTES[sample_format]
+    if len(data) % width:
+        sys.exit(f"ERRO: {path} termina no meio de uma amostra")
     if sample_format == "f32":
-        count = len(data) // 4
-        return list(struct.unpack(f"<{count}I", data[:count * 4]))
-    width = {"s16": 2, "s24": 3}[sample_format]
-    usable = len(data) - (len(data) % width)
-    return [
-        int.from_bytes(data[i:i + width], "little", signed=True)
-        for i in range(0, usable, width)
+        return data
+    scale = float(1 << (8 * width - 1))
+    samples = [
+        int.from_bytes(data[i:i + width], "little", signed=True) / scale
+        for i in range(0, len(data), width)
     ]
+    return struct.pack(f"<{len(samples)}f", *samples)
 
 
-def read_dump(path, sample_format, bits):
-    """Os valores do dump no mesmo domínio da referência."""
-    with open(path, "rb") as handle:
-        data = handle.read()
-    count = len(data) // 4
-    if sample_format == "f32":
-        return list(struct.unpack(f"<{count}I", data[:count * 4]))
-    scale = float(1 << (bits - 1))
-    return [int(round(value * scale)) for value in struct.unpack(f"<{count}f", data[:count * 4])]
-
-
-def frames(samples, channels):
-    usable = len(samples) - (len(samples) % channels)
-    return [tuple(samples[i:i + channels]) for i in range(0, usable, channels)]
+def frames(path, sample_format, channels):
+    data = read_float32(path, sample_format)
+    size = channels * SAMPLE_BYTES["f32"]
+    if len(data) % size:
+        sys.exit(f"ERRO: {path} termina no meio de um frame")
+    return [data[i:i + size] for i in range(0, len(data), size)]
 
 
 def main():
@@ -55,9 +53,8 @@ def main():
                         help="frames iniciais em que a divergência é aquecimento")
     args = parser.parse_args()
 
-    bits = {"s16": 16, "s24": 24, "f32": 32}[args.reference_format]
-    reference = frames(read_reference(args.reference, args.reference_format), args.channels)
-    dump = frames(read_dump(args.dump, args.reference_format, bits), args.channels)
+    reference = frames(args.reference, args.reference_format, args.channels)
+    dump = frames(args.dump, "f32", args.channels)
     cut = reference[args.start:]
 
     print(f"início              : frame {args.start}")
