@@ -138,7 +138,7 @@ impl AudioPlayer {
         if was_empty && count > 0 {
             #[expect(
                 clippy::let_underscore_must_use,
-                reason = "acrescentar devolve só a contagem; a falha da faixa fica marcada na fila"
+                reason = "devolve só a contagem; a falha volta no `select_track`, que a interface chama em seguida"
             )]
             let _ = self.load_queue_index(0, false, true);
         }
@@ -564,10 +564,6 @@ fn track_format(track: LoadedTrack) -> TrackFormat {
     clippy::needless_pass_by_value,
     reason = "o uniffi entrega a `String` por valor"
 )]
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
-)]
 pub fn probe_track(path: String) -> Result<TrackProbe, PlayerError> {
     let source = AudioSource::open(&path).map_err(|message| PlayerError::Load { message })?;
     let format = source.format();
@@ -577,6 +573,10 @@ pub fn probe_track(path: String) -> Result<TrackProbe, PlayerError> {
         bitrate_kbps: format.bitrate_kbps(),
         channels: format.channels,
         codec: source.codec_name().to_string(),
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+        )]
         total_seconds: source.total_frames() as f64 / format.sample_rate,
     })
 }

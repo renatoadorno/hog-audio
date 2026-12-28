@@ -61,14 +61,17 @@ pub unsafe extern "C" fn io_proc(
     // contratos independentes — todas repousam sobre os mesmos três invariantes:
     //
     // 1. `context` é o ponteiro registrado em `AudioDeviceCreateIOProcID` e aponta para um
-    //    `Playback` ainda vivo. Quem garante é `stop_and_release` (`engine.rs`): ela chama
-    //    `hogged.stop()` — depois do qual nenhum callback novo dispara — antes de derrubar o
-    //    `Arc<Playback>`.
+    //    `Playback` ainda vivo. Quem garante é `stop_and_release` (`engine.rs`): ela para o
+    //    device e destrói o registro do callback antes de derrubar o `Arc<Playback>`, e o vaza
+    //    se as duas chamadas falharem. Que nenhum callback corra depois disso vem do
+    //    comportamento do Core Audio; o cabeçalho dele não promete.
     // 2. `output_data`, e cada `mBuffers[i].mData` dentro dele, vêm do Core Audio válidos por
     //    `mDataByteSize` bytes enquanto a chamada durar. `mBuffers` é array de tamanho
-    //    variável: `mNumberBuffers` elementos contíguos seguem o primeiro.
-    // 3. `scratch` tem um consumidor por vez — o IOProc ou o laço de `--dump`, nunca os dois
-    //    ao mesmo tempo (ver o `unsafe impl Sync for Playback` acima).
+    //    variável: `mNumberBuffers` elementos contíguos seguem o primeiro. O ramo não
+    //    intercalado conta com todos do mesmo tamanho, que é como esse formato se define, e
+    //    não confere.
+    // 3. `scratch` só é tocado aqui, e o Core Audio chama o IOProc numa thread por vez (ver o
+    //    `unsafe impl Sync for Playback` acima).
     unsafe {
         let p = &*(context as *const Playback);
         if output_data.is_null() || (*output_data).mNumberBuffers == 0 {

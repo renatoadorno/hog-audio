@@ -104,7 +104,7 @@ fn same_rate(a: f64, b: f64) -> bool {
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "um rate tem no máximo seis dígitos"
+    reason = "um rate cabe de sobra num `i64`"
 )]
 fn rate_text(rate: f64) -> String {
     format!("{}", rate.round() as i64)

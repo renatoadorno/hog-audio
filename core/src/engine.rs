@@ -1272,7 +1272,7 @@ impl Engine {
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "o rate que o device publica é positivo e tem no máximo seis dígitos"
+            reason = "o rate que o device publica é positivo e cabe de sobra num `usize`"
         )]
         let ring_bytes = client.mSampleRate as usize * client.mBytesPerFrame as usize * 2;
         self.status
@@ -1366,9 +1366,10 @@ impl Engine {
             // SAFETY: o io_proc desreferencia este ponteiro cru, sem contagem de referência, a
             // cada callback de tempo real do Core Audio. O invariante que sustenta isso: ao
             // menos um `Arc<Playback>` fica vivo enquanto o callback puder disparar.
-            // `stop_and_release` garante a ordem inversa na saída — chama `hogged.stop()`
-            // (nenhum callback novo depois disso), junta a produtora, destrói o IOProc e só
-            // então zera `inner.playback`, então o ponteiro nunca é lido depois do `Arc` cair.
+            // `stop_and_release` garante a ordem inversa na saída — chama `hogged.stop()`,
+            // junta a produtora, destrói o IOProc e só então zera `inner.playback`. Que nenhum
+            // callback corra depois disso vem do comportamento do Core Audio, que o cabeçalho
+            // dele não promete.
             // Se o stop e o destroy falharem, o `Playback` é vazado em vez de liberado.
             let started = unsafe { hogged.start(Some(crate::playback::io_proc), context) };
             self.timings.record(Phase::Start, starting);
@@ -1445,10 +1446,11 @@ impl Engine {
         self.release_device(inner, true)
     }
 
-    /// `adopt_volume` falso quando o device se perdeu: o volume dele já não é o nosso.
+    /// `adopt_volume` falso quando o volume do device não deve virar o pedido da próxima faixa: o
+    /// device se perdeu, ou quem solta é a troca de modo ou o compartilhado (`release_at_position`).
     #[expect(
         clippy::fn_params_excessive_bools,
-        reason = "só a perda do device passa falso, pelo motivo que a documentação dá"
+        reason = "são dois casos nomeados na documentação, e cada chamada diz qual é o seu"
     )]
     fn release_device(&self, inner: &mut EngineInner, adopt_volume: bool) -> Result<(), String> {
         if let Some(hogged) = inner.hogged.as_mut() {

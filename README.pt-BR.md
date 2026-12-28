@@ -92,7 +92,7 @@ Ainda não há versão pronta para baixar: o app é compilado a partir do códig
 Requisitos:
 - macOS 14 ou mais novo, testado num MacBook Air M1;
 - [mise](https://mise.jdx.dev) (`brew install mise`), que roda os comandos do projeto e instala
-  o Rust na versão fixada, a 1.100.0;
+  o Rust na versão fixada, a 1.100.0, e as ferramentas de teste;
 - toolchain do Swift 6 (Xcode ou Command Line Tools);
 - ffmpeg, só para os testes e as provas (`brew install ffmpeg`).
 

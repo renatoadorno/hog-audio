@@ -428,8 +428,9 @@ pub fn process_name(pid: pid_t) -> Option<String> {
         fn proc_name(pid: i32, buffer: *mut std::ffi::c_void, buffersize: u32) -> i32;
     }
     let mut buffer = [0u8; 256];
+    #[expect(clippy::cast_possible_truncation, reason = "o buffer tem 256 bytes")]
     // SAFETY: o buffer é nosso e o tamanho passado é o dele.
-    let written = unsafe { proc_name(pid, buffer.as_mut_ptr().cast(), size_of_u32::<[u8; 256]>()) };
+    let written = unsafe { proc_name(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
     let written = usize::try_from(written).ok().filter(|&n| n > 0)?;
     let name = buffer.get(..written)?;
     Some(String::from_utf8_lossy(name).into_owned())
@@ -1061,8 +1062,9 @@ impl HoggedDevice {
     ///
     /// `context` é entregue ao Core Audio, que o repassa cru a cada disparo de `io_proc`.
     /// Quem chama garante que ele aponta para um valor vivo enquanto o callback puder
-    /// disparar — isto é, ao menos até `stop()` retornar. O contrato não cabia no tipo antes
-    /// de esta função ser `unsafe`, e ficava só em prosa no chamador.
+    /// disparar — isto é, até `finish` (ou o `Drop`) destruir o registro. `stop` não basta:
+    /// `resume` religa o mesmo callback, com o mesmo contexto. Se `io_proc_may_still_run`
+    /// responder sim depois de `finish`, o valor tem de viver para sempre.
     pub unsafe fn start(
         &mut self,
         io_proc: AudioDeviceIOProc,
@@ -1115,7 +1117,7 @@ impl HoggedDevice {
             return Err("não há callback registrado para retomar".to_string());
         }
         // SAFETY: `proc_id` continua registrado neste device: destruí-lo o zera. O contexto que o
-        // callback lê também vive: o engine só solta o `Playback` depois de `finish`.
+        // callback lê também vive, porque o contrato de `start` o exige até `finish`.
         let status = unsafe { AudioDeviceStart(self.device_id, self.proc_id) };
         if status != 0 {
             return Err(format!(
@@ -1712,7 +1714,7 @@ mod tests {
     /// não pode devolver nada: o volume é o do sistema, e o rate original só volta na soltura
     /// final, pelo engine.
     #[test]
-    #[ignore = "toma o device de saída por um instante"]
+    #[ignore = "usa o device de saída por um instante; troca o rate e o volume"]
     fn a_soltura_do_compartilhado_nao_devolve_volume_nem_rate() {
         testing::wait_for_settled_output();
         let device = query_default_output_device().expect("device");

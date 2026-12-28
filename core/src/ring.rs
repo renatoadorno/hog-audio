@@ -84,8 +84,11 @@ impl RingBuffer {
         let offset = w & (self.capacity - 1);
         let until_edge = n.min(self.capacity - offset);
         // SAFETY: só o produtor chama `write`, e os bytes escritos estão além de `write_index`: o
-        // consumidor não os lê até o store abaixo publicá-los. A referência cobre o buffer inteiro
-        // e pode coexistir com a de `read`; o que não se cruza são os bytes acessados.
+        // consumidor não os lê até o store abaixo publicá-los. É o que o contrato SPSC garante.
+        //
+        // Limite conhecido: esta referência cobre o buffer inteiro e pode coexistir com a de `read`.
+        // O Rust não permite isso nem quando os bytes acessados são outros. O que resolve é copiar
+        // por ponteiro cru, só na região de cada lado.
         let data = unsafe { &mut *self.data.get() };
         data[offset..offset + until_edge].copy_from_slice(&src[..until_edge]);
         if n > until_edge {
@@ -108,8 +111,8 @@ impl RingBuffer {
         let offset = r & (self.capacity - 1);
         let until_edge = n.min(self.capacity - offset);
         // SAFETY: só o consumidor chama `read`, e os bytes lidos já foram publicados pelo produtor,
-        // que não os sobrescreve enquanto `read_index` não avançar. Como em `write`, a referência
-        // cobre o buffer inteiro; o que não se cruza são os bytes acessados.
+        // que não os sobrescreve enquanto `read_index` não avançar. Vale aqui o mesmo limite de
+        // `write`: a referência cobre o buffer inteiro.
         let data = unsafe { &*self.data.get() };
         dst[..until_edge].copy_from_slice(&data[offset..offset + until_edge]);
         if n > until_edge {

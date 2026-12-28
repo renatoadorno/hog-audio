@@ -152,7 +152,7 @@ pub fn design(curve: &Curve, sample_rate: f64, taps: usize) -> Result<Fir, Strin
 )]
 #[expect(
     clippy::manual_midpoint,
-    reason = "é a fórmula da janela de Hann; `midpoint` faria outra conta"
+    reason = "é a fórmula da janela de Hann, e `midpoint` muda o código de máquina do player"
 )]
 fn apply_tail_window(impulse: &mut [f64]) {
     let n = impulse.len();

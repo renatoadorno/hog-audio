@@ -94,7 +94,7 @@ There is no prebuilt download yet: the app is built from source.
 Requirements:
 - macOS 14 or later, tested on a MacBook Air M1;
 - [mise](https://mise.jdx.dev) (`brew install mise`), which runs the project's commands and
-  installs the pinned Rust, 1.100.0;
+  installs the pinned Rust, 1.100.0, and the test tools;
 - the Swift 6 toolchain (Xcode or the Command Line Tools);
 - ffmpeg, only for the tests and the proofs (`brew install ffmpeg`).
 

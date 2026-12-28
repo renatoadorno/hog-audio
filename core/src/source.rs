@@ -17,8 +17,8 @@ pub struct AudioSource {
 }
 
 // SAFETY: o `ExtAudioFileRef` é um ponteiro opaco, que o Rust trata como não enviável por precaução.
-// Movê-lo para a thread produtora é seguro porque só ela o usa, e sequencialmente: o
-// `AudioSource` nunca é compartilhado entre threads, apenas transferido para uma.
+// Este valor é o único dono dele. Pode mudar de thread, mas, sem `Sync`, duas nunca o usam ao mesmo
+// tempo.
 unsafe impl Send for AudioSource {}
 
 // Formatos comprimidos (FLAC, ALAC) deixam mBitsPerChannel zerado e codificam a profundidade
