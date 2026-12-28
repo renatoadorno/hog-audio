@@ -6,8 +6,8 @@ apps/macos/Sources/HogAudioBindings/
 .cache/
 .DS_Store
 
-# Áudio não entra no repo: as fixtures de `core/testdata/` são geradas por `make fixtures`, e
-# `musicas/` é a coleção pessoal de quem desenvolve — nenhum dos dois é código.
+# Áudio não entra no repo: as fixtures de `core/testdata/` são geradas por `mise run fixtures`,
+# e `musicas/` é a coleção pessoal de quem desenvolve — nenhum dos dois é código.
 *.flac
 *.wav
 *.aiff

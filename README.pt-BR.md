@@ -91,17 +91,22 @@ Ainda não há versão pronta para baixar: o app é compilado a partir do códig
 
 Requisitos:
 - macOS 14 ou mais novo, testado num MacBook Air M1;
-- Rust 1.88 ou mais novo, testado no 1.100;
+- [mise](https://mise.jdx.dev) (`brew install mise`), que roda os comandos do projeto e instala
+  o Rust na versão fixada, a 1.100.0;
 - toolchain do Swift 6 (Xcode ou Command Line Tools);
 - ffmpeg, só para os testes e as provas (`brew install ffmpeg`).
 
+Na pasta do repositório:
+
 ```
-make install-app
+mise trust
+mise run install-app
 ```
 
 O comando compila o app, instala em `/Applications` (fechando antes uma versão que esteja aberta)
-e o abre. Com `make install-app INSTALL_DIR="$HOME/Applications"`, ele é instalado só para o
-usuário atual; com `OPEN_APP=0`, não é aberto no fim.
+e o abre. Com `INSTALL_DIR="$HOME/Applications" mise run install-app`, ele é instalado só para o
+usuário atual; com `OPEN_APP=0`, não é aberto no fim. A instalação é recusada enquanto houver
+alteração não commitada, então o app instalado sempre sai de um commit.
 
 O app não usa sandbox, de propósito: o hog mode não funciona dentro dela. Por isso ele não pode
 ir para a App Store, o que não é objetivo do projeto.
@@ -129,7 +134,7 @@ dispositivo, e o macOS mistura o som dele com o dos outros apps
 ([ADR 0005](docs/adr/0005-modo-compartilhado-ao-lado-do-exclusivo.md)).
 
 - **Os mesmos bytes do exclusivo até o callback.** O decodificador, o ring buffer e o IOProc são os
-  mesmos, e o `make verify-shared` prova que o dump dos dois modos é idêntico. Que o mixer do
+  mesmos, e o `mise run verify-shared` prova que o dump dos dois modos é idêntico. Que o mixer do
   macOS não altera nada depois do callback é hipótese.
 - **Nunca bit-perfect na tela.** Outro som pode entrar a qualquer momento.
 - **A taxa do arquivo.** O player troca a taxa do dispositivo para a da faixa, sem mexer no formato
@@ -150,7 +155,7 @@ dispositivo, e o macOS mistura o som dele com o dos outros apps
 O mesmo núcleo também funciona no terminal, sem janela:
 
 ```
-make
+mise run build
 ./core/target/release/hog-audio musicas/faixa.flac
 ./core/target/release/hog-audio --info musicas/faixa.flac
 ```
@@ -236,12 +241,12 @@ medição funciona direto, e `#` marca comentário:
 continuar passando nestas provas.
 
 ```
-make verify FILE=core/testdata/t96_24.flac BITS=24
-make verify-pause FILE=core/testdata/t96_24.flac
-make verify-volume FILE=core/testdata/t96_24.flac
-make verify-lossy FILE=core/testdata/t44_aac.m4a
-make verify-seek FILE=core/testdata/t96_24.flac BITS=24
-make verify-shared FILE=core/testdata/t96_24.flac
+mise run verify core/testdata/t96_24.flac --bits 24
+mise run verify-pause core/testdata/t96_24.flac
+mise run verify-volume core/testdata/t96_24.flac
+mise run verify-lossy core/testdata/t44_aac.m4a
+mise run verify-seek core/testdata/t96_24.flac --bits 24
+mise run verify-shared core/testdata/t96_24.flac
 ```
 
 - **`verify`:** compara, amostra por amostra, os bytes que o player mandaria ao DAC com o PCM que
@@ -255,7 +260,7 @@ make verify-shared FILE=core/testdata/t96_24.flac
   decodificado pelo `afconvert`, que usa o mesmo decodificador da Apple. Prova que o app não
   acrescenta nada depois do decodificador. Vale para arquivo estéreo.
 - **`verify-seek`:** o dump que começa num frame (`--start-at`) é idêntico à referência inteira
-  cortada no mesmo frame, com o ffmpeg no FLAC e com o `afconvert` no AAC e no MP3 (sem `BITS`).
+  cortada no mesmo frame, com o ffmpeg no FLAC e com o `afconvert` no AAC e no MP3 (sem `--bits`).
 - **`verify-shared`:** o dump no modo compartilhado é idêntico ao do exclusivo.
 
 O limite delas: todas rodam no modo `--dump`, que passa pelo decodificador, pelo ring buffer e
@@ -263,8 +268,8 @@ pelo alinhamento de frame, mas não executa o callback de tempo real. Por isso o
 testes próprios, em `core/src/playback.rs`, que o chamam diretamente com um `AudioBufferList`
 sintético.
 
-Os arquivos de áudio de teste não ficam no repositório: o `make fixtures` os gera com o ffmpeg e
-o `afconvert`.
+Os arquivos de áudio de teste não ficam no repositório: o `mise run fixtures` os gera com o
+ffmpeg e o `afconvert`.
 
 ## Proteção contra ruído
 
@@ -317,7 +322,7 @@ Duas linguagens, cada uma com um papel ([ADR 0002](docs/adr/0002-consolidar-o-co
 ```
 core/      o núcleo inteiro: HAL, formato, ring buffer, IOProc, decodificação e a CLI
 apps/      o app SwiftUI (apps/macos), que fala com o núcleo por uniffi
-tools/     verificador de bit-perfect, gerador dos arquivos de teste, ícone e instalação
+tools/     os scripts dos comandos: provas, arquivos de teste, bindings, app e instalação
 assets/    a logo e o ícone em SVG (brand/) e a curva de referência da afinação (curves/)
 docs/      ROADMAP, decisões (ADRs) e o design aprovado das telas
 ```
@@ -330,15 +335,17 @@ mais importa e a única que dá para verificar sem plugar um fone.
 Num clone novo, gere primeiro os arquivos de teste; o áudio não fica no repositório:
 
 ```
-make fixtures    # gera core/testdata/ com o ffmpeg e o afconvert
-make test        # fmt, clippy e os testes do núcleo e do app
-make hw-test     # os testes que ocupam o dispositivo de verdade, em série (tocam tons)
-make app         # monta apps/macos/HogAudio.app sem instalar
+mise run fixtures    # gera core/testdata/ com o ffmpeg e o afconvert
+mise run check       # fmt, clippy e os testes do núcleo e do app
+mise run hw-test     # os testes que ocupam o dispositivo de verdade, em série (tocam tons)
+mise run app         # monta apps/macos/HogAudio.app sem instalar
 ```
 
-O `make test` trata o `clippy -D warnings` como regra obrigatória, não como sugestão: o `unsafe`
-do HAL e do IOProc é onde moram os defeitos mais caros deste projeto. Um teste que depende de um
-arquivo de teste ausente falha e diz qual comando rodar.
+O `mise tasks --all` lista todos os comandos.
+
+O `mise run check` trata o `clippy -D warnings` como regra obrigatória, não como sugestão: o
+`unsafe` do HAL e do IOProc é onde moram os defeitos mais caros deste projeto. Um teste que
+depende de um arquivo de teste ausente falha e diz qual comando rodar.
 
 O IOProc roda numa thread de tempo real: dentro dele só há cópia de memória e operações atômicas,
 nada de alocar, travar ou imprimir. Quem for mexer nesse caminho deve começar pelo comentário no

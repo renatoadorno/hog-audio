@@ -55,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.shutdown()
     }
 
-    // `make run-app` — o loop de desenvolvimento documentado no README — roda o binário em
+    // `mise run run-app` — o loop de desenvolvimento documentado no README — roda o binário em
     // primeiro plano, preso ao terminal: Ctrl+C manda SIGINT direto ao processo, sem passar
     // por `applicationWillTerminate`. O mesmo vale para SIGTERM, para SIGHUP (fechar a janela
     // do terminal) e para SIGQUIT (Ctrl+\). A CLI deste projeto já protege os mesmos quatro

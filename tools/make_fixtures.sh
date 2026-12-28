@@ -3,14 +3,14 @@
 #
 # Áudio não entra no repo — nem as fixtures. O que entra é esta receita: ela é a fonte da
 # verdade sobre o que cada arquivo contém, e um clone limpo a executa uma vez antes de
-# `make test`. Sem isto, os testes que dependem de fixture falham dizendo o que rodar.
+# `mise run check`. Sem isto, os testes que dependem de fixture falham dizendo o que rodar.
 #
 # Todo o conteúdo é sintetizado pelo ffmpeg: nada aqui depende da coleção de música de
 # ninguém, e por isso a suíte é reprodutível em qualquer máquina.
 #
 # Os canais levam frequências diferentes de propósito (440 Hz à esquerda, 660 à direita):
 # um defeito que troque, duplique ou some os canais produz um arquivo audivelmente distinto,
-# e o `make verify` — que compara contra o PCM que o próprio ffmpeg extrai — o denuncia.
+# e o `mise run verify` — que compara contra o PCM que o próprio ffmpeg extrai — o denuncia.
 set -euo pipefail
 
 DEST="${1:-core/testdata}"
