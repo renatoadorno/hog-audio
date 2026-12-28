@@ -23,6 +23,7 @@ pub struct OutputFormat {
 
 /// Gerador do dither. Xorshift porque precisa ser barato e reprodutível; a qualidade
 /// estatística exigida de um dither de áudio é baixa perto da de um gerador criptográfico.
+#[derive(Debug)]
 struct Noise {
     state: u64,
 }
@@ -39,6 +40,10 @@ impl Noise {
     }
 
     /// Uniforme em [-0.5, 0.5).
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "os dois operandos têm no máximo 53 bits significativos, e o `f64` os guarda exatos"
+    )]
     fn uniform(&mut self) -> f64 {
         self.state ^= self.state << 13;
         self.state ^= self.state >> 7;
@@ -54,6 +59,7 @@ impl Noise {
     }
 }
 
+#[derive(Debug)]
 pub struct Quantizer {
     format: OutputFormat,
     noise: Noise,
@@ -118,13 +124,13 @@ impl Quantizer {
         }
 
         match self.format.sample_type {
-            SampleType::Float => self.write_float(samples, dst, width),
+            SampleType::Float => Self::write_float(samples, dst, width),
             SampleType::Integer => self.write_integer(samples, dst, width),
         }
         Ok(needed)
     }
 
-    fn write_float(&mut self, samples: &[f32], dst: &mut [u8], width: usize) {
+    fn write_float(samples: &[f32], dst: &mut [u8], width: usize) {
         for (i, &sample) in samples.iter().enumerate() {
             let bytes = sample.to_le_bytes();
             dst[i * width..i * width + 4].copy_from_slice(&bytes);
@@ -133,15 +139,23 @@ impl Quantizer {
 
     fn write_integer(&mut self, samples: &[f32], dst: &mut [u8], width: usize) {
         let bits = self.format.bits_per_channel;
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "é uma potência de dois, que o `f64` guarda exata"
+        )]
         let scale = (1u64 << (bits - 1)) as f64;
         let max = scale - 1.0;
         let min = -scale;
         let sample_bytes = (bits / 8) as usize;
 
         for (i, &sample) in samples.iter().enumerate() {
-            let scaled = sample as f64 * scale + self.noise.tpdf();
+            let scaled = f64::from(sample) * scale + self.noise.tpdf();
             let rounded = scaled.round();
             let limited = rounded.clamp(min, max);
+            #[expect(
+                clippy::float_cmp,
+                reason = "a igualdade exata é a pergunta: o `clamp` mudou o valor?"
+            )]
             if limited != rounded {
                 self.clipped += 1;
             }
@@ -149,9 +163,17 @@ impl Quantizer {
             // Complemento de dois na largura da amostra, little-endian. Os bytes do container
             // que sobram ficam nos mais significativos e recebem zero: é o alinhamento baixo,
             // que é o que o Core Audio publica quando não marca `kAudioFormatFlagIsAlignedHigh`.
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "o valor já está arredondado e limitado à faixa da amostra"
+            )]
             let value = limited as i64;
             let slot = &mut dst[i * width..(i + 1) * width];
             slot.fill(0);
+            #[expect(
+                clippy::cast_sign_loss,
+                reason = "a máscara deixa um byte só, sem sinal"
+            )]
             for (b, byte) in slot.iter_mut().take(sample_bytes).enumerate() {
                 *byte = ((value >> (8 * b)) & 0xFF) as u8;
             }
@@ -161,6 +183,11 @@ impl Quantizer {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::cast_precision_loss,
+        reason = "as amostras têm no máximo 24 bits"
+    )]
+
     use super::*;
 
     fn format(sample_type: SampleType, bits: u32, bytes: u32) -> OutputFormat {
@@ -176,7 +203,7 @@ mod tests {
         let width = (bits / 8) as usize;
         let mut value: i64 = 0;
         for b in (0..width).rev() {
-            value = (value << 8) | bytes[b] as i64;
+            value = (value << 8) | i64::from(bytes[b]);
         }
         let sign_bit = 1i64 << (bits - 1);
         if value & sign_bit != 0 {
@@ -253,7 +280,7 @@ mod tests {
 
         q.write(&samples, &mut dst).expect("deveria escrever");
 
-        let exato = alvo as f64 * 32768.0;
+        let exato = f64::from(alvo) * 32768.0;
         let mut soma = 0.0;
         for i in 0..4096 {
             soma += read_integer(&dst[i * 2..], 16) as f64 - exato;

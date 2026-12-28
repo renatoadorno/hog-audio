@@ -112,6 +112,11 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::cast_precision_loss,
+        reason = "as posições destes testes são pequenas"
+    )]
+
     use super::super::testing::*;
     use super::super::{Engine, PlayerState};
     use crate::output_mode::OutputMode;
@@ -293,7 +298,7 @@ mod tests {
             eprintln!("pulando: device sem controle de volume");
             return;
         }
-        let me = std::process::id() as i32;
+        let me = std::process::id().cast_signed();
         let engine = Engine::new();
         engine
             .load(&crate::fixtures::path("t44_longo.flac"))

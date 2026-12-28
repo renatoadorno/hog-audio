@@ -11,6 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use crate::output_mode::OutputMode;
 use crate::transitions::PlayerState;
 
+#[derive(Debug)]
 pub struct SharedStatus {
     state: AtomicU8,
     /// O frame do arquivo em que a reprodução atual começou. Fica fora de `frames_rendered`,
@@ -95,6 +96,10 @@ impl SharedStatus {
         }
     }
 
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "é o próprio valor que o atômico guarda"
+    )]
     pub fn set_hog_held(&self, held: bool) {
         self.hog_held.store(held, Ordering::Release);
     }
@@ -151,6 +156,10 @@ impl SharedStatus {
         self.frames_rendered.fetch_add(frames, Ordering::Relaxed);
     }
 
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+    )]
     pub fn elapsed_seconds(&self) -> f64 {
         // A taxa é lida uma única vez porque um set_track() pode correr entre dois loads
         // independentes; ler via total_seconds() aqui misturaria o decorrido de uma taxa
@@ -170,6 +179,10 @@ impl SharedStatus {
         }
     }
 
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+    )]
     pub fn total_seconds(&self) -> f64 {
         let rate = f64::from_bits(self.sample_rate_bits.load(Ordering::Acquire));
         if rate <= 0.0 {
@@ -208,6 +221,10 @@ impl SharedStatus {
         (scalar >= 0.0).then_some(scalar)
     }
 
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "é o próprio valor que o atômico guarda"
+    )]
     pub fn set_muted(&self, muted: bool) {
         self.muted.store(muted, Ordering::Release);
     }
@@ -221,9 +238,17 @@ impl SharedStatus {
             current.map_or(u64::MAX, |index| index as u64),
             Ordering::Release,
         );
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a fila não chega perto de 2^32 faixas"
+        )]
         self.queue_len.store(len as u32, Ordering::Release);
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a fila não chega perto de 2^32 faixas"
+    )]
     pub fn current_index(&self) -> Option<u32> {
         let index = self.current_index.load(Ordering::Acquire);
         (index != u64::MAX).then_some(index as u32)
@@ -248,6 +273,10 @@ impl SharedStatus {
     }
 
     /// Marcada pelo poll quando o device parece perdido; quem confirma e age é o `recover`.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "é o próprio valor que o atômico guarda"
+    )]
     pub fn set_device_suspect(&self, suspect: bool) {
         self.device_suspect.store(suspect, Ordering::Release);
     }

@@ -5,7 +5,7 @@ use coreaudio_sys::*;
 
 use crate::ffi::{
     get_property, get_property_array, get_string_property, has_property, is_property_settable,
-    os_status_text, property_address, set_property,
+    os_status_text, property_address, set_property, size_of_u32,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -23,7 +23,7 @@ const SCOPE_OUTPUT: u32 = kAudioObjectPropertyScopeOutput;
 /// `Clone` existe para `Engine::load` poder reutilizar o device já retido em vez de perguntar
 /// ao sistema de novo — sob hog mode, a resposta do sistema é outro hardware (ver o
 /// comentário lá).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct OutputDevice {
     pub id: AudioObjectID,
     pub stream_id: AudioObjectID,
@@ -44,13 +44,17 @@ fn same_rate(a: f64, b: f64) -> bool {
 
 /// O device saiu do sistema: insistir numa escrita ou numa espera só gasta o teto inteiro.
 fn device_gone(status: OSStatus) -> bool {
-    status == kAudioHardwareBadObjectError as OSStatus
-        || status == kAudioHardwareBadDeviceError as OSStatus
+    status == kAudioHardwareBadObjectError.cast_signed()
+        || status == kAudioHardwareBadDeviceError.cast_signed()
 }
 
 /// Só se restaura rate, formato e volume de um device vivo e ainda nosso. Escrever num device
 /// que outro processo tomou mexeria no áudio dele; num device que sumiu, cada escrita só
 /// espera o teto.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "são fatos lidos do device, separados para a regra ter teste sem hardware"
+)]
 fn may_restore(hogged: bool, alive: bool, owner: Option<pid_t>, me: pid_t) -> bool {
     hogged && alive && owner == Some(me)
 }
@@ -58,6 +62,10 @@ fn may_restore(hogged: bool, alive: bool, owner: Option<pid_t>, me: pid_t) -> bo
 /// No compartilhado, a soltura final só devolve o rate original a um device vivo, sem dono do
 /// hog e ainda no rate que o player pôs: quem trocou o rate depois, como uma DAW, fez de
 /// propósito.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "são fatos lidos do device, separados para a regra ter teste sem hardware"
+)]
 fn may_restore_shared_rate(
     alive: bool,
     owner: Option<pid_t>,
@@ -175,6 +183,7 @@ fn wait_for_rate(device: AudioObjectID, target: f64, watch: Option<&WatchState>)
 }
 
 /// Uma escrita de volume da aquisição à espera da conferência.
+#[derive(Debug)]
 pub struct PendingVolume {
     target: f32,
     written_at: Instant,
@@ -263,6 +272,10 @@ pub fn query_default_output_device() -> Result<OutputDevice, String> {
 }
 
 /// Descreve um device de saída: o que ele aceita e como está agora.
+#[expect(
+    clippy::too_many_lines,
+    reason = "é uma leitura do HAL por campo, em sequência"
+)]
 pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
     let name = get_string_property(
         id,
@@ -323,6 +336,11 @@ pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
             continue; // ignora passthrough tipo AC-3
         }
         caps.physical_formats.push(PhysicalFormatDesc {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_possible_wrap,
+                reason = "um device publica dezenas de formatos"
+            )]
             index: physical_formats.len() as i32,
             sample_rate: if f.mSampleRate > 0.0 {
                 f.mSampleRate
@@ -410,6 +428,7 @@ pub fn process_name(pid: pid_t) -> Option<String> {
         fn proc_name(pid: i32, buffer: *mut std::ffi::c_void, buffersize: u32) -> i32;
     }
     let mut buffer = [0u8; 256];
+    #[expect(clippy::cast_possible_truncation, reason = "o buffer tem 256 bytes")]
     // SAFETY: o buffer é nosso e o tamanho passado é o dele.
     let written = unsafe { proc_name(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
     let written = usize::try_from(written).ok().filter(|&n| n > 0)?;
@@ -462,6 +481,11 @@ pub fn live_signals(device: AudioObjectID, stream: AudioObjectID) -> LiveSignals
 
 /// Toma o device para uso exclusivo e trava rate e formato físico. O `Drop` devolve tudo ao
 /// estado anterior — inclusive quando a aquisição falha no meio do caminho.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "cada um é um fato independente sobre a posse do device"
+)]
+#[derive(Debug)]
 pub struct HoggedDevice {
     device_id: AudioObjectID,
     stream_id: AudioObjectID,
@@ -583,6 +607,10 @@ impl HoggedDevice {
         self.stop_failed && self.destroy_failed
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a ordem hog, rate e formato se lê de cima a baixo"
+    )]
     pub fn acquire(
         &mut self,
         device: &OutputDevice,
@@ -602,7 +630,7 @@ impl HoggedDevice {
         // nada aqui pode ficar marcado para restaurar. O nosso próprio pid também é erro —
         // reescrever o hog com o mesmo pid o desliga.
         let hog_address = property_address(kAudioDevicePropertyHogMode, SCOPE_GLOBAL);
-        let me = std::process::id() as pid_t;
+        let me = std::process::id().cast_signed();
         match hog_owner(self.device_id) {
             Some(owner) if owner == me => {
                 return Err("este processo já tem o device em modo exclusivo".to_string());
@@ -747,6 +775,10 @@ impl HoggedDevice {
     /// hog e sem gravar formato nenhum. `physical` é o formato que a negociação escolheu, e o
     /// device tem de estar nele. Sem o hog, `restore` não escreve nada: a soltura deste device
     /// só para e destrói o IOProc.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a ordem das conferências antes de alimentar o device se lê de cima a baixo"
+    )]
     pub fn acquire_shared(
         &mut self,
         device: &OutputDevice,
@@ -761,7 +793,7 @@ impl HoggedDevice {
         self.shared = true;
 
         // Antes de qualquer escrita: nenhuma cai num device que outro processo segura.
-        let me = std::process::id() as pid_t;
+        let me = std::process::id().cast_signed();
         match hog_owner(self.device_id) {
             Some(owner) if owner == me => {
                 return Err("este processo já tem o device em modo exclusivo".to_string());
@@ -862,16 +894,22 @@ impl HoggedDevice {
     /// inversa publicada pelo HAL não corresponde ao que o device de fato aplica.
     pub fn decibels_to_scalar(&self, decibels: f64) -> Option<f32> {
         let address = property_address(kAudioDevicePropertyVolumeDecibelsToScalar, SCOPE_OUTPUT);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "o HAL recebe e devolve volume em `f32`"
+        )]
         let mut value = decibels as f32;
-        let mut size = std::mem::size_of::<f32>() as u32;
+        let mut size = size_of_u32::<f32>();
+        // SAFETY: `address`, `size` e `value` vivem até a chamada voltar, e `size` é o tamanho de
+        // `value`, que entra em decibéis e sai em escalar.
         let status = unsafe {
             AudioObjectGetPropertyData(
                 self.device_id,
-                &address,
+                &raw const address,
                 0,
                 std::ptr::null(),
-                &mut size,
-                &mut value as *mut _ as *mut _,
+                &raw mut size,
+                (&raw mut value).cast(),
             )
         };
         (status == 0).then_some(value)
@@ -889,7 +927,7 @@ impl HoggedDevice {
             &property_address(kAudioDevicePropertyVolumeDecibels, SCOPE_OUTPUT),
         )
         .ok()?;
-        Some((scalar, decibels as f64))
+        Some((scalar, f64::from(decibels)))
     }
 
     /// Escreve o volume e confirma lendo de volta. O HAL descarta a primeira escrita logo
@@ -908,7 +946,7 @@ impl HoggedDevice {
             }
             // A confirmação precisa vir depois de uma pausa: ler imediatamente devolve o
             // valor que acabamos de escrever, mesmo quando o device não o assumiu.
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            std::thread::sleep(Duration::from_millis(30));
             match get_property::<f32>(self.device_id, &address) {
                 Ok(current) if (current - target).abs() < 0.005 => return true,
                 Err(status) if device_gone(status) => return false,
@@ -1024,16 +1062,20 @@ impl HoggedDevice {
     ///
     /// `context` é entregue ao Core Audio, que o repassa cru a cada disparo de `io_proc`.
     /// Quem chama garante que ele aponta para um valor vivo enquanto o callback puder
-    /// disparar — isto é, ao menos até `stop()` retornar. O contrato não cabia no tipo antes
-    /// de esta função ser `unsafe`, e ficava só em prosa no chamador.
+    /// disparar — isto é, até `finish` (ou o `Drop`) destruir o registro. `stop` não basta:
+    /// `resume` religa o mesmo callback, com o mesmo contexto. Se `io_proc_may_still_run`
+    /// responder sim depois de `finish`, o valor tem de viver para sempre.
     pub unsafe fn start(
         &mut self,
         io_proc: AudioDeviceIOProc,
         context: *mut std::ffi::c_void,
     ) -> Result<(), String> {
         let mut proc_id: AudioDeviceIOProcID = None;
-        let status =
-            unsafe { AudioDeviceCreateIOProcID(self.device_id, io_proc, context, &mut proc_id) };
+        // SAFETY: quem chama garante que `context` vive enquanto o callback puder disparar, e
+        // `proc_id` vive até a chamada voltar.
+        let status = unsafe {
+            AudioDeviceCreateIOProcID(self.device_id, io_proc, context, &raw mut proc_id)
+        };
         if status != 0 || proc_id.is_none() {
             return Err(format!(
                 "não consegui registrar o callback de áudio: {}",
@@ -1042,6 +1084,7 @@ impl HoggedDevice {
         }
         self.proc_id = proc_id;
 
+        // SAFETY: `proc_id` acabou de ser registrado neste device.
         let status = unsafe { AudioDeviceStart(self.device_id, self.proc_id) };
         if status != 0 {
             return Err(format!(
@@ -1057,6 +1100,8 @@ impl HoggedDevice {
         if !self.running {
             return;
         }
+        // SAFETY: `running` só fica verdadeiro com um `proc_id` registrado neste device, e ele só é
+        // destruído depois de parar.
         let status = unsafe { AudioDeviceStop(self.device_id, self.proc_id) };
         self.stop_failed = status != 0;
         self.running = false;
@@ -1071,6 +1116,8 @@ impl HoggedDevice {
         if self.proc_id.is_none() {
             return Err("não há callback registrado para retomar".to_string());
         }
+        // SAFETY: `proc_id` continua registrado neste device: destruí-lo o zera. O contexto que o
+        // callback lê também vive, porque o contrato de `start` o exige até `finish`.
         let status = unsafe { AudioDeviceStart(self.device_id, self.proc_id) };
         if status != 0 {
             return Err(format!(
@@ -1099,6 +1146,8 @@ impl HoggedDevice {
 
         self.stop();
         if self.proc_id.is_some() {
+            // SAFETY: `proc_id` foi registrado neste device e é zerado logo abaixo: ninguém o usa de
+            // novo.
             let status = unsafe { AudioDeviceDestroyIOProcID(self.device_id, self.proc_id) };
             self.destroy_failed = status != 0;
             self.proc_id = None;
@@ -1111,7 +1160,7 @@ impl HoggedDevice {
             return;
         }
 
-        let me = std::process::id() as pid_t;
+        let me = std::process::id().cast_signed();
         if !may_restore(
             self.hogged,
             crate::device_watch::is_alive(self.device_id),
@@ -1195,12 +1244,16 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::unchecked_time_subtraction,
+        reason = "os dois instantes vêm do mesmo relógio, em ordem"
+    )]
+
     use super::*;
 
-    // Requerem hardware e tomam o device por 1-2 segundos: rodar com
-    //   cargo test -- --ignored --test-threads=1
-    // Em paralelo eles disputam o mesmo device e reprovam sem que haja defeito nenhum — daí
-    // o `--test-threads=1`, que a task `mise run hw-test` já traz.
+    // Requerem hardware e tomam o device por 1-2 segundos: rodar com `mise run hw-test`. Em
+    // paralelo eles disputam o mesmo device e reprovam sem que haja defeito nenhum — daí o perfil
+    // `hardware` do nextest, que os roda em série.
 
     /// Lê o rate direto do device que o teste tem na mão.
     ///
@@ -1260,7 +1313,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de duas saídas de áudio; troca a saída padrão por um instante, sem som"]
     fn a_saida_padrao_trocada_avisa_e_assenta_no_device_novo() {
-        crate::device::testing::wait_for_settled_output();
+        testing::wait_for_settled_output();
         let watch = crate::device_watch::default_output_watch().expect("deveria registrar");
         let original = settled_default_output(Some(&watch)).expect("a saída padrão");
         let Some(outra) = other_output(original) else {
@@ -1287,7 +1340,7 @@ mod tests {
     #[test]
     #[ignore = "toma o device em exclusivo por um instante, sem som; mede a volta da saída padrão"]
     fn a_saida_padrao_volta_ao_device_depois_de_soltar_o_hog() {
-        crate::device::testing::wait_for_settled_output();
+        testing::wait_for_settled_output();
         let watch = crate::device_watch::default_output_watch().expect("deveria registrar");
         let device = query_default_output_device().expect("device");
         let engine = crate::engine::Engine::new();
@@ -1409,10 +1462,12 @@ mod tests {
 
     #[test]
     fn so_objeto_ou_device_invalido_contam_como_device_que_sumiu() {
-        assert!(device_gone(kAudioHardwareBadObjectError as OSStatus));
-        assert!(device_gone(kAudioHardwareBadDeviceError as OSStatus));
+        assert!(device_gone(kAudioHardwareBadObjectError.cast_signed()));
+        assert!(device_gone(kAudioHardwareBadDeviceError.cast_signed()));
         assert!(!device_gone(0));
-        assert!(!device_gone(kAudioHardwareUnknownPropertyError as OSStatus));
+        assert!(!device_gone(
+            kAudioHardwareUnknownPropertyError.cast_signed()
+        ));
     }
 
     #[test]
@@ -1460,7 +1515,7 @@ mod tests {
 
     #[test]
     fn o_nome_do_processo_vem_da_libproc() {
-        let proprio = process_name(std::process::id() as pid_t);
+        let proprio = process_name(std::process::id().cast_signed());
         assert!(
             proprio.as_deref().is_some_and(|nome| !nome.is_empty()),
             "{proprio:?}"
@@ -1476,9 +1531,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "toma o device de saída por um instante"]
     fn toma_o_device_e_restaura() {
-        crate::device::testing::wait_for_settled_output();
+        testing::wait_for_settled_output();
         let device = query_default_output_device().expect("device");
         let rate_antes = device.nominal_rate;
         let alvo = if same_rate(rate_antes, 44100.0) {
@@ -1506,7 +1561,7 @@ mod tests {
             );
         } // Drop restaura
 
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(500));
         let depois = hardware_rate(device.id);
         assert!(
             same_rate(depois, rate_antes),
@@ -1515,9 +1570,13 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "toma o device de saída por um instante"]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a sequência toda é o cenário do defeito, e só faz sentido inteira"
+    )]
     fn acquire_ignora_nominal_rate_cacheado_e_le_o_hardware_ao_vivo() {
-        crate::device::testing::wait_for_settled_output();
+        testing::wait_for_settled_output();
         // Reproduz, no nível onde a correção mora, o bug mais grave da onda: `Engine::load()`
         // consulta o device *antes* de `stop_and_release` devolvê-lo (de propósito, para
         // poder negociar sem apagar a faixa em reprodução se a negociação falhar) — então,
@@ -1569,7 +1628,7 @@ mod tests {
                 .expect("acquire A deveria funcionar");
         } // Drop restaura
 
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(500));
         let depois_de_a = hardware_rate(device.id);
         assert!(
             same_rate(depois_de_a, rate_original),
@@ -1606,7 +1665,7 @@ mod tests {
         );
 
         drop(hog_b); // Drop restaura
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(500));
         let rate_final = hardware_rate(device.id);
         assert!(
             same_rate(rate_final, rate_original),
@@ -1616,9 +1675,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "toma o device de saída por um instante"]
     fn a_linha_de_base_continua_valendo_depois_de_o_device_assentar() {
-        crate::device::testing::wait_for_settled_output();
+        testing::wait_for_settled_output();
         // Uma linha de base lida antes de o formato assentar viraria perda falsa: o player
         // pararia sozinho no meio da faixa.
         let device = query_default_output_device().expect("device");
@@ -1641,7 +1700,7 @@ mod tests {
         let base = hogged
             .baseline()
             .expect("o acquire deveria gravar a linha de base");
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(500));
         let depois = live_signals(device.id, device.stream_id);
 
         assert_eq!(
@@ -1655,9 +1714,9 @@ mod tests {
     /// não pode devolver nada: o volume é o do sistema, e o rate original só volta na soltura
     /// final, pelo engine.
     #[test]
-    #[ignore]
+    #[ignore = "usa o device de saída por um instante; troca o rate e o volume"]
     fn a_soltura_do_compartilhado_nao_devolve_volume_nem_rate() {
-        crate::device::testing::wait_for_settled_output();
+        testing::wait_for_settled_output();
         let device = query_default_output_device().expect("device");
         if device.volume < 0.0 {
             eprintln!("pulando: device sem controle de volume");
@@ -1700,7 +1759,7 @@ mod tests {
             .expect("o volume deveria ser escrito");
         compartilhado.finish().expect("a soltura não escreve nada");
         drop(compartilhado);
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::thread::sleep(Duration::from_millis(300));
         let rate_depois = hardware_rate(device.id);
         let volume_depois = hardware_volume(device.id);
 
@@ -1708,7 +1767,7 @@ mod tests {
         let volume_address = property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT);
         set_property(device.id, &rate_address, &device.nominal_rate);
         set_property(device.id, &volume_address, &device.volume);
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::thread::sleep(Duration::from_millis(300));
 
         assert!(same_rate(rate_depois, alvo), "o rate voltou: {rate_depois}");
         assert!(
@@ -1718,9 +1777,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "toma o device de saída por um instante"]
     fn ajusta_e_restaura_o_volume() {
-        crate::device::testing::wait_for_settled_output();
+        testing::wait_for_settled_output();
         let device = query_default_output_device().expect("device");
         if device.volume < 0.0 {
             eprintln!("pulando: device sem controle de volume");
@@ -1748,7 +1807,7 @@ mod tests {
             );
         }
 
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(500));
         let depois = hardware_volume(device.id);
         assert!(
             (depois - original).abs() < 0.01,
@@ -1760,7 +1819,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device e baixa o volume por um instante"]
     fn a_soltura_que_mantem_o_volume_nao_devolve_o_de_antes_do_hog() {
-        crate::device::testing::wait_for_settled_output();
+        testing::wait_for_settled_output();
         let device = query_default_output_device().expect("device");
         if device.volume < 0.02 {
             eprintln!("pulando: device sem controle de volume ou já no mínimo");
@@ -1786,7 +1845,7 @@ mod tests {
             assert_eq!(hog_owner(device.id), Some(-1), "o hog saiu");
         }
 
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(500));
         let depois = hardware_volume(device.id);
         let endereco = property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT);
         set_property(device.id, &endereco, &original);

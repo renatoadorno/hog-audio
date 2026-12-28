@@ -27,6 +27,7 @@ pub fn aligned_read_size(requested: usize, available: usize, bytes_per_frame: u3
 /// `write` e `read` tomam `&self` para que produtor e consumidor vivam em threads distintas.
 /// A segurança vem do contrato: **um único produtor e um único consumidor**. Chamar `write`
 /// de duas threads, ou `read` de duas threads, é uso incorreto.
+#[derive(Debug)]
 pub struct RingBuffer {
     data: UnsafeCell<Box<[u8]>>,
     capacity: usize,
@@ -34,7 +35,11 @@ pub struct RingBuffer {
     read_index: AtomicUsize,
 }
 
+// SAFETY: com um produtor e um consumidor, que é o contrato do tipo, os bytes acessados nunca se
+// cruzam: `write` só escreve no espaço livre e `read` só lê o que já foi publicado. Os índices
+// são publicados com `Release` e lidos com `Acquire`.
 unsafe impl Sync for RingBuffer {}
+// SAFETY: todos os campos já são `Send`; o impl só deixa isso explícito.
 unsafe impl Send for RingBuffer {}
 
 impl RingBuffer {
@@ -78,8 +83,12 @@ impl RingBuffer {
 
         let offset = w & (self.capacity - 1);
         let until_edge = n.min(self.capacity - offset);
-        // Seguro sob o contrato SPSC: esta região está além de write_index, então o
-        // consumidor não a alcança até o store abaixo publicá-la.
+        // SAFETY: só o produtor chama `write`, e os bytes escritos estão além de `write_index`: o
+        // consumidor não os lê até o store abaixo publicá-los. É o que o contrato SPSC garante.
+        //
+        // Limite conhecido: esta referência cobre o buffer inteiro e pode coexistir com a de `read`.
+        // O Rust não permite isso nem quando os bytes acessados são outros. O que resolve é copiar
+        // por ponteiro cru, só na região de cada lado.
         let data = unsafe { &mut *self.data.get() };
         data[offset..offset + until_edge].copy_from_slice(&src[..until_edge]);
         if n > until_edge {
@@ -101,8 +110,9 @@ impl RingBuffer {
 
         let offset = r & (self.capacity - 1);
         let until_edge = n.min(self.capacity - offset);
-        // Seguro sob o contrato SPSC: esta região já foi publicada pelo produtor e ele não
-        // a sobrescreve enquanto read_index não avançar.
+        // SAFETY: só o consumidor chama `read`, e os bytes lidos já foram publicados pelo produtor,
+        // que não os sobrescreve enquanto `read_index` não avançar. Vale aqui o mesmo limite de
+        // `write`: a referência cobre o buffer inteiro.
         let data = unsafe { &*self.data.get() };
         dst[..until_edge].copy_from_slice(&data[offset..offset + until_edge]);
         if n > until_edge {
@@ -124,6 +134,11 @@ fn round_up_to_power_of_two(n: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::cast_possible_truncation,
+        reason = "a sequência de bytes dá a volta em 256 de propósito"
+    )]
+
     use super::*;
     use std::sync::Arc;
 
@@ -256,7 +271,7 @@ mod tests {
         let mut lido = vec![0u8; 10];
         assert_eq!(rb.read(&mut lido), 10);
 
-        let mut esperado = a.clone();
+        let mut esperado = a;
         esperado.extend_from_slice(&b);
         assert_eq!(lido, esperado);
     }

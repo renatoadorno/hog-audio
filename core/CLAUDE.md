@@ -28,6 +28,16 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
   segundo, e um comando segura o lock por centenas de milissegundos. Campo novo do poll vai no
   `SharedStatus`, como atômico.
 
+## Lints
+
+- **Exceção só com `#[expect(lint, reason = "...")]`,** com o motivo daquele caso. O `#[allow]` reprova.
+- **Todo `unsafe` leva um `// SAFETY:`** que diz o que torna cada ponteiro válido e quem o mantém vivo.
+  Afirme só o que o código garante.
+- **Conversão numérica no caminho do áudio não vira `try_from`,** que acrescenta desvio ou panic. Use
+  `#[expect]` e diga por que o valor cabe.
+- **Mexeu no `Cargo.lock`:** rode `mise run //core:deny`. Ele baixa a base de vulnerabilidades do RustSec e
+  confere também as licenças e a origem das crates.
+
 ## Provas
 
 - **Os `mise run verify*` rodam em `--dump`, que não executa o `io_proc`.** Mudança no callback precisa

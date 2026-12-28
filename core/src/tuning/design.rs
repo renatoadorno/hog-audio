@@ -62,6 +62,10 @@ impl Fir {
     ///
     /// Deliberadamente **não** usa a FFT que desenhou o filtro: um erro dentro dela se
     /// esconderia atrás de si mesmo se o oráculo fosse o mesmo caminho.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "índices e tamanhos do filtro ficam muito abaixo de 2^53, até onde o `f64` é exato"
+    )]
     pub fn response_db(&self, hz: f64) -> f64 {
         let omega = 2.0 * std::f64::consts::PI * hz / self.sample_rate;
         let mut sum = Complex::ZERO;
@@ -78,6 +82,10 @@ impl Fir {
 ///
 /// A curva entra **como está**: normalizar é decisão de quem chama, e fazê-lo aqui em silêncio
 /// esconderia o ganho positivo que satura em vez de recusá-lo.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "índices e tamanhos do filtro ficam muito abaixo de 2^53, até onde o `f64` é exato"
+)]
 pub fn design(curve: &Curve, sample_rate: f64, taps: usize) -> Result<Fir, String> {
     if !sample_rate.is_finite() || sample_rate <= 0.0 {
         return Err(format!("sample rate inválido: {sample_rate}"));
@@ -138,8 +146,21 @@ pub fn design(curve: &Curve, sample_rate: f64, taps: usize) -> Result<Fir, Strin
 
 /// Meia janela de Hann sobre a cauda. O começo do impulso — onde a energia da fase mínima
 /// está — fica intocado.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "índices e tamanhos do filtro ficam muito abaixo de 2^53, até onde o `f64` é exato"
+)]
+#[expect(
+    clippy::manual_midpoint,
+    reason = "é a fórmula da janela de Hann, e `midpoint` muda o código de máquina do player"
+)]
 fn apply_tail_window(impulse: &mut [f64]) {
     let n = impulse.len();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "é uma fração positiva do tamanho do impulso, e truncar é a intenção"
+    )]
     let tail = (n as f64 * TAIL_WINDOW_FRACTION) as usize;
     if tail < 2 {
         return;
@@ -153,6 +174,8 @@ fn apply_tail_window(impulse: &mut [f64]) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::cast_precision_loss, reason = "os índices são pequenos")]
+
     use super::*;
     use crate::tuning::curve::{CurvePoint, parse};
 

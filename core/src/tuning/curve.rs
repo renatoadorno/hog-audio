@@ -103,6 +103,7 @@ impl Curve {
 
     /// A curva deslocada pelo preamp — o que o filtro de fato realiza. O timbre é o mesmo: o
     /// que define o som é a forma da curva, não o quanto ela inteira está alta.
+    #[must_use]
     pub fn normalized(&self) -> Self {
         let preamp = self.preamp_db();
         let points = self

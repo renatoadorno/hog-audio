@@ -1,3 +1,7 @@
+[tools]
+cargo-nextest = "0.9.154"
+cargo-deny = "0.22.3"
+
 [tasks.build]
 description = "Compila o core e a CLI em release"
 run = "cargo build --release"
@@ -17,12 +21,17 @@ run = "cargo fmt --check"
 description = "Clippy, com aviso como erro"
 run = "cargo clippy --all-targets -- -D warnings"
 
+# O nextest não roda doctests.
 [tasks.test]
 description = "Os testes que não pedem o device"
-run = "cargo test"
+run = ["cargo nextest run", "cargo test --doc"]
 
-# Os testes de hardware tomam o device de saída de verdade. Em paralelo eles disputam o mesmo
-# device e reprovam sem que haja defeito, então rodam em série.
+# Em série, pelo perfil `hardware` de .config/nextest.toml.
 [tasks.hw-test]
 description = "Os testes que tomam o device de saída, em série (tocam tons)"
-run = "cargo test -- --ignored --test-threads=1"
+run = "cargo nextest run --profile hardware --run-ignored only"
+
+# Baixa a base de vulnerabilidades do RustSec, por isso fica fora do `check`.
+[tasks.deny]
+description = "Vulnerabilidades, licenças e origem das dependências"
+run = "cargo deny check"

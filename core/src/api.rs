@@ -11,7 +11,7 @@ use crate::source::AudioSource;
 use crate::transitions::PlayerState;
 use crate::volume::{VolumeRequest, VolumeUnit, parse_volume};
 
-#[derive(uniffi::Record)]
+#[derive(Debug, uniffi::Record)]
 pub struct Snapshot {
     pub state: PlayerState,
     pub elapsed_seconds: f64,
@@ -36,14 +36,14 @@ pub struct Snapshot {
 /// `id` é a identidade da linha: único no processo e nunca reaproveitado, nem depois de
 /// limpar a fila. O índice muda a cada remoção, e a fila que a interface tem pode estar
 /// defasada em relação à do engine.
-#[derive(uniffi::Record)]
+#[derive(Debug, uniffi::Record)]
 pub struct QueueItem {
     pub id: u64,
     pub path: String,
     pub failure: Option<String>,
 }
 
-#[derive(uniffi::Record)]
+#[derive(Debug, uniffi::Record)]
 pub struct TrackFormat {
     pub sample_rate: f64,
     /// `None` na faixa com perda: o arquivo não tem profundidade de bits (ADR 0004).
@@ -56,7 +56,7 @@ pub struct TrackFormat {
     pub total_seconds: f64,
 }
 
-#[derive(uniffi::Record)]
+#[derive(Debug, uniffi::Record)]
 pub struct TrackProbe {
     pub sample_rate: f64,
     /// `None` na faixa com perda: o arquivo não tem profundidade de bits (ADR 0004).
@@ -70,7 +70,7 @@ pub struct TrackProbe {
 
 /// Quanto cada etapa do último comando de transporte levou, em milissegundos. `reopen` é a
 /// segunda abertura do arquivo, a que alimenta a produtora.
-#[derive(uniffi::Record)]
+#[derive(Debug, uniffi::Record)]
 pub struct TransitionTimings {
     pub open_ms: f64,
     pub release_ms: f64,
@@ -101,6 +101,10 @@ impl std::fmt::Display for PlayerError {
 impl std::error::Error for PlayerError {}
 
 #[derive(uniffi::Object)]
+#[expect(
+    missing_debug_implementations,
+    reason = "guarda o `Engine`, que não implementa `Debug`"
+)]
 pub struct AudioPlayer {
     engine: Engine,
     commands: Mutex<()>,
@@ -126,8 +130,16 @@ impl AudioPlayer {
             return 0;
         }
         let was_empty = self.engine.queue_position().1 == 0;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a fila não chega perto de 2^32 faixas"
+        )]
         let count = self.engine.append_tracks(paths) as u32;
         if was_empty && count > 0 {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "devolve só a contagem; a falha volta no `select_track`, que a interface chama em seguida"
+            )]
             let _ = self.load_queue_index(0, false, true);
         }
         count
@@ -159,6 +171,10 @@ impl AudioPlayer {
         let (current, len) = self.engine.queue_position();
         let elapsed = self.engine.status().elapsed_seconds();
         let action = on_navigate(current, len, elapsed, steps).ok_or_else(|| {
+            #[expect(
+                clippy::comparison_chain,
+                reason = "são três mensagens, uma por direção"
+            )]
             let message = if steps > 0 {
                 "já está na última faixa"
             } else if steps < 0 {
@@ -409,7 +425,7 @@ impl AudioPlayer {
     fn command_lock(&self) -> MutexGuard<'_, ()> {
         self.commands
             .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn ensure_running(&self) -> Result<(), PlayerError> {
@@ -451,6 +467,10 @@ impl AudioPlayer {
         self.load_queue_index(index, was_playing, true)
     }
 
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "cada comando decide os dois: se toca depois de carregar e se para na falha"
+    )]
     fn load_queue_index(
         &self,
         index: usize,
@@ -468,6 +488,10 @@ impl AudioPlayer {
             Err(LoadFailure::Track(message)) => {
                 self.engine.mark_queue_failure(index, Some(message.clone()));
                 if stop_on_track_failure {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "o erro que importa é o da faixa, devolvido logo abaixo"
+                    )]
                     let _ = self.engine.shutdown();
                     self.engine.set_current_index(Some(index));
                 }
@@ -491,6 +515,10 @@ impl AudioPlayer {
                 Err(PlayFailure::Track(message)) => {
                     self.engine.mark_queue_failure(index, Some(message.clone()));
                     if stop_on_track_failure {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "o erro que importa é o da faixa, devolvido logo abaixo"
+                        )]
                         let _ = self.engine.shutdown();
                         self.engine.set_current_index(Some(index));
                     }
@@ -532,6 +560,10 @@ fn track_format(track: LoadedTrack) -> TrackFormat {
 /// passa pelo `Engine` nem pelo lock de comandos, nunca toca no device e pode rodar em
 /// paralelo — é o que a fila usa para mostrar a qualidade de cada faixa.
 #[uniffi::export]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "o uniffi entrega a `String` por valor"
+)]
 pub fn probe_track(path: String) -> Result<TrackProbe, PlayerError> {
     let source = AudioSource::open(&path).map_err(|message| PlayerError::Load { message })?;
     let format = source.format();
@@ -541,6 +573,10 @@ pub fn probe_track(path: String) -> Result<TrackProbe, PlayerError> {
         bitrate_kbps: format.bitrate_kbps(),
         channels: format.channels,
         codec: source.codec_name().to_string(),
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+        )]
         total_seconds: source.total_frames() as f64 / format.sample_rate,
     })
 }
@@ -548,6 +584,14 @@ pub fn probe_track(path: String) -> Result<TrackProbe, PlayerError> {
 /// Interpreta `35`, `35%` ou `-18dB` do mesmo jeito que a linha de comando, para a interface
 /// não precisar reimplementar a regra.
 #[uniffi::export]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "o uniffi entrega a `String` por valor"
+)]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a tela recebe o volume em `f32`"
+)]
 pub fn parse_volume_text(text: String) -> Option<f32> {
     let parsed: VolumeRequest = parse_volume(&text);
     if !parsed.valid || parsed.unit != VolumeUnit::Percent {

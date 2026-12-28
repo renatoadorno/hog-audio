@@ -15,6 +15,7 @@ use crate::ring::{RingBuffer, aligned_read_size};
 use crate::status::SharedStatus;
 
 /// Estado compartilhado entre a thread que decodifica e o IOProc de tempo real.
+#[derive(Debug)]
 pub struct Playback {
     pub ring: RingBuffer,
     pub producer_done: AtomicBool,
@@ -27,11 +28,12 @@ pub struct Playback {
     pub scratch: UnsafeCell<Vec<u8>>, // pré-alocado: o IOProc não pode alocar
 }
 
-// `scratch` só é tocado pelo IOProc, que o Core Audio invoca numa única thread de tempo real
+// SAFETY: `scratch` só é tocado pelo IOProc, que o Core Audio invoca numa única thread de tempo real
 // por vez; o laço de `--dump` (`run_dump`, em `main.rs`) não usa `scratch` — ele lê
 // `playback.ring` direto. O contrato é o mesmo do RingBuffer: um produtor (a thread que
 // decodifica) e um consumidor por vez (o IOProc ou o laço de dump, nunca os dois juntos).
 unsafe impl Sync for Playback {}
+// SAFETY: todos os campos já são `Send`; o impl só deixa isso explícito.
 unsafe impl Send for Playback {}
 
 /// Roda em thread de tempo real: só cópia e atômicos. Nada de alocar, travar ou imprimir.
@@ -42,6 +44,10 @@ unsafe impl Send for Playback {}
 /// tem de ser o `*mut Playback` registrado em `AudioDeviceCreateIOProcID`, vivo durante toda
 /// a chamada. Os testes deste módulo cumprem o mesmo contrato à mão, com um `AudioBufferList`
 /// sintético.
+#[expect(
+    clippy::too_many_lines,
+    reason = "o callback fica inteiro sob um `SAFETY` só, com os mesmos três invariantes"
+)]
 pub unsafe extern "C" fn io_proc(
     _device: AudioObjectID,
     _now: *const AudioTimeStamp,
@@ -55,14 +61,17 @@ pub unsafe extern "C" fn io_proc(
     // contratos independentes — todas repousam sobre os mesmos três invariantes:
     //
     // 1. `context` é o ponteiro registrado em `AudioDeviceCreateIOProcID` e aponta para um
-    //    `Playback` ainda vivo. Quem garante é `stop_and_release` (`engine.rs`): ela chama
-    //    `hogged.stop()` — depois do qual nenhum callback novo dispara — antes de derrubar o
-    //    `Arc<Playback>`.
+    //    `Playback` ainda vivo. Quem garante é `stop_and_release` (`engine.rs`): ela para o
+    //    device e destrói o registro do callback antes de derrubar o `Arc<Playback>`, e o vaza
+    //    se as duas chamadas falharem. Que nenhum callback corra depois disso vem do
+    //    comportamento do Core Audio; o cabeçalho dele não promete.
     // 2. `output_data`, e cada `mBuffers[i].mData` dentro dele, vêm do Core Audio válidos por
     //    `mDataByteSize` bytes enquanto a chamada durar. `mBuffers` é array de tamanho
-    //    variável: `mNumberBuffers` elementos contíguos seguem o primeiro.
-    // 3. `scratch` tem um consumidor por vez — o IOProc ou o laço de `--dump`, nunca os dois
-    //    ao mesmo tempo (ver o `unsafe impl Sync for Playback` acima).
+    //    variável: `mNumberBuffers` elementos contíguos seguem o primeiro. O ramo não
+    //    intercalado conta com todos do mesmo tamanho, que é como esse formato se define, e
+    //    não confere.
+    // 3. `scratch` só é tocado aqui, e o Core Audio chama o IOProc numa thread por vez (ver o
+    //    `unsafe impl Sync for Playback` acima).
     unsafe {
         let p = &*(context as *const Playback);
         if output_data.is_null() || (*output_data).mNumberBuffers == 0 {
@@ -75,7 +84,7 @@ pub unsafe extern "C" fn io_proc(
         if !p.non_interleaved {
             let b = &mut *buffers;
             let need = b.mDataByteSize as usize;
-            let dst = std::slice::from_raw_parts_mut(b.mData as *mut u8, need);
+            let dst = std::slice::from_raw_parts_mut(b.mData.cast::<u8>(), need);
             let take = aligned_read_size(need, p.ring.available_to_read(), p.bytes_per_frame);
             let got = p.ring.read(&mut dst[..take]);
             p.status
@@ -100,7 +109,7 @@ pub unsafe extern "C" fn io_proc(
             // O device pediu mais do que reservamos: cala, não arrisca.
             for i in 0..buffer_count {
                 let b = &mut *buffers.add(i);
-                std::ptr::write_bytes(b.mData as *mut u8, 0, b.mDataByteSize as usize);
+                std::ptr::write_bytes(b.mData.cast::<u8>(), 0, b.mDataByteSize as usize);
             }
             p.status.add_underrun();
             return 0;
@@ -119,7 +128,11 @@ pub unsafe extern "C" fn io_proc(
         let frame = p.bytes_per_frame as usize;
         for ch in 0..buffer_count {
             let b = &mut *buffers.add(ch);
-            let dst = b.mData as *mut u8;
+            let dst = b.mData.cast::<u8>();
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "o limite de `ch` já veio de um `u32`, o `mNumberBuffers`"
+            )]
             if ch as u32 >= p.channels {
                 std::ptr::write_bytes(dst, 0, b.mDataByteSize as usize);
                 continue;
@@ -142,6 +155,10 @@ pub unsafe extern "C" fn io_proc(
 }
 
 impl Playback {
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "`non_interleaved` é um fato lido do formato do device, não uma opção"
+    )]
     pub fn new(
         capacity_bytes: usize,
         client: &AudioStreamBasicDescription,
@@ -164,6 +181,11 @@ impl Playback {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::cast_possible_truncation,
+        reason = "as contagens destes testes são pequenas"
+    )]
+
     use super::*;
 
     /// `AudioBufferList` é de tamanho variável: a struct gerada declara só
@@ -177,13 +199,15 @@ mod tests {
 
     impl SyntheticBufferList {
         fn new(buffers: &[AudioBuffer]) -> Self {
-            let bytes = std::mem::size_of::<AudioBufferList>()
-                + buffers.len().saturating_sub(1) * std::mem::size_of::<AudioBuffer>();
-            let mut storage = vec![0u64; bytes.div_ceil(std::mem::size_of::<u64>())];
-            let list = storage.as_mut_ptr() as *mut AudioBufferList;
+            let bytes = size_of::<AudioBufferList>()
+                + buffers.len().saturating_sub(1) * size_of::<AudioBuffer>();
+            let mut storage = vec![0u64; bytes.div_ceil(size_of::<u64>())];
+            let list = storage.as_mut_ptr().cast::<AudioBufferList>();
+            // SAFETY: `storage` tem o tamanho e o alinhamento de um `AudioBufferList` com
+            // `buffers.len()` elementos, e ninguém mais o acessa aqui.
             unsafe {
                 (*list).mNumberBuffers = buffers.len() as UInt32;
-                let first = std::ptr::addr_of_mut!((*list).mBuffers) as *mut AudioBuffer;
+                let first = std::ptr::addr_of_mut!((*list).mBuffers).cast::<AudioBuffer>();
                 for (i, b) in buffers.iter().enumerate() {
                     first.add(i).write(*b);
                 }
@@ -192,7 +216,7 @@ mod tests {
         }
 
         fn as_mut_ptr(&mut self) -> *mut AudioBufferList {
-            self.storage.as_mut_ptr() as *mut AudioBufferList
+            self.storage.as_mut_ptr().cast::<AudioBufferList>()
         }
     }
 
@@ -202,7 +226,7 @@ mod tests {
         AudioBuffer {
             mNumberChannels: 1,
             mDataByteSize: data.len() as UInt32,
-            mData: data.as_mut_ptr() as *mut std::ffi::c_void,
+            mData: data.as_mut_ptr().cast::<std::ffi::c_void>(),
         }
     }
 
@@ -225,6 +249,8 @@ mod tests {
     /// Chama o callback fora do Core Audio, como a thread de tempo real chamaria — só que com
     /// um `AudioBufferList` sintético em vez de um device de verdade.
     fn call_io_proc(playback: &Playback, list: *mut AudioBufferList) {
+        // SAFETY: `playback` e `list` vivem até a chamada voltar, e cada `mData` aponta para
+        // `mDataByteSize` bytes que o teste possui.
         unsafe {
             io_proc(
                 0,
@@ -233,7 +259,7 @@ mod tests {
                 std::ptr::null(),
                 list,
                 std::ptr::null(),
-                playback as *const Playback as *mut std::ffi::c_void,
+                std::ptr::from_ref::<Playback>(playback) as *mut std::ffi::c_void,
             );
         }
     }

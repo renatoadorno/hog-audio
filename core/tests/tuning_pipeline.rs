@@ -5,6 +5,12 @@
 //! sai, compara-se a amplitude — em vez de reusar a FFT que desenhou o filtro. Um erro dentro
 //! dela se esconderia atrás de si mesmo.
 
+#![expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "os índices são pequenos, e a senoide sai em `f32` de propósito"
+)]
+
 use hog_audio::format::SampleType;
 use hog_audio::tuning::curve::{Curve, parse};
 use hog_audio::tuning::design::{DEFAULT_TAPS, design};
@@ -29,7 +35,7 @@ fn int24() -> OutputFormat {
 }
 
 fn read_int24_in_32(bytes: &[u8]) -> f32 {
-    let mut value = (bytes[0] as i32) | ((bytes[1] as i32) << 8) | ((bytes[2] as i32) << 16);
+    let mut value = i32::from(bytes[0]) | (i32::from(bytes[1]) << 8) | (i32::from(bytes[2]) << 16);
     if value & 0x80_0000 != 0 {
         value -= 1 << 24;
     }
@@ -37,7 +43,7 @@ fn read_int24_in_32(bytes: &[u8]) -> f32 {
 }
 
 fn rms(samples: &[f32]) -> f64 {
-    let sum: f64 = samples.iter().map(|&v| (v as f64) * (v as f64)).sum();
+    let sum: f64 = samples.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
     (sum / samples.len() as f64).sqrt()
 }
 

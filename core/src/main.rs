@@ -1,3 +1,9 @@
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "é a CLI: o terminal é a interface dela"
+)]
+
 use std::io::Write;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -57,6 +63,10 @@ fn resolution_text(track: &LoadedTrack) -> String {
     }
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "um rate cabe de sobra num `i64`"
+)]
 fn describe_format(f: &AudioStreamBasicDescription) -> String {
     let kind = if f.mFormatFlags & kAudioFormatFlagIsFloat != 0 {
         "float"
@@ -81,12 +91,20 @@ fn describe_format(f: &AudioStreamBasicDescription) -> String {
 /// Sem esta linha não há como saber, olhando a saída, se o que tocou passou pelo filtro ou
 /// foi entregue byte a byte — e essa é a diferença que o projeto inteiro existe para tornar
 /// explícita.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "`lossy` é um fato lido da faixa, não uma opção"
+)]
 fn print_tuning_report(curve: Option<&Curve>, lossy: bool, mode: OutputMode) {
     println!("{}", tuning_line(curve, lossy, mode));
 }
 
 /// A faixa com perda nunca é chamada de bit-perfect, mesmo com o PCM do decodificador intacto
 /// (ADR 0004), e o modo compartilhado também não (ADR 0005).
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "`lossy` é um fato lido da faixa, não uma opção"
+)]
 fn tuning_line(curve: Option<&Curve>, lossy: bool, mode: OutputMode) -> String {
     match curve {
         None if mode == OutputMode::Shared => {
@@ -111,11 +129,19 @@ fn tuning_line(curve: Option<&Curve>, lossy: bool, mode: OutputMode) -> String {
 }
 
 /// No compartilhado o volume é o do sistema, e o teto não existe: quem pediu um precisa saber.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "diz se o ouvinte passou `--max-volume`"
+)]
 fn ceiling_notice(mode: OutputMode, ceiling_given: bool) -> Option<String> {
     (mode == OutputMode::Shared && ceiling_given)
         .then(|| "aviso    : --max-volume não tem efeito no compartilhado".to_string())
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "um rate cabe de sobra num `i64`"
+)]
 fn print_device_report(report: &DeviceReport) {
     println!("rate atual: {} Hz", report.nominal_rate as i64);
 
@@ -164,6 +190,10 @@ fn describe_volume_outcome(outcome: &VolumeOutcome) -> String {
 /// Espelha as linhas que a CLI sempre imprimiu para o volume: pedido explícito, teto que não
 /// precisou agir, teto que baixou o volume, teto que falhou ao baixar (não-fatal, mas o
 /// motivo não pode se perder), ou device sem controle algum.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "diz se o ouvinte passou `--volume`"
+)]
 fn print_volume_outcome(outcome: &VolumeOutcome, explicit_request: bool, ceiling: f64) {
     if let Some(warning) = &outcome.warning {
         println!("aviso    : {warning}");
@@ -254,6 +284,10 @@ struct Options {
     ceiling_given: bool,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "é um braço por opção da linha de comando"
+)]
 fn parse_args() -> Result<Options, i32> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut options = Options {
@@ -370,8 +404,18 @@ fn main() {
     std::process::exit(run());
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "é a CLI inteira em ordem, do argumento ao código de saída"
+)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "o frame fica muito abaixo de 2^53, até onde o `f64` é exato"
+)]
 fn run() -> i32 {
     for sig in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
+        // SAFETY: `on_interrupt` tem a assinatura que o `signal` espera, existe o programa inteiro e
+        // só escreve num atômico, o que um tratador de sinal pode fazer.
         unsafe { signal(sig, on_interrupt as *const () as usize) };
     }
 
@@ -529,7 +573,7 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
                 eprintln!("erro: falha ao gravar o dump: {error}");
                 return 1;
             }
-            frames_written += got as u64 / client.mBytesPerFrame as u64;
+            frames_written += got as u64 / u64::from(client.mBytesPerFrame);
             // Reproduz o que o pause de verdade faz: o consumidor simplesmente deixa de ser
             // chamado por um tempo. O ring buffer não é tocado, a produtora enche e bloqueia, e
             // ao voltar a leitura continua no byte seguinte. Se algum dia a pausa passar a

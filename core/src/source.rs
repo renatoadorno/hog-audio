@@ -4,9 +4,10 @@
 
 use coreaudio_sys::*;
 
-use crate::ffi::os_status_text;
+use crate::ffi::{os_status_text, size_of_u32};
 use crate::format::{FileFormat, Resolution};
 
+#[derive(Debug)]
 pub struct AudioSource {
     file: ExtAudioFileRef,
     format: FileFormat,
@@ -15,18 +16,17 @@ pub struct AudioSource {
     client_bytes_per_frame: u32,
 }
 
-// O ExtAudioFileRef é um ponteiro opaco, que o Rust trata como não-enviável por precaução.
-// Movê-lo para a thread produtora é seguro porque só ela o usa, e sequencialmente: o
-// AudioSource nunca é compartilhado entre threads, apenas transferido para uma.
+// SAFETY: o `ExtAudioFileRef` é um ponteiro opaco, que o Rust trata como não enviável por precaução.
+// Este valor é o único dono dele. Pode mudar de thread, mas, sem `Sync`, duas nunca o usam ao mesmo
+// tempo.
 unsafe impl Send for AudioSource {}
 
 // Formatos comprimidos (FLAC, ALAC) deixam mBitsPerChannel zerado e codificam a profundidade
 // da fonte nos format flags, com a mesma convenção do Apple Lossless.
-//
-// O `allow` cobre os nomes das constantes, que vêm do cabeçalho da Apple e não seguem a
-// convenção do Rust. Renomeá-las localmente esconderia a origem — é melhor casar com o nome
-// que está na documentação do Core Audio.
-#[allow(non_upper_case_globals)]
+#[expect(
+    non_upper_case_globals,
+    reason = "os nomes são os da documentação do Core Audio; renomear esconderia a origem"
+)]
 fn bit_depth_from_source_flags(flags: u32) -> u32 {
     match flags {
         kAppleLosslessFormatFlag_16BitSourceData => 16,
@@ -116,13 +116,14 @@ fn to_kbps(bits_per_second: u32) -> Option<u32> {
 fn read_bitrate_kbps(file: ExtAudioFileRef) -> Option<u32> {
     // O `AudioFileID` pertence ao `ExtAudioFile`: não se fecha aqui.
     let mut audio_file: AudioFileID = std::ptr::null_mut();
-    let mut size = std::mem::size_of::<AudioFileID>() as u32;
+    let mut size = size_of_u32::<AudioFileID>();
+    // SAFETY: quem chama passa um arquivo aberto, e `size` é o tamanho de `audio_file`.
     let status = unsafe {
         ExtAudioFileGetProperty(
             file,
             kExtAudioFileProperty_AudioFile,
-            &mut size,
-            &mut audio_file as *mut _ as *mut _,
+            &raw mut size,
+            (&raw mut audio_file).cast(),
         )
     };
     if status != 0 || audio_file.is_null() {
@@ -130,13 +131,15 @@ fn read_bitrate_kbps(file: ExtAudioFileRef) -> Option<u32> {
     }
 
     let mut bits_per_second: u32 = 0;
-    let mut size = std::mem::size_of::<u32>() as u32;
+    let mut size = size_of_u32::<u32>();
+    // SAFETY: `audio_file` não é nulo e vale enquanto o `ExtAudioFile` estiver aberto; `size` é o
+    // tamanho de `bits_per_second`.
     let status = unsafe {
         AudioFileGetProperty(
             audio_file,
             kAudioFilePropertyBitRate,
-            &mut size,
-            &mut bits_per_second as *mut _ as *mut _,
+            &raw mut size,
+            (&raw mut bits_per_second).cast(),
         )
     };
     if status != 0 {
@@ -147,14 +150,20 @@ fn read_bitrate_kbps(file: ExtAudioFileRef) -> Option<u32> {
 
 impl AudioSource {
     /// Devolve mensagem de erro; `Ok` em caso de sucesso.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "é uma sequência de chamadas ao Core Audio, cada uma com a própria limpeza"
+    )]
     pub fn open(path: &str) -> Result<Self, String> {
         let bytes = path.as_bytes();
+        // SAFETY: `bytes` vive até a chamada voltar, e o tamanho passado é o dele. O alocador nulo é o
+        // padrão do sistema.
         let url = unsafe {
             CFURLCreateFromFileSystemRepresentation(
                 std::ptr::null(),
                 bytes.as_ptr(),
-                bytes.len() as CFIndex,
-                false as Boolean,
+                bytes.len().cast_signed() as CFIndex,
+                Boolean::from(false),
             )
         };
         if url.is_null() {
@@ -162,8 +171,10 @@ impl AudioSource {
         }
 
         let mut file: ExtAudioFileRef = std::ptr::null_mut();
-        let status = unsafe { ExtAudioFileOpenURL(url, &mut file) };
-        unsafe { CFRelease(url as *const _) };
+        // SAFETY: `url` não é nula, e `file` recebe o arquivo aberto.
+        let status = unsafe { ExtAudioFileOpenURL(url, &raw mut file) };
+        // SAFETY: `url` veio de uma função `Create`, então a posse é nossa, e nada a usa depois.
+        unsafe { CFRelease(url.cast()) };
         if status != 0 {
             return Err(format!(
                 "não consegui abrir o arquivo: {}",
@@ -172,16 +183,18 @@ impl AudioSource {
         }
 
         let mut asbd = AudioStreamBasicDescription::default();
-        let mut size = std::mem::size_of::<AudioStreamBasicDescription>() as u32;
+        let mut size = size_of_u32::<AudioStreamBasicDescription>();
+        // SAFETY: `file` acabou de ser aberto, e `size` é o tamanho de `asbd`.
         let status = unsafe {
             ExtAudioFileGetProperty(
                 file,
                 kExtAudioFileProperty_FileDataFormat,
-                &mut size,
-                &mut asbd as *mut _ as *mut _,
+                &raw mut size,
+                (&raw mut asbd).cast(),
             )
         };
         if status != 0 {
+            // SAFETY: `file` está aberto, e a função volta sem usá-lo de novo.
             unsafe { ExtAudioFileDispose(file) };
             return Err(format!(
                 "não consegui ler o formato do arquivo: {}",
@@ -196,22 +209,25 @@ impl AudioSource {
                 bitrate_kbps: read_bitrate_kbps(file),
             },
             Err(message) => {
+                // SAFETY: `file` está aberto, e a função volta sem usá-lo de novo.
                 unsafe { ExtAudioFileDispose(file) };
                 return Err(message);
             }
         };
 
         let mut total_frames: i64 = 0;
-        let mut size = std::mem::size_of::<i64>() as u32;
+        let mut size = size_of_u32::<i64>();
+        // SAFETY: `file` está aberto, e `size` é o tamanho de `total_frames`.
         let status = unsafe {
             ExtAudioFileGetProperty(
                 file,
                 kExtAudioFileProperty_FileLengthFrames,
-                &mut size,
-                &mut total_frames as *mut _ as *mut _,
+                &raw mut size,
+                (&raw mut total_frames).cast(),
             )
         };
         if status != 0 {
+            // SAFETY: `file` está aberto, e a função volta sem usá-lo de novo.
             unsafe { ExtAudioFileDispose(file) };
             return Err(format!(
                 "não consegui ler a duração: {}",
@@ -246,12 +262,13 @@ impl AudioSource {
 
     /// Formato em que `read` entregará os frames. Precisa ser PCM.
     pub fn set_client_format(&mut self, asbd: &AudioStreamBasicDescription) -> Result<(), String> {
+        // SAFETY: `self.file` fica aberto até o `Drop`, e o tamanho passado é o de `asbd`.
         let status = unsafe {
             ExtAudioFileSetProperty(
                 self.file,
                 kExtAudioFileProperty_ClientDataFormat,
-                std::mem::size_of::<AudioStreamBasicDescription>() as u32,
-                asbd as *const _ as *const _,
+                size_of_u32::<AudioStreamBasicDescription>(),
+                std::ptr::from_ref(asbd).cast(),
             )
         };
         if status != 0 {
@@ -268,13 +285,14 @@ impl AudioSource {
     /// pedido, e é esse que descreve os bytes que `read` vai produzir.
     pub fn effective_client_format(&self) -> Result<AudioStreamBasicDescription, String> {
         let mut asbd = AudioStreamBasicDescription::default();
-        let mut size = std::mem::size_of::<AudioStreamBasicDescription>() as u32;
+        let mut size = size_of_u32::<AudioStreamBasicDescription>();
+        // SAFETY: `self.file` fica aberto até o `Drop`, e `size` é o tamanho de `asbd`.
         let status = unsafe {
             ExtAudioFileGetProperty(
                 self.file,
                 kExtAudioFileProperty_ClientDataFormat,
-                &mut size,
-                &mut asbd as *mut _ as *mut _,
+                &raw mut size,
+                (&raw mut asbd).cast(),
             )
         };
         if status != 0 {
@@ -295,6 +313,7 @@ impl AudioSource {
                 self.total_frames
             ));
         }
+        // SAFETY: `self.file` fica aberto até o `Drop`.
         let status = unsafe { ExtAudioFileSeek(self.file, frame) };
         if status != 0 {
             return Err(format!(
@@ -305,7 +324,8 @@ impl AudioSource {
         // Confere em vez de confiar no noErr: um seek que cai noutro frame não dá erro nenhum,
         // só desloca a faixa inteira.
         let mut position: i64 = -1;
-        let status = unsafe { ExtAudioFileTell(self.file, &mut position) };
+        // SAFETY: `self.file` fica aberto até o `Drop`, e `position` vive até a chamada voltar.
+        let status = unsafe { ExtAudioFileTell(self.file, &raw mut position) };
         if status != 0 || position != frame {
             return Err(format!(
                 "o decodificador posicionou a faixa no frame {position}, e não em {frame}"
@@ -319,9 +339,13 @@ impl AudioSource {
         if self.client_bytes_per_frame == 0 {
             return 0; // set_client_format ainda não rodou
         }
-        // mDataByteSize é UInt32: um pedido grande demais transbordaria e descreveria um
+        // `mDataByteSize` é `UInt32`: um pedido grande demais transbordaria e descreveria um
         // buffer menor do que o que seria escrito.
         let max_frames = u32::MAX / self.client_bytes_per_frame;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "truncar só diminuiria o pedido, que nunca passa do que cabe em `dst`"
+        )]
         let capacity_frames = (dst.len() / self.client_bytes_per_frame as usize) as u32;
         let frames = frames.min(max_frames).min(capacity_frames);
         if frames == 0 {
@@ -333,12 +357,14 @@ impl AudioSource {
             mBuffers: [AudioBuffer {
                 mNumberChannels: 0, // irrelevante para dados intercalados
                 mDataByteSize: frames * self.client_bytes_per_frame,
-                mData: dst.as_mut_ptr() as *mut _,
+                mData: dst.as_mut_ptr().cast(),
             }],
         };
 
         let mut frames_read = frames;
-        let status = unsafe { ExtAudioFileRead(self.file, &mut frames_read, &mut list) };
+        // SAFETY: `list` descreve `dst`, e `frames` foi limitado ao que cabe nele no formato fixado em
+        // `set_client_format`. `self.file` fica aberto até o `Drop`.
+        let status = unsafe { ExtAudioFileRead(self.file, &raw mut frames_read, &raw mut list) };
         if status != 0 {
             return 0;
         }
@@ -349,6 +375,7 @@ impl AudioSource {
 impl Drop for AudioSource {
     fn drop(&mut self) {
         if !self.file.is_null() {
+            // SAFETY: `self.file` não é nulo, e o `Drop` roda uma vez só.
             unsafe { ExtAudioFileDispose(self.file) };
         }
     }
@@ -356,6 +383,12 @@ impl Drop for AudioSource {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::assert_is_empty,
+        clippy::cast_possible_truncation,
+        reason = "as contagens são pequenas, e o `assert!` confere só que há dados"
+    )]
+
     use super::*;
 
     #[test]

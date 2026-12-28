@@ -77,6 +77,7 @@ pub struct VolumeOutcome {
 /// Diagnóstico de linha de comando sobre o device consultado e o que foi negociado com ele.
 /// Não é o tipo de fronteira da interface gráfica — `LoadedTrack` é esse; isto é ferramenta
 /// de `--info` e de relatório antes de tocar, e não deveria enxugar `LoadedTrack` para caber.
+#[derive(Debug)]
 pub struct DeviceReport {
     pub nominal_rate: f64,
     pub supported_rates: Vec<SampleRateRange>,
@@ -174,6 +175,10 @@ impl DeviceProbe for HalProbe {
     }
 }
 
+#[expect(
+    missing_debug_implementations,
+    reason = "nada imprime o engine, e implementar `Debug` muda o código de máquina do player"
+)]
 pub struct Engine {
     status: Arc<SharedStatus>,
     inner: Mutex<EngineInner>,
@@ -295,7 +300,7 @@ impl Engine {
     fn lock(&self) -> MutexGuard<'_, EngineInner> {
         self.inner
             .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Nunca bloqueia: usado por `poll_finished`, que o `snapshot()` da interface chama dez
@@ -451,9 +456,13 @@ impl Engine {
         // precisa dela (o erro é descartado pelo mesmo motivo de sempre: uma restauração que
         // falhou não pode impedir a carga de uma faixa nova).
         let releasing = Instant::now();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "uma restauração que falhou não pode impedir a carga da faixa nova"
+        )]
         let _ = self.stop_and_release(&mut inner);
         self.timings.record(Phase::Release, releasing);
-        self.teardown(&mut inner);
+        Self::teardown(&mut inner);
 
         let device_name = device.name.clone();
         // Hoje inalcançável: `next_state(_, Load)` é catch-all `Ok` (ver `transitions.rs`), e
@@ -708,6 +717,10 @@ impl Engine {
     /// Play explícito pode escolher outro device.
     fn release_lost_device(&self, inner: &mut EngineInner) {
         // Sem adotar o volume: o que o device tem agora pode ser o de quem tomou o hog.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "o device já se perdeu, e o aviso da perda é o que chega à tela"
+        )]
         let _ = self.release_device(inner, false);
         inner.device = None;
         inner.decision = None;
@@ -731,7 +744,10 @@ impl Engine {
         self.release_lost_device(inner);
         let app = match problem {
             Problem::HogLost { owner } if owner > 0 => process_name(owner),
-            _ => None,
+            Problem::Disconnected
+            | Problem::HogLost { .. }
+            | Problem::FormatChanged
+            | Problem::RateChanged => None,
         };
         let message = describe(problem, app.as_deref());
         self.status.publish_problem(message.clone());
@@ -742,10 +758,10 @@ impl Engine {
     /// frames pararam tocando, ou — sem listeners — de tempos em tempos. Nunca solta nada:
     /// quem age é o `recover`, fora da main thread.
     fn watch_device(&self, inner: &mut EngineInner) {
-        let holding = matches!(
-            inner.state,
-            PlayerState::Playing | PlayerState::Paused | PlayerState::Finished
-        );
+        let holding = match inner.state {
+            PlayerState::Playing | PlayerState::Paused | PlayerState::Finished => true,
+            PlayerState::Idle | PlayerState::Loaded | PlayerState::Failed => false,
+        };
         if !holding || inner.hogged.is_none() || self.status.device_suspect() {
             return;
         }
@@ -781,10 +797,10 @@ impl Engine {
 
     /// A parte do poll que acompanha volume e mudo. Só lê o HAL quando um listener avisou.
     fn watch_volume(&self, inner: &mut EngineInner) {
-        let holding = matches!(
-            inner.state,
-            PlayerState::Playing | PlayerState::Paused | PlayerState::Finished
-        );
+        let holding = match inner.state {
+            PlayerState::Playing | PlayerState::Paused | PlayerState::Finished => true,
+            PlayerState::Idle | PlayerState::Loaded | PlayerState::Failed => false,
+        };
         if !holding {
             return;
         }
@@ -823,7 +839,7 @@ impl Engine {
             inner.volume = Some(VolumeRequest {
                 valid: true,
                 unit: VolumeUnit::Percent,
-                value: scalar as f64,
+                value: f64::from(scalar),
                 reason: String::new(),
             });
             inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
@@ -946,7 +962,7 @@ impl Engine {
         inner.volume = Some(VolumeRequest {
             valid: true,
             unit: VolumeUnit::Percent,
-            value: scalar as f64,
+            value: f64::from(scalar),
             reason: String::new(),
         });
         inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
@@ -1008,8 +1024,8 @@ impl Engine {
         let mut inner = self.lock();
         let restore = self.stop_and_release(&mut inner);
         // A soltura final do compartilhado: fechar, limpar a fila ou remover a última faixa.
-        let shared_rate = self.end_shared_session(&mut inner);
-        self.teardown(&mut inner);
+        let shared_rate = Self::end_shared_session(&mut inner);
+        Self::teardown(&mut inner);
         inner.state = PlayerState::Idle;
         self.status.set_state(PlayerState::Idle);
         restore.and(shared_rate)
@@ -1028,6 +1044,10 @@ impl Engine {
     }
 
     /// `from_frame` é o frame do arquivo em que a produtora começa a ler.
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "só o `--dump` passa falso, para percorrer este mesmo caminho sem o IOProc"
+    )]
     fn start_common(
         &self,
         inner: &mut EngineInner,
@@ -1037,11 +1057,23 @@ impl Engine {
         let started = self.start_playback(inner, attach_io_proc, from_frame);
         // Uma partida que falhou no compartilhado deixa o device como estava antes do player.
         if started.is_err() {
-            let _ = self.end_shared_session(inner);
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "o erro que importa é o da partida, que já vai ser devolvido"
+            )]
+            let _ = Self::end_shared_session(inner);
         }
         started
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a ordem da partida, e o que cada falha desfaz, se lê de cima a baixo"
+    )]
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "só o `--dump` passa falso, para percorrer este mesmo caminho sem o IOProc"
+    )]
     fn start_playback(
         &self,
         inner: &mut EngineInner,
@@ -1063,6 +1095,10 @@ impl Engine {
         // e o Drop do antigo revogaria hog mode e reverteria rate/formato por baixo de uma
         // sessão que se acredita exclusiva — tudo retornando noErr, sem nenhum sinal de erro.
         let releasing = Instant::now();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "uma restauração que falhou não pode impedir a partida seguinte"
+        )]
         let _ = self.stop_and_release(inner);
         self.timings.record(Phase::Release, releasing);
 
@@ -1132,13 +1168,17 @@ impl Engine {
             .as_ref()
             .map(|watch| (watch.device_generation(), volume_generation(watch)));
         let mut hogged = HoggedDevice::with_watch(watch.clone());
+        #[expect(
+            clippy::cast_sign_loss,
+            reason = "só é negativo numa decisão recusada, que `negotiate_on` já devolveu como erro"
+        )]
         let physical = device.physical_formats[decision.physical_format_index as usize];
         let acquired = match mode {
             OutputMode::Exclusive => hogged.acquire(&device, decision.sample_rate, &physical),
             OutputMode::Shared => {
                 let acquired = hogged.acquire_shared(&device, decision.sample_rate, &physical);
                 if let Some(rate_before) = hogged.shared_rate_before() {
-                    self.record_shared_session(inner, &device, rate_before, decision.sample_rate);
+                    Self::record_shared_session(inner, &device, rate_before, decision.sample_rate);
                 }
                 acquired
             }
@@ -1183,8 +1223,8 @@ impl Engine {
             )));
         }
 
-        let (client, non_interleaved) = crate::engine::client_format_for(&stream);
-        let check = crate::format::validate_interleaved_format(
+        let (client, non_interleaved) = client_format_for(&stream);
+        let check = format::validate_interleaved_format(
             client.mBitsPerChannel,
             client.mBytesPerFrame,
             client.mChannelsPerFrame,
@@ -1216,7 +1256,7 @@ impl Engine {
             Ok(effective) => effective,
             Err(error) => return Err(PlayFailure::Track(finish_with_error(hogged, error))),
         };
-        if let Err(error) = crate::engine::assert_same_delivery(&effective, &delivery) {
+        if let Err(error) = assert_same_delivery(&effective, &delivery) {
             return Err(PlayFailure::Track(finish_with_error(hogged, error)));
         }
 
@@ -1224,11 +1264,16 @@ impl Engine {
         // pedido. Do início, nem chama, e o caminho de sempre fica o mesmo. No modo afinado o
         // filtro recomeça vazio aqui, e a cauda do que tocou antes se perde.
         if from_frame > 0
-            && let Err(error) = source.seek(from_frame as i64)
+            && let Err(error) = source.seek(from_frame.cast_signed())
         {
             return Err(PlayFailure::Track(finish_with_error(hogged, error)));
         }
 
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "o rate que o device publica é positivo e cabe de sobra num `usize`"
+        )]
         let ring_bytes = client.mSampleRate as usize * client.mBytesPerFrame as usize * 2;
         self.status
             .set_track_from(source.total_frames(), file_format.sample_rate, from_frame);
@@ -1302,6 +1347,10 @@ impl Engine {
             Ok(outcome) => outcome,
             Err(error) => {
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "um pânico da produtora não muda o erro que já vai ser devolvido"
+                )]
                 let _ = producer.join();
                 return Err(PlayFailure::Device(finish_with_error(hogged, error)));
             }
@@ -1312,15 +1361,16 @@ impl Engine {
         // percorre decodificador, ring buffer e alinhamento de frame, que é onde estiveram os
         // bugs mais caros. Um atalho que apenas decodificasse não provaria nada disso.
         if attach_io_proc {
+            let context = Arc::as_ptr(&playback) as *mut std::ffi::c_void;
+            let starting = Instant::now();
             // SAFETY: o io_proc desreferencia este ponteiro cru, sem contagem de referência, a
             // cada callback de tempo real do Core Audio. O invariante que sustenta isso: ao
             // menos um `Arc<Playback>` fica vivo enquanto o callback puder disparar.
-            // `stop_and_release` garante a ordem inversa na saída — chama `hogged.stop()`
-            // (nenhum callback novo depois disso), junta a produtora, destrói o IOProc e só
-            // então zera `inner.playback`, então o ponteiro nunca é lido depois do `Arc` cair.
+            // `stop_and_release` garante a ordem inversa na saída — chama `hogged.stop()`,
+            // junta a produtora, destrói o IOProc e só então zera `inner.playback`. Que nenhum
+            // callback corra depois disso vem do comportamento do Core Audio, que o cabeçalho
+            // dele não promete.
             // Se o stop e o destroy falharem, o `Playback` é vazado em vez de liberado.
-            let context = Arc::as_ptr(&playback) as *mut std::ffi::c_void;
-            let starting = Instant::now();
             let started = unsafe { hogged.start(Some(crate::playback::io_proc), context) };
             self.timings.record(Phase::Start, starting);
             if let Err(error) = started {
@@ -1328,6 +1378,10 @@ impl Engine {
                 // `stop` para sinalizar parada, e a thread giraria para sempre enchendo um
                 // ring buffer que nenhum consumidor vai esvaziar.
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "um pânico da produtora não muda o erro que já vai ser devolvido"
+                )]
                 let _ = producer.join();
                 return Err(PlayFailure::Device(finish_with_error(hogged, error)));
             }
@@ -1392,7 +1446,12 @@ impl Engine {
         self.release_device(inner, true)
     }
 
-    /// `adopt_volume` falso quando o device se perdeu: o volume dele já não é o nosso.
+    /// `adopt_volume` falso quando o volume do device não deve virar o pedido da próxima faixa: o
+    /// device se perdeu, ou quem solta é a troca de modo ou o compartilhado (`release_at_position`).
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "são dois casos nomeados na documentação, e cada chamada diz qual é o seu"
+    )]
     fn release_device(&self, inner: &mut EngineInner, adopt_volume: bool) -> Result<(), String> {
         if let Some(hogged) = inner.hogged.as_mut() {
             hogged.stop();
@@ -1401,6 +1460,10 @@ impl Engine {
             .stop_producer
             .store(true, std::sync::atomic::Ordering::Relaxed);
         if let Some(producer) = inner.producer.take() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "um pânico da produtora não pode impedir a soltura do device"
+            )]
             let _ = producer.join();
         }
         // A última chance de ver uma mudança de volume cuja notificação não chegou: a
@@ -1439,7 +1502,7 @@ impl Engine {
     /// Descarta os campos da faixa carregada. Não toca no device: quem chama decide se e
     /// quando soltar o hardware, chamando `stop_and_release` — uma única responsável em vez
     /// de duas funções que precisam ser lidas juntas para confirmar que é seguro.
-    fn teardown(&self, inner: &mut EngineInner) {
+    fn teardown(inner: &mut EngineInner) {
         inner.start_frame = 0;
         inner.source = None;
         inner.decision = None;
@@ -1461,8 +1524,16 @@ impl Drop for Engine {
     /// sozinho, mas o sample rate fica trocado.
     fn drop(&mut self) {
         let mut inner = self.lock();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "o `Drop` não tem a quem devolver o erro"
+        )]
         let _ = self.stop_and_release(&mut inner);
-        let _ = self.end_shared_session(&mut inner);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "o `Drop` não tem a quem devolver o erro"
+        )]
+        let _ = Self::end_shared_session(&mut inner);
     }
 }
 
@@ -1556,9 +1627,9 @@ fn output_format_for(client: &AudioStreamBasicDescription) -> OutputFormat {
     let is_float = client.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsFloat != 0;
     OutputFormat {
         sample_type: if is_float {
-            crate::format::SampleType::Float
+            format::SampleType::Float
         } else {
-            crate::format::SampleType::Integer
+            format::SampleType::Integer
         },
         bits_per_channel: client.mBitsPerChannel,
         bytes_per_sample: client.mBytesPerFrame / client.mChannelsPerFrame,
@@ -1575,6 +1646,18 @@ fn build_tuning(
     let processor = Processor::new(&fir, client.mChannelsPerFrame as usize, TUNED_BLOCK_FRAMES)?;
     // A semente vem do relógio para que duas execuções não somem exatamente o mesmo ruído de
     // dither ao mesmo material — o que o tornaria, na prática, parte do sinal.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a semente do dither tem de mudar a cada execução, e só o relógio dá isso aqui"
+    )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "os 64 bits baixos dos nanossegundos bastam para uma semente"
+    )]
+    #[expect(
+        clippy::map_unwrap_or,
+        reason = "a forma com `map_or` muda o código de máquina do player"
+    )]
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
@@ -1607,6 +1690,7 @@ fn produce_direct(
     bytes_per_frame: usize,
 ) {
     let mut chunk = vec![0u8; 64 * 1024];
+    #[expect(clippy::cast_possible_truncation, reason = "o bloco tem 64 KiB")]
     let frames_per_chunk = (chunk.len() / bytes_per_frame) as u32;
     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
         let got = source.read(&mut chunk, frames_per_chunk);
@@ -1638,6 +1722,7 @@ fn produce_tuned(
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
+        #[expect(clippy::cast_possible_truncation, reason = "a constante vale 8192")]
         let got = source.read(&mut raw, TUNED_BLOCK_FRAMES as u32);
         if got == 0 {
             break;
@@ -1797,10 +1882,9 @@ pub(crate) fn begin_apply_volume(
     // velha não protege.
     let current = hogged
         .read_volume()
-        .map(|(scalar, _)| scalar)
-        .unwrap_or(device.volume);
+        .map_or(device.volume, |(scalar, _)| scalar);
 
-    let decision = apply_ceiling(current as f64, ceiling);
+    let decision = apply_ceiling(f64::from(current), ceiling);
     if !decision.apply {
         let (applied_scalar, applied_decibels) = read_applied(hogged, current);
         return Ok(VolumeStart::Decided(VolumeOutcome {
@@ -1812,6 +1896,10 @@ pub(crate) fn begin_apply_volume(
         }));
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "o HAL recebe o volume em `f32`"
+    )]
     match hogged.begin_volume(decision.scalar as f32) {
         Ok(pending) => Ok(VolumeStart::Pending {
             pending,
@@ -1831,6 +1919,10 @@ fn begin_explicit_volume(
     device: &OutputDevice,
     request: &VolumeRequest,
 ) -> Result<VolumeStart, String> {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "o HAL recebe o volume em `f32`"
+    )]
     let scalar = match request.unit {
         VolumeUnit::Percent => request.value as f32,
         VolumeUnit::Decibels => hogged
@@ -1897,6 +1989,11 @@ fn ceiling_not_applied(hogged: &HoggedDevice, current: f32, error: &str) -> Volu
 /// Apoio aos testes que simulam a perda do device sem hardware.
 #[cfg(test)]
 pub(crate) mod testing {
+    #![expect(
+        clippy::cast_possible_truncation,
+        reason = "as contagens destes testes são pequenas"
+    )]
+
     use super::*;
 
     /// Sinais ao vivo que o teste controla, contando as leituras.
@@ -1927,7 +2024,7 @@ pub(crate) mod testing {
             stream_id: coreaudio_sys::kAudioObjectUnknown,
             name: name.to_string(),
             uid: name.to_string(),
-            caps: crate::format::DeviceCaps::default(),
+            caps: format::DeviceCaps::default(),
             physical_formats: Vec::new(),
             nominal_rate: 44_100.0,
             volume: 0.5,
@@ -1942,8 +2039,7 @@ pub(crate) mod testing {
 
         /// O que o listener da saída padrão faria.
         pub(crate) fn notify_default_output(&self) {
-            self.output_watch
-                .record(crate::device_watch::Watched::DefaultOutput);
+            self.output_watch.record(Watched::DefaultOutput);
         }
 
         pub(crate) fn signals_on_output_read(&self, signals: LiveSignals) {
@@ -2153,6 +2249,12 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::assert_is_empty,
+        clippy::items_after_statements,
+        reason = "o `assert!` confere só a presença, e os `use` ficam junto do que explicam"
+    )]
+
     use super::testing::*;
     use super::*;
 
@@ -2337,7 +2439,7 @@ mod tests {
     fn perda_notificada_so_marca_suspeita_no_poll() {
         let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
         sonda.set_signals(dead_device_signals());
-        watch.record(crate::device_watch::Watched::Alive);
+        watch.record(Watched::Alive);
 
         engine.poll_finished();
 
@@ -2362,7 +2464,7 @@ mod tests {
     fn notificacao_com_device_igual_ao_da_aquisicao_nao_e_suspeita() {
         // O próprio acquire gera notificações de rate e formato, que podem chegar depois dele.
         let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
-        watch.record(crate::device_watch::Watched::NominalRate);
+        watch.record(Watched::NominalRate);
 
         engine.poll_finished();
 
@@ -2374,8 +2476,8 @@ mod tests {
     fn mudanca_de_volume_ou_mudo_nao_faz_o_poll_ler_o_device() {
         // O slider escreve o volume a cada quadro do arrasto; nada disso diz respeito à perda.
         let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
-        watch.record(crate::device_watch::Watched::Volume);
-        watch.record(crate::device_watch::Watched::Mute);
+        watch.record(Watched::Volume);
+        watch.record(Watched::Mute);
 
         engine.poll_finished();
 
@@ -2387,7 +2489,7 @@ mod tests {
         let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
         engine.status().set_volume(0.5);
         sonda.set_volume(Some(0.25), Some(false));
-        watch.record(crate::device_watch::Watched::Volume);
+        watch.record(Watched::Volume);
 
         engine.poll_finished();
 
@@ -2401,7 +2503,7 @@ mod tests {
         let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
         engine.status().set_volume(0.5);
         sonda.set_volume(Some(0.5), Some(false));
-        watch.record(crate::device_watch::Watched::Volume);
+        watch.record(Watched::Volume);
 
         engine.poll_finished();
 
@@ -2412,7 +2514,7 @@ mod tests {
     fn mudo_por_fora_aparece_no_status() {
         let (engine, sonda, watch) = engine_holding(PlayerState::Paused);
         sonda.set_volume(Some(0.5), Some(true));
-        watch.record(crate::device_watch::Watched::Mute);
+        watch.record(Watched::Mute);
 
         engine.poll_finished();
 
@@ -2829,7 +2931,7 @@ mod tests {
             get_property(device_id, &hog_address).expect("deveria ler o dono do hog mode");
         assert_eq!(
             owner,
-            std::process::id() as pid_t,
+            std::process::id().cast_signed(),
             "o hog mode deveria pertencer a este processo depois da segunda reprodução; um              dono diferente denuncia o Drop do HoggedDevice antigo liberando por baixo da              sessão nova"
         );
 
@@ -2920,6 +3022,11 @@ mod tests {
 
 #[cfg(test)]
 mod tuning_tests {
+    #![expect(
+        clippy::cast_possible_truncation,
+        reason = "a senoide sai em `f32` de propósito"
+    )]
+
     use super::*;
     use crate::tuning::curve::CurvePoint;
 
@@ -2972,13 +3079,13 @@ mod tuning_tests {
     fn o_formato_de_saida_sai_do_que_o_device_publica() {
         let format = output_format_for(&client_int24_in_32(2));
 
-        assert_eq!(format.sample_type, crate::format::SampleType::Integer);
+        assert_eq!(format.sample_type, format::SampleType::Integer);
         assert_eq!(format.bits_per_channel, 24);
         assert_eq!(format.bytes_per_sample, 4);
 
         let format = output_format_for(&client_float32(2));
 
-        assert_eq!(format.sample_type, crate::format::SampleType::Float);
+        assert_eq!(format.sample_type, format::SampleType::Float);
         assert_eq!(format.bytes_per_sample, 4);
     }
 
@@ -2995,7 +3102,7 @@ mod tuning_tests {
         // ganho de 4x levaria isto a 2,0 — o dobro do que cabe.
         let mut samples: Vec<f32> = (0..4096)
             .map(|n| {
-                let fase = 2.0 * std::f64::consts::PI * 20.0 * n as f64 / 48000.0;
+                let fase = 2.0 * std::f64::consts::PI * 20.0 * f64::from(n) / 48000.0;
                 0.5 * fase.sin() as f32
             })
             .collect();

@@ -84,9 +84,8 @@ pub fn verdict(live: &LiveSignals, baseline: &Baseline) -> Option<Problem> {
         return Some(Problem::Disconnected);
     }
     // Um device vivo que não responde nem sobre o hog não serve para tocar.
-    let owner = match live.hog_owner {
-        Some(owner) => owner,
-        None => return Some(Problem::Disconnected),
+    let Some(owner) = live.hog_owner else {
+        return Some(Problem::Disconnected);
     };
     if owner != baseline.pid {
         return Some(Problem::HogLost { owner });

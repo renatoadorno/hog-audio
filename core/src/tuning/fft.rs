@@ -47,6 +47,7 @@ impl Complex {
 
     /// `e^z`. O design do filtro precisa disto para sair do domínio do log de volta para a
     /// resposta complexa.
+    #[must_use]
     pub fn exp(self) -> Self {
         let scale = self.re.exp();
         Self::new(scale * self.im.cos(), scale * self.im.sin())
@@ -54,7 +55,7 @@ impl Complex {
 }
 
 pub fn is_power_of_two(n: usize) -> bool {
-    n > 0 && n & (n - 1) == 0
+    n > 0 && n.is_power_of_two()
 }
 
 /// DFT direta, in-place.
@@ -72,6 +73,10 @@ pub fn forward(data: &mut [Complex]) {
 /// # Panics
 ///
 /// Se `data.len()` não for potência de dois.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "índices e tamanhos do filtro ficam muito abaixo de 2^53, até onde o `f64` é exato"
+)]
 pub fn inverse(data: &mut [Complex]) {
     transform(data, 1.0);
     let scale = 1.0 / data.len() as f64;
@@ -81,6 +86,10 @@ pub fn inverse(data: &mut [Complex]) {
     }
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "índices e tamanhos do filtro ficam muito abaixo de 2^53, até onde o `f64` é exato"
+)]
 fn transform(data: &mut [Complex], sign: f64) {
     let n = data.len();
     assert!(
@@ -126,6 +135,12 @@ fn transform(data: &mut [Complex], sign: f64) {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::cast_precision_loss,
+        clippy::unreadable_literal,
+        reason = "os índices são pequenos, e as constantes são as do gerador, como publicadas"
+    )]
+
     use super::*;
 
     /// A definição da DFT, sem otimização nenhuma: o oráculo contra o qual a radix-2 responde.
@@ -175,7 +190,7 @@ mod tests {
             let entrada = noise(n);
             let esperado = naive_dft(&entrada, -1.0);
 
-            let mut obtido = entrada.clone();
+            let mut obtido = entrada;
             forward(&mut obtido);
 
             assert!(
@@ -196,7 +211,7 @@ mod tests {
             value.im /= n as f64;
         }
 
-        let mut obtido = entrada.clone();
+        let mut obtido = entrada;
         inverse(&mut obtido);
 
         assert!(max_error(&obtido, &esperado) < 1e-12);

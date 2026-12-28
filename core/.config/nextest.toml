@@ -1,0 +1,9 @@
+# Uma falha não esconde as outras.
+[profile.default]
+fail-fast = false
+
+# Os testes de hardware tomam o device de saída de verdade. Em paralelo eles disputam o mesmo
+# device e reprovam sem que haja defeito, então rodam em série.
+[profile.hardware]
+inherits = "default"
+test-threads = 1
