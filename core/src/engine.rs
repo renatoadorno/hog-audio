@@ -452,6 +452,10 @@ impl Engine {
         // precisa dela (o erro é descartado pelo mesmo motivo de sempre: uma restauração que
         // falhou não pode impedir a carga de uma faixa nova).
         let releasing = Instant::now();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "uma restauração que falhou não pode impedir a carga da faixa nova"
+        )]
         let _ = self.stop_and_release(&mut inner);
         self.timings.record(Phase::Release, releasing);
         Self::teardown(&mut inner);
@@ -709,6 +713,10 @@ impl Engine {
     /// Play explícito pode escolher outro device.
     fn release_lost_device(&self, inner: &mut EngineInner) {
         // Sem adotar o volume: o que o device tem agora pode ser o de quem tomou o hog.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "o device já se perdeu, e o aviso da perda é o que chega à tela"
+        )]
         let _ = self.release_device(inner, false);
         inner.device = None;
         inner.decision = None;
@@ -1041,6 +1049,10 @@ impl Engine {
         let started = self.start_playback(inner, attach_io_proc, from_frame);
         // Uma partida que falhou no compartilhado deixa o device como estava antes do player.
         if started.is_err() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "o erro que importa é o da partida, que já vai ser devolvido"
+            )]
             let _ = Self::end_shared_session(inner);
         }
         started
@@ -1067,6 +1079,10 @@ impl Engine {
         // e o Drop do antigo revogaria hog mode e reverteria rate/formato por baixo de uma
         // sessão que se acredita exclusiva — tudo retornando noErr, sem nenhum sinal de erro.
         let releasing = Instant::now();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "uma restauração que falhou não pode impedir a partida seguinte"
+        )]
         let _ = self.stop_and_release(inner);
         self.timings.record(Phase::Release, releasing);
 
@@ -1306,6 +1322,10 @@ impl Engine {
             Ok(outcome) => outcome,
             Err(error) => {
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "um pânico da produtora não muda o erro que já vai ser devolvido"
+                )]
                 let _ = producer.join();
                 return Err(PlayFailure::Device(finish_with_error(hogged, error)));
             }
@@ -1332,6 +1352,10 @@ impl Engine {
                 // `stop` para sinalizar parada, e a thread giraria para sempre enchendo um
                 // ring buffer que nenhum consumidor vai esvaziar.
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "um pânico da produtora não muda o erro que já vai ser devolvido"
+                )]
                 let _ = producer.join();
                 return Err(PlayFailure::Device(finish_with_error(hogged, error)));
             }
@@ -1405,6 +1429,10 @@ impl Engine {
             .stop_producer
             .store(true, std::sync::atomic::Ordering::Relaxed);
         if let Some(producer) = inner.producer.take() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "um pânico da produtora não pode impedir a soltura do device"
+            )]
             let _ = producer.join();
         }
         // A última chance de ver uma mudança de volume cuja notificação não chegou: a
@@ -1465,7 +1493,15 @@ impl Drop for Engine {
     /// sozinho, mas o sample rate fica trocado.
     fn drop(&mut self) {
         let mut inner = self.lock();
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "o `Drop` não tem a quem devolver o erro"
+        )]
         let _ = self.stop_and_release(&mut inner);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "o `Drop` não tem a quem devolver o erro"
+        )]
         let _ = Self::end_shared_session(&mut inner);
     }
 }
@@ -1579,6 +1615,10 @@ fn build_tuning(
     let processor = Processor::new(&fir, client.mChannelsPerFrame as usize, TUNED_BLOCK_FRAMES)?;
     // A semente vem do relógio para que duas execuções não somem exatamente o mesmo ruído de
     // dither ao mesmo material — o que o tornaria, na prática, parte do sinal.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a semente do dither tem de mudar a cada execução, e só o relógio dá isso aqui"
+    )]
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)

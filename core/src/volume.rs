@@ -86,6 +86,10 @@ pub fn parse_volume(text: &str) -> VolumeRequest {
 
     let lower = input.to_ascii_lowercase();
     if lower.len() >= 3 && lower.ends_with("db") {
+        #[expect(
+            clippy::string_slice,
+            reason = "os dois últimos bytes são `db` em ASCII, conferido na linha de cima"
+        )]
         let number_part = input[..input.len() - 2].trim();
         let Some(decibels) = parse_number(number_part) else {
             return VolumeRequest::invalid(

@@ -1,3 +1,9 @@
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "é a CLI: o terminal é a interface dela"
+)]
+
 use std::io::Write;
 use std::sync::atomic::{AtomicI32, Ordering};
 

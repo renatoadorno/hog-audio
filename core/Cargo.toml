@@ -20,3 +20,28 @@ path = "src/bin/uniffi-bindgen.rs"
 [dependencies]
 coreaudio-sys = "0.2.18"
 uniffi = { version = "0.32", features = ["cli"] }
+
+[lints.cargo]
+unused_dependencies = "deny"
+
+[lints.clippy]
+# Todo `unsafe` diz por que é seguro.
+undocumented_unsafe_blocks = "deny"
+
+# Panic e sujeira de debug ficam fora da produção. O clippy.toml os libera nos testes.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+exit = "deny"
+
+# Texto, controle de fluxo e disciplina de exceções.
+string_slice = "deny"
+wildcard_enum_match_arm = "deny"
+let_underscore_must_use = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"

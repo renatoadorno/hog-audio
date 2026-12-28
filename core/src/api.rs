@@ -128,6 +128,10 @@ impl AudioPlayer {
         let was_empty = self.engine.queue_position().1 == 0;
         let count = self.engine.append_tracks(paths) as u32;
         if was_empty && count > 0 {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "acrescentar devolve só a contagem; a falha da faixa fica marcada na fila"
+            )]
             let _ = self.load_queue_index(0, false, true);
         }
         count
@@ -468,6 +472,10 @@ impl AudioPlayer {
             Err(LoadFailure::Track(message)) => {
                 self.engine.mark_queue_failure(index, Some(message.clone()));
                 if stop_on_track_failure {
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "o erro que importa é o da faixa, devolvido logo abaixo"
+                    )]
                     let _ = self.engine.shutdown();
                     self.engine.set_current_index(Some(index));
                 }
@@ -491,6 +499,10 @@ impl AudioPlayer {
                 Err(PlayFailure::Track(message)) => {
                     self.engine.mark_queue_failure(index, Some(message.clone()));
                     if stop_on_track_failure {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "o erro que importa é o da faixa, devolvido logo abaixo"
+                        )]
                         let _ = self.engine.shutdown();
                         self.engine.set_current_index(Some(index));
                     }

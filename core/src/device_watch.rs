@@ -228,6 +228,10 @@ unsafe extern "C" fn on_property_change(
     context: *mut std::ffi::c_void,
 ) -> OSStatus {
     // Um pânico não pode atravessar a fronteira com o C do HAL.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "o callback não tem a quem entregar o pânico; basta ele não sair daqui"
+    )]
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if context.is_null() || addresses.is_null() {
             return;

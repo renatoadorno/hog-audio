@@ -36,6 +36,10 @@ impl Engine {
             .is_some_and(|session| session.device == device.id && session.uid == device.uid);
         if !same_device {
             // Outro device: o anterior recebe a soltura final antes de o novo ganhar sessão.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "o device anterior que não aceita o rate de volta não pode impedir o uso do novo"
+            )]
             let _ = Self::end_shared_session(inner);
             inner.shared_session = Some(SharedSession {
                 device: device.id,
