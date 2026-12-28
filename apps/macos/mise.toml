@@ -6,14 +6,15 @@ description = "Gera o módulo Swift da API do core"
 depends = ["//core:build"]
 run = "../../tools/make_bindings.sh"
 
-# As pastas vão por nome para o código gerado, em Sources/HogAudioBindings, ficar de fora.
+# A lista de arquivos vem do git, que já ignora o código gerado: pasta nova entra sozinha. Sem o
+# `pipefail`, um erro do git deixaria a conferência verde sem olhar nada.
 [tasks.fmt]
 description = "Formata o Swift"
-run = "swift format --in-place --recursive --parallel Package.swift Sources/HogAudio Sources/HogAudioKit Tests"
+run = "set -o pipefail; git ls-files -z --cached --others --exclude-standard -- '*.swift' | xargs -0 swift format --in-place --parallel"
 
 [tasks.fmt-check]
 description = "Reprova Swift fora da formatação"
-run = "swift format lint --strict --recursive --parallel Package.swift Sources/HogAudio Sources/HogAudioKit Tests"
+run = "set -o pipefail; git ls-files -z --cached --others --exclude-standard -- '*.swift' | xargs -0 swift format lint --strict --parallel"
 
 [tasks.lint]
 description = "SwiftLint, com aviso como erro"

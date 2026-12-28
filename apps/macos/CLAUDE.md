@@ -26,9 +26,9 @@
 
 ## Lints
 
-- **Aviso do compilador é erro** nos alvos escritos à mão. Alvo novo no `Package.swift` leva
-  `swiftSettings: strict`, e a pasta dele entra nas tasks `fmt` e `fmt-check`.
-- **Exceção do SwiftLint leva o motivo na mesma linha:** `// swiftlint:disable:next <regra> - <motivo>`.
+- **Aviso do compilador é erro** em todo alvo, menos nos gerados.
+- **Exceção do SwiftLint leva o motivo na mesma linha,** depois da regra:
+  `// swiftlint:disable:next force_try - o motivo`.
 - **`unsafe` marca a chamada que o compilador não confere.** No `String(format:)`, confira cada `%`
   com o tipo do argumento.
 - **Quem quebra as linhas é o `swift format`.** Se o SwiftLint reprovar o que ele escreveu, ajuste a

@@ -1,0 +1,3 @@
+# Soma-se ao .swiftlint.yml do app. A variável local de um teste é livre, e pode ter uma letra.
+identifier_name:
+  min_length: 1

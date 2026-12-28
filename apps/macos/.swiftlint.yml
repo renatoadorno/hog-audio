@@ -36,17 +36,20 @@ fatal_error_message: error
 opening_brace:
   ignore_multiline_statement_conditions: true
 
-# Nome curto vale: `hz` é a unidade, e a variável local de um teste é livre.
+# A lista substitui a do SwiftLint, que já trazia o `id`. O `hz` é a unidade.
 identifier_name:
-  min_length: 1
+  excluded:
+    - "^id$"
+    - "^hz$"
 
-# Limites calibrados para SwiftUI: forçam extrair subviews em vez de criar `body` gigantes
 line_length:
   warning: 120
   error: 140
   ignores_urls: true
   ignores_comments: true
 
+# O `function_body_length` não mede o `body` de uma view, que é propriedade computada: quem segura
+# uma tela que cresce é o tamanho do tipo e do arquivo.
 file_length:
   warning: 400
   error: 600
@@ -67,25 +70,26 @@ nesting:
   type_level: 2
   function_level: 3
 
+# O `excluded` casa com o caminho absoluto, por isso leva a pasta do app.
 custom_rules:
   no_print:
     name: "Sem print em produção"
     regex: '\bprint\s*\('
-    excluded: 'Tests/'
+    excluded: '/apps/macos/Tests/'
     message: "Use os.Logger em vez de print()."
     severity: error
 
   no_direct_date_now:
     name: "Relógio apenas na borda"
     regex: '\bDate\s*\(\s*\)|\bDate\.now\b'
-    excluded: 'Tests/'
+    excluded: '/apps/macos/Tests/'
     message: "Injete o relógio (Clock / DateProvider) em vez de ler Date() direto."
     severity: error
 
   no_global_env_or_defaults:
     name: "Ambiente e UserDefaults apenas na borda"
     regex: '\bProcessInfo\.processInfo\.environment\b|\bUserDefaults\.standard\b'
-    excluded: 'Tests/'
+    excluded: '/apps/macos/Tests/'
     message: "Receba o ambiente e as preferências por parâmetro."
     severity: error
 
@@ -97,7 +101,7 @@ custom_rules:
 
   no_legacy_observable_object:
     name: "Use @Observable em vez de ObservableObject"
-    regex: '\b(ObservableObject|@StateObject|@ObservedObject)\b'
+    regex: '\bObservableObject\b|@(StateObject|ObservedObject)\b'
     message: "Use a macro @Observable moderna com @State / @Bindable."
     severity: error
 
