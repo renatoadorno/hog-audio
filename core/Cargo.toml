@@ -21,6 +21,11 @@ path = "src/bin/uniffi-bindgen.rs"
 coreaudio-sys = "0.2.18"
 uniffi = { version = "0.32", features = ["cli"] }
 
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
 [lints.cargo]
 unused_dependencies = "deny"
 
