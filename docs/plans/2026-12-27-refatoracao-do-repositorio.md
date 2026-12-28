@@ -74,9 +74,11 @@ depender de `coreaudio-sys`, e o `deny.toml` impõe isso.
   - **2.2:** o perfil de release (LTO) e todo aviso de lint em `source`, `ring`, `playback`, `format`,
     `device`, `volume`, `engine` e `tuning`;
   - **3.1 a 3.4:** cada item, inclusive o que só move código do caminho do áudio.
-- **Um PR por item numerado.** Mover arquivo e mudar código nunca vão no mesmo commit.
-- **Todo PR passa no gate** (`make test`, depois `mise run check`).
-- **PR que toca o caminho do áudio** ainda passa por três provas, todas no device:
+- **Uma branch e um PR por passo,** decisão do usuário em 28/12/2026. Cada item é um grupo de commits,
+  com o gate e as provas dele verdes antes de o próximo começar. Mover arquivo e mudar código nunca vão
+  no mesmo commit.
+- **Todo item passa no gate** (`mise run check`).
+- **Item que toca o caminho do áudio** ainda passa por três provas, todas no device:
   1. todos os `verify*`;
   2. o `hw-test`. Se falhar só o teste do slider, veja a nota do `coreaudiod` em `rust/CLAUDE.md`;
   3. os dumps, idênticos byte a byte aos da linha de base do passo 0. Ela fica em
