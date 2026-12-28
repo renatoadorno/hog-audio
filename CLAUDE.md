@@ -36,6 +36,8 @@ SwiftUI (`apps/macos/`) mostra e comanda. Os dois se falam por uniffi. Cada past
 As tasks são do `mise`, em `mise.toml`, `core/mise.toml` e `apps/macos/mise.toml`. `mise tasks --all`
 lista todas.
 
+- `mise run setup`: instala os hooks do git, de `lefthook.yml`. Rode uma vez num clone novo. Se um hook
+  recusar, corrija a causa em vez de usar `--no-verify`.
 - `mise run fixtures`: gera os áudios de teste. Rode uma vez num clone novo, antes dos testes.
 - `mise run check`: o gate de toda mudança. Junta formatação, lint e testes, no Rust e no Swift.
 - `mise run verify*`: as provas de bit-perfect. Rode todas quando a mudança toca o caminho do áudio; o

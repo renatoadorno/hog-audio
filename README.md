@@ -340,13 +340,21 @@ the rule that matters most and the only one that can be checked without plugging
 
 ## Development
 
-In a fresh clone, generate the test files first; audio is not stored in the repository:
+In a fresh clone, run these in order; audio is not stored in the repository, so the test files are
+generated:
 
 ```
-mise run fixtures    # generates core/testdata/ with ffmpeg and afconvert
-mise run check       # formatting, lint and tests, for the core and the app
-mise run hw-test     # the tests that take the real device, one at a time (they play tones)
-mise run app         # builds apps/macos/HogAudio.app without installing it
+mise install --monorepo    # Rust and the test, lint and git hook tools
+mise run setup             # installs the git hooks in this clone
+mise run fixtures          # generates core/testdata/ with ffmpeg and afconvert
+mise run check             # formatting, lint and tests, for the core and the app
+```
+
+And when needed:
+
+```
+mise run hw-test    # the tests that take the real device, one at a time (they play tones)
+mise run app        # builds apps/macos/HogAudio.app without installing it
 ```
 
 `mise tasks --all` lists every command.
@@ -354,6 +362,10 @@ mise run app         # builds apps/macos/HogAudio.app without installing it
 `mise run check` treats `clippy -D warnings` as a hard rule, not a suggestion: the `unsafe` code
 in the HAL and the IOProc is where this project's most expensive bugs live. A test that depends
 on a missing test file fails and says which command to run.
+
+The hooks refuse a commit with a secret, bad formatting, a lint warning or a message crediting an AI,
+and a push that fails `mise run check` or has a dependency problem. None of them touches the audio
+device.
 
 The IOProc runs on a real-time thread: inside it there is only memory copying and atomic
 operations, never allocation, locking or printing. Anyone changing that path should start with

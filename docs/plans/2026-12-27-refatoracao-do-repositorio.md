@@ -80,7 +80,7 @@ depender de `coreaudio-sys`, e o `deny.toml` impõe isso.
 - **Todo item passa no gate** (`mise run check`).
 - **Item que toca o caminho do áudio** ainda passa por três provas, todas no device:
   1. todos os `verify*`;
-  2. o `hw-test`. Se falhar só o teste do slider, veja a nota do `coreaudiod` em `rust/CLAUDE.md`;
+  2. o `hw-test`. Se falhar só o teste do slider, veja a nota do `coreaudiod` em `core/CLAUDE.md`;
   3. os dumps, idênticos byte a byte aos da linha de base do passo 0. Ela fica em
      `../hog-audio-linha-de-base/`, com as fixtures e o `baseline.py` que a grava e compara. Uma
      diferença só no AAC, no último bit, se confere contra as duas saídas do `afconvert`.
@@ -141,7 +141,7 @@ Os hooks entram por último, com a árvore já limpa.
   - `PlayerViewModel` e o teste dele ganham exceção de tamanho, que o passo 4 remove.
 - **2.4 Hooks:** `.editorconfig` e `lefthook.yml`:
   - pre-commit: `gitleaks`, `taplo`, formatação e lint do que mudou;
-  - pre-push: testes e `cargo deny`;
+  - pre-push: o `mise run check` inteiro e o `cargo deny`;
   - commit-msg: recusa atribuição a IA.
 
 **Pronto quando:** num clone novo, `mise install`, `mise run setup`, `mise run fixtures` e
