@@ -6,6 +6,8 @@
 //! chama `set_volume` continuamente durante o arrasto, o custo virava 30 ms × N e o som só
 //! mudava bem depois de o usuário soltar o controle.
 
+#![expect(clippy::cast_precision_loss, reason = "são 20 pedidos")]
+
 use hog_audio::device::settled_default_output;
 use hog_audio::engine::Engine;
 use hog_audio::fixtures;

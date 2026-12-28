@@ -73,6 +73,10 @@ pub fn forward(data: &mut [Complex]) {
 /// # Panics
 ///
 /// Se `data.len()` não for potência de dois.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "índices e tamanhos do filtro ficam muito abaixo de 2^53, até onde o `f64` é exato"
+)]
 pub fn inverse(data: &mut [Complex]) {
     transform(data, 1.0);
     let scale = 1.0 / data.len() as f64;
@@ -82,6 +86,10 @@ pub fn inverse(data: &mut [Complex]) {
     }
 }
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "índices e tamanhos do filtro ficam muito abaixo de 2^53, até onde o `f64` é exato"
+)]
 fn transform(data: &mut [Complex], sign: f64) {
     let n = data.len();
     assert!(
@@ -128,6 +136,7 @@ fn transform(data: &mut [Complex], sign: f64) {
 #[cfg(test)]
 mod tests {
     #![expect(
+        clippy::cast_precision_loss,
         clippy::unreadable_literal,
         reason = "os índices são pequenos, e as constantes são as do gerador, como publicadas"
     )]

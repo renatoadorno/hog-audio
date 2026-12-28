@@ -40,6 +40,10 @@ impl Noise {
     }
 
     /// Uniforme em [-0.5, 0.5).
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "os dois operandos têm no máximo 53 bits significativos, e o `f64` os guarda exatos"
+    )]
     fn uniform(&mut self) -> f64 {
         self.state ^= self.state << 13;
         self.state ^= self.state >> 7;
@@ -135,6 +139,10 @@ impl Quantizer {
 
     fn write_integer(&mut self, samples: &[f32], dst: &mut [u8], width: usize) {
         let bits = self.format.bits_per_channel;
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "é uma potência de dois, que o `f64` guarda exata"
+        )]
         let scale = (1u64 << (bits - 1)) as f64;
         let max = scale - 1.0;
         let min = -scale;
@@ -175,6 +183,11 @@ impl Quantizer {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::cast_precision_loss,
+        reason = "as amostras têm no máximo 24 bits"
+    )]
+
     use super::*;
 
     fn format(sample_type: SampleType, bits: u32, bytes: u32) -> OutputFormat {

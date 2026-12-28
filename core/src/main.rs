@@ -408,6 +408,10 @@ fn main() {
     clippy::too_many_lines,
     reason = "é a CLI inteira em ordem, do argumento ao código de saída"
 )]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "o frame fica muito abaixo de 2^53, até onde o `f64` é exato"
+)]
 fn run() -> i32 {
     for sig in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
         // SAFETY: `on_interrupt` tem a assinatura que o `signal` espera, existe o programa inteiro e

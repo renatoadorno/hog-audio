@@ -7,6 +7,7 @@
 
 #![expect(
     clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
     reason = "os índices são pequenos, e a senoide sai em `f32` de propósito"
 )]
 

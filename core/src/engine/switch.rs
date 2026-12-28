@@ -112,6 +112,11 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::cast_precision_loss,
+        reason = "as posições destes testes são pequenas"
+    )]
+
     use super::super::testing::*;
     use super::super::{Engine, PlayerState};
     use crate::output_mode::OutputMode;

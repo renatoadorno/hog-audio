@@ -156,6 +156,10 @@ impl SharedStatus {
         self.frames_rendered.fetch_add(frames, Ordering::Relaxed);
     }
 
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+    )]
     pub fn elapsed_seconds(&self) -> f64 {
         // A taxa é lida uma única vez porque um set_track() pode correr entre dois loads
         // independentes; ler via total_seconds() aqui misturaria o decorrido de uma taxa
@@ -175,6 +179,10 @@ impl SharedStatus {
         }
     }
 
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+    )]
     pub fn total_seconds(&self) -> f64 {
         let rate = f64::from_bits(self.sample_rate_bits.load(Ordering::Acquire));
         if rate <= 0.0 {

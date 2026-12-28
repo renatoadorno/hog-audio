@@ -189,6 +189,7 @@ impl Processor {
 mod tests {
     #![expect(
         clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
         clippy::unreadable_literal,
         reason = "o ruído sai em `f32` de propósito, e as constantes são as do gerador, como publicadas"
     )]

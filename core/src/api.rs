@@ -564,6 +564,10 @@ fn track_format(track: LoadedTrack) -> TrackFormat {
     clippy::needless_pass_by_value,
     reason = "o uniffi entrega a `String` por valor"
 )]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+)]
 pub fn probe_track(path: String) -> Result<TrackProbe, PlayerError> {
     let source = AudioSource::open(&path).map_err(|message| PlayerError::Load { message })?;
     let format = source.format();
