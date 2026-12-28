@@ -1,3 +1,4 @@
+// swiftlint:disable file_length - acompanha o PlayerViewModel, do dublê aos testes
 import Foundation
 import HogAudioBindings
 import Testing

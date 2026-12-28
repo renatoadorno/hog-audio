@@ -1,0 +1,108 @@
+included:
+  - Package.swift
+  - Sources
+  - Tests
+
+excluded:
+  - .build
+  # Gerados pelo uniffi.
+  - Sources/HogAudioBindings
+  - Sources/HogAudioFFI
+
+opt_in_rules:
+  - empty_count
+  - empty_string
+  - explicit_init
+  - fatal_error_message
+  - first_where
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - implicit_optional_initialization
+  - unowned_variable_capture
+  - discouraged_direct_init
+
+disabled_rules:
+  # O `swift format` decide a vírgula final e onde quebra a linha de uma closure longa.
+  - trailing_comma
+  - closure_parameter_position
+
+force_cast: error
+force_try: error
+force_unwrapping: error
+implicitly_unwrapped_optional: error
+fatal_error_message: error
+
+# O `swift format` põe a chave na linha de baixo quando a condição ocupa várias linhas.
+opening_brace:
+  ignore_multiline_statement_conditions: true
+
+# Nome curto vale: `hz` é a unidade, e a variável local de um teste é livre.
+identifier_name:
+  min_length: 1
+
+# Limites calibrados para SwiftUI: forçam extrair subviews em vez de criar `body` gigantes
+line_length:
+  warning: 120
+  error: 140
+  ignores_urls: true
+  ignores_comments: true
+
+file_length:
+  warning: 400
+  error: 600
+
+function_body_length:
+  warning: 60
+  error: 80
+
+cyclomatic_complexity:
+  warning: 12
+  error: 15
+
+function_parameter_count:
+  warning: 5
+  error: 6
+
+nesting:
+  type_level: 2
+  function_level: 3
+
+custom_rules:
+  no_print:
+    name: "Sem print em produção"
+    regex: '\bprint\s*\('
+    excluded: 'Tests/'
+    message: "Use os.Logger em vez de print()."
+    severity: error
+
+  no_direct_date_now:
+    name: "Relógio apenas na borda"
+    regex: '\bDate\s*\(\s*\)|\bDate\.now\b'
+    excluded: 'Tests/'
+    message: "Injete o relógio (Clock / DateProvider) em vez de ler Date() direto."
+    severity: error
+
+  no_global_env_or_defaults:
+    name: "Ambiente e UserDefaults apenas na borda"
+    regex: '\bProcessInfo\.processInfo\.environment\b|\bUserDefaults\.standard\b'
+    excluded: 'Tests/'
+    message: "Receba o ambiente e as preferências por parâmetro."
+    severity: error
+
+  no_anyview:
+    name: "Proibido AnyView"
+    regex: '\bAnyView\b'
+    message: "AnyView quebra a identidade e performance do SwiftUI; use @ViewBuilder ou Group."
+    severity: error
+
+  no_legacy_observable_object:
+    name: "Use @Observable em vez de ObservableObject"
+    regex: '\b(ObservableObject|@StateObject|@ObservedObject)\b'
+    message: "Use a macro @Observable moderna com @State / @Bindable."
+    severity: error
+
+  no_screen_main_layout:
+    name: "Sem tamanho fixo pela tela"
+    regex: '\b(UIScreen|NSScreen)\.main\b'
+    message: "Evite medir tela global para layout; use layout fluido, containerRelativeFrame ou GeometryReader."
+    severity: error

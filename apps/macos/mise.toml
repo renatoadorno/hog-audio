@@ -1,3 +1,6 @@
+[tools]
+swiftlint = "0.65.1"
+
 [tasks.bindings]
 description = "Gera o módulo Swift da API do core"
 depends = ["//core:build"]
@@ -11,6 +14,10 @@ run = "swift format --in-place --recursive --parallel Package.swift Sources/HogA
 [tasks.fmt-check]
 description = "Reprova Swift fora da formatação"
 run = "swift format lint --strict --recursive --parallel Package.swift Sources/HogAudio Sources/HogAudioKit Tests"
+
+[tasks.lint]
+description = "SwiftLint, com aviso como erro"
+run = "swiftlint lint --strict --quiet"
 
 [tasks.test]
 description = "Os testes Swift, com o core e os bindings em dia"

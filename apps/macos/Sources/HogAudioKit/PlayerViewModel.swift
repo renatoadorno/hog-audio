@@ -1,3 +1,4 @@
+// swiftlint:disable file_length - transporte, fila e volume leem o estado um do outro
 import Foundation
 import HogAudioBindings
 import Observation
@@ -18,6 +19,7 @@ private func milliseconds(_ duration: Duration) -> Double {
 /// igual não notifica: a macro compara os tipos `Equatable` antes de avisar quem observa.
 @Observable
 @MainActor
+// swiftlint:disable:next type_body_length - o mesmo motivo do tamanho do arquivo
 public final class PlayerViewModel {
     public private(set) var display: DisplayState
     /// Separado de `display` porque muda a cada tique enquanto toca.

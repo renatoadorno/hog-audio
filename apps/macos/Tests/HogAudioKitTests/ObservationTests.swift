@@ -46,6 +46,8 @@ private func playingModel() async -> (PlayerViewModel, FakePlayer) {
     return (model, fake)
 }
 
+// swiftlint:disable multiple_closures_with_trailing_closure - o que se lê e, depois, o que muda
+
 @Test @MainActor func mudancaDeEstadoNotificaQuemLeATela() async {
     let (model, fake) = await playingModel()
 
@@ -105,3 +107,5 @@ private func playingModel() async -> (PlayerViewModel, FakePlayer) {
 
     #expect(!notificou)
 }
+
+// swiftlint:enable multiple_closures_with_trailing_closure

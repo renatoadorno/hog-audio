@@ -19,8 +19,8 @@ public func audioFiles(from urls: [URL]) -> [URL] {
                     options: [.skipsHiddenFiles]
                 )
             else { continue }
-            for case let child as URL in enumerator {
-                if isAudioFile(child) { result.append(child) }
+            for case let child as URL in enumerator where isAudioFile(child) {
+                result.append(child)
             }
         } else if isAudioFile(url) {
             result.append(url)
