@@ -13,6 +13,8 @@ PLAYER="$ROOT/core/target/release/hog-audio"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hog-audio-verify.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
+# O player trata o Ctrl+C e sai com 0: sem isto, a prova seguiria com o dump pela metade.
+trap 'exit 130' INT
 
 "$PLAYER" --dump "$tmp/straight.raw" "$file" >/dev/null
 "$PLAYER" --dump "$tmp/paused.raw" --pause-at 100000 "$file" >/dev/null

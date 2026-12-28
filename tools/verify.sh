@@ -14,6 +14,8 @@ PLAYER="$ROOT/core/target/release/hog-audio"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hog-audio-verify.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
+# O player trata o Ctrl+C e sai com 0: sem isto, a prova seguiria com o dump pela metade.
+trap 'exit 130' INT
 
 ffmpeg -v error -y -i "$file" -f "s${bits}le" "$tmp/reference.raw"
 "$PLAYER" --dump "$tmp/dump.raw" "$file"
