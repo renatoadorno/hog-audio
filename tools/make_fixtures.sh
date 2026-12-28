@@ -24,25 +24,76 @@ command -v ffmpeg >/dev/null || { echo "falta ffmpeg (brew install ffmpeg)"; exi
 command -v afconvert >/dev/null || { echo "falta afconvert (vem com o macOS)"; exit 1; }
 mkdir -p "$DEST"
 
+# $1 = arquivo de 24 bits. Um arquivo pode se dizer de 24 bits e ter os 8 de baixo sempre zerados:
+# a prova passaria sem ver um player que os jogasse fora. Aqui os 256 valores deles têm de aparecer.
+fills_24_bits() {
+  ffmpeg -v error -i "$1" -f s24le - |
+    python3 -c 'import sys; sys.exit(len(set(sys.stdin.buffer.read()[::3])) != 256)'
+}
+
+# O arquivo errado é apagado, como em `check_audio`.
+check_24_bits() {
+  if ! fills_24_bits "$1"; then
+    echo "FALHOU: $1 devia ter áudio de 24 bits e não usa os 8 de baixo" >&2
+    rm -f "$1"
+    exit 1
+  fi
+}
+
+# $1 = frequência, $2 = sample rate, $3 = bits, $4 = duração em segundos
+#
+# O `sine` do ffmpeg gera 16 bits. Para 24, a mesma onda, com a mesma amplitude de 1/8, sai do
+# `aevalsrc`, que calcula em ponto flutuante.
+wave() {
+  local frequency=$1 rate=$2 bits=$3 duration=$4
+  if [ "$bits" = "24" ]; then
+    echo "aevalsrc=0.125*sin(2*PI*$frequency*t):sample_rate=$rate:duration=$duration"
+  else
+    echo "sine=frequency=$frequency:duration=$duration:sample_rate=$rate"
+  fi
+}
+
 # $1 = arquivo, $2 = sample rate, $3 = bits, $4 = canais, $5 = duração em segundos
 tone() {
   local name=$1 rate=$2 bits=$3 channels=$4 duration=$5 target="$DEST/$1"
-  if [ -f "$target" ] && [ "$FORCE" != "1" ]; then
+  # Um clone antigo pode ter as de 24 bits com áudio de 16: essas são geradas de novo.
+  if [ -f "$target" ] && [ "$FORCE" != "1" ] &&
+    { [ "$bits" != "24" ] || fills_24_bits "$target"; }; then
     echo "  = $name (já existe)"
     return
   fi
   local fmt="s16" ; [ "$bits" = "24" ] && fmt="s32"
   if [ "$channels" = "1" ]; then
-    ffmpeg -v error -y -f lavfi -i "sine=frequency=440:duration=$duration:sample_rate=$rate" \
+    ffmpeg -v error -y -f lavfi -i "$(wave 440 "$rate" "$bits" "$duration")" \
       -c:a flac -sample_fmt "$fmt" -bits_per_raw_sample "$bits" "$target"
   else
     ffmpeg -v error -y \
-      -f lavfi -i "sine=frequency=440:duration=$duration:sample_rate=$rate" \
-      -f lavfi -i "sine=frequency=660:duration=$duration:sample_rate=$rate" \
+      -f lavfi -i "$(wave 440 "$rate" "$bits" "$duration")" \
+      -f lavfi -i "$(wave 660 "$rate" "$bits" "$duration")" \
       -filter_complex "[0:a][1:a]amerge=inputs=2[a]" -map "[a]" \
       -c:a flac -sample_fmt "$fmt" -bits_per_raw_sample "$bits" "$target"
   fi
+  [ "$bits" != "24" ] || check_24_bits "$target"
   echo "  + $name ($rate Hz / $bits bits / $channels canais / ${duration}s)"
+}
+
+# $1 = arquivo, $2 = sample rate, $3 = duração em segundos
+#
+# Ruído branco de 24 bits em toda a faixa, até o máximo que o arquivo representa: os tons ficam em
+# 1/8 dela. A semente fixa dá sempre o mesmo arquivo. É só para as provas, que não fazem som:
+# tocá-lo é tocar ruído no volume máximo.
+noise() {
+  local name=$1 rate=$2 duration=$3 target="$DEST/$1"
+  if [ -f "$target" ] && [ "$FORCE" != "1" ]; then
+    echo "  = $name (já existe)"
+    return
+  fi
+  local source="anoisesrc=color=white:amplitude=1:sample_rate=$rate:duration=$duration"
+  ffmpeg -v error -y -f lavfi -i "$source:seed=1" -f lavfi -i "$source:seed=2" \
+    -filter_complex "[0:a][1:a]amerge=inputs=2[a]" -map "[a]" \
+    -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 "$target"
+  check_24_bits "$target"
+  echo "  + $name (ruído, $rate Hz / 24 bits / 2 canais / ${duration}s)"
 }
 
 # O FLAC guarda a capa como `METADATA_BLOCK_PICTURE`: um Vorbis comment cujo valor é o bloco
@@ -171,6 +222,7 @@ tone t48_16_mono.flac  48000  16 1  6
 tone t96_24.flac       96000  24 2  6
 tone t96_longo.flac    96000  24 2 20
 tone t192_24.flac     192000  24 2  6
+noise t96_24_ruido.flac 96000 2
 
 echo "fixtures com perda (AAC-LC e MP3 tocam; HE-AAC é recusado) e ALAC em .m4a:"
 apple_encoded t44_aac.m4a   aac  256000

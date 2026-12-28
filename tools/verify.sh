@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # mise run verify core/testdata/t96_24.flac --bits 24
+# mise run verify core/testdata/t96_24_ruido.flac --bits 24
 #
 # Compara os bytes que o player entregaria ao IOProc com o PCM que o ffmpeg extrai do mesmo
 # arquivo. O ffmpeg é o oráculo: é ele que torna a prova independente deste código.

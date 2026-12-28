@@ -241,6 +241,7 @@ continuar passando nestas provas.
 
 ```
 mise run verify core/testdata/t96_24.flac --bits 24
+mise run verify core/testdata/t96_24_ruido.flac --bits 24
 mise run verify-pause core/testdata/t96_24.flac
 mise run verify-volume core/testdata/t96_24.flac
 mise run verify-lossy core/testdata/t44_aac.m4a
@@ -250,7 +251,8 @@ mise run verify-shared core/testdata/t96_24.flac
 
 - **`verify`:** compara, amostra por amostra, os bytes que o player mandaria ao DAC com o PCM que
   o ffmpeg extrai do mesmo arquivo. O ffmpeg é o oráculo, uma implementação independente. Vale
-  para arquivo estéreo, numa taxa que o dispositivo suporte.
+  para arquivo estéreo, numa taxa que o dispositivo suporte. O `t96_24_ruido.flac` é ruído em toda a
+  faixa de 24 bits; a prova não faz som, mas tocá-lo é tocar ruído no volume máximo.
 - **`verify-pause`:** o fluxo com uma pausa no meio sai idêntico ao fluxo sem pausa; nenhum byte
   se perde nem se repete.
 - **`verify-volume`:** as amostras gravadas são idênticas com o volume em 20% e em 90%; o volume
