@@ -47,7 +47,9 @@ pub fn on_navigate(
             // Passados 3 s, o primeiro passo para trás só rebobina a faixa atual.
             QueueAction::Restart if back == 1 || current == 0 => Some(QueueAction::Restart),
             QueueAction::Restart => Some(QueueAction::Load(current.saturating_sub(back - 1))),
-            _ => Some(QueueAction::Load(current.saturating_sub(back))),
+            QueueAction::Load(_) | QueueAction::Stop => {
+                Some(QueueAction::Load(current.saturating_sub(back)))
+            }
         };
     }
     None

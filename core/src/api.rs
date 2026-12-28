@@ -11,7 +11,7 @@ use crate::source::AudioSource;
 use crate::transitions::PlayerState;
 use crate::volume::{VolumeRequest, VolumeUnit, parse_volume};
 
-#[derive(uniffi::Record)]
+#[derive(Debug, uniffi::Record)]
 pub struct Snapshot {
     pub state: PlayerState,
     pub elapsed_seconds: f64,
@@ -36,14 +36,14 @@ pub struct Snapshot {
 /// `id` é a identidade da linha: único no processo e nunca reaproveitado, nem depois de
 /// limpar a fila. O índice muda a cada remoção, e a fila que a interface tem pode estar
 /// defasada em relação à do engine.
-#[derive(uniffi::Record)]
+#[derive(Debug, uniffi::Record)]
 pub struct QueueItem {
     pub id: u64,
     pub path: String,
     pub failure: Option<String>,
 }
 
-#[derive(uniffi::Record)]
+#[derive(Debug, uniffi::Record)]
 pub struct TrackFormat {
     pub sample_rate: f64,
     /// `None` na faixa com perda: o arquivo não tem profundidade de bits (ADR 0004).
@@ -56,7 +56,7 @@ pub struct TrackFormat {
     pub total_seconds: f64,
 }
 
-#[derive(uniffi::Record)]
+#[derive(Debug, uniffi::Record)]
 pub struct TrackProbe {
     pub sample_rate: f64,
     /// `None` na faixa com perda: o arquivo não tem profundidade de bits (ADR 0004).
@@ -70,7 +70,7 @@ pub struct TrackProbe {
 
 /// Quanto cada etapa do último comando de transporte levou, em milissegundos. `reopen` é a
 /// segunda abertura do arquivo, a que alimenta a produtora.
-#[derive(uniffi::Record)]
+#[derive(Debug, uniffi::Record)]
 pub struct TransitionTimings {
     pub open_ms: f64,
     pub release_ms: f64,
@@ -409,7 +409,7 @@ impl AudioPlayer {
     fn command_lock(&self) -> MutexGuard<'_, ()> {
         self.commands
             .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn ensure_running(&self) -> Result<(), PlayerError> {

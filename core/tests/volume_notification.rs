@@ -14,7 +14,7 @@
 //!
 //! Toma o device de saída padrão por alguns minutos, sem tocar som. Volumes de 5 a 8%.
 //!
-//!   cargo test --release --test volume_notification -- --ignored --nocapture
+//! `cargo test --release --test volume_notification -- --ignored --nocapture`
 
 use std::time::{Duration, Instant};
 

@@ -372,6 +372,8 @@ fn main() {
 
 fn run() -> i32 {
     for sig in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
+        // SAFETY: `on_interrupt` tem a assinatura que o `signal` espera, existe o programa inteiro e
+        // só escreve num atômico, o que um tratador de sinal pode fazer.
         unsafe { signal(sig, on_interrupt as *const () as usize) };
     }
 
@@ -529,7 +531,7 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
                 eprintln!("erro: falha ao gravar o dump: {error}");
                 return 1;
             }
-            frames_written += got as u64 / client.mBytesPerFrame as u64;
+            frames_written += got as u64 / u64::from(client.mBytesPerFrame);
             // Reproduz o que o pause de verdade faz: o consumidor simplesmente deixa de ser
             // chamado por um tempo. O ring buffer não é tocado, a produtora enche e bloqueia, e
             // ao voltar a leitura continua no byte seguinte. Se algum dia a pausa passar a

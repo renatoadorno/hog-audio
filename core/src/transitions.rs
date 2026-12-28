@@ -32,8 +32,8 @@ pub struct TransitionError {
 }
 
 pub fn next_state(current: PlayerState, command: Command) -> Result<PlayerState, TransitionError> {
-    use Command::*;
-    use PlayerState::*;
+    use Command::{DeviceLost, DeviceReleased, Load, Pause, Play, Stop};
+    use PlayerState::{Failed, Finished, Idle, Loaded, Paused, Playing};
 
     match (current, command) {
         // Carregar substitui o que estiver carregado, venha de onde vier.
