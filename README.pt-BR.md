@@ -258,7 +258,8 @@ mise run verify-shared core/testdata/t96_24.flac
   muda no dispositivo, nunca no sinal.
 - **`verify-lossy`:** no AAC e no MP3, a saída do player bate byte a byte com o mesmo arquivo
   decodificado pelo `afconvert`, que usa o mesmo decodificador da Apple. Prova que o app não
-  acrescenta nada depois do decodificador. Vale para arquivo estéreo.
+  acrescenta nada depois do decodificador. Para o mesmo AAC, esse decodificador dá um de dois
+  resultados; o dump inteiro tem de ser um deles. Vale para arquivo estéreo.
 - **`verify-seek`:** o dump que começa num frame (`--start-at`) é idêntico à referência inteira
   cortada no mesmo frame, com o ffmpeg no FLAC e com o `afconvert` no AAC e no MP3 (sem `--bits`).
 - **`verify-shared`:** o dump no modo compartilhado é idêntico ao do exclusivo.

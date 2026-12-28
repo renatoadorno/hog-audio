@@ -6,6 +6,9 @@
 # (com --bits), o oráculo é o ffmpeg, como no verify; com perda (sem --bits), o afconvert, como no
 # verify-lossy. Um seek deslocado diverge até o fim, e a divergência de aquecimento do
 # decodificador depois do ponto, se houver, sai medida.
+#
+# O AAC tem duas saídas possíveis na Apple (ver apple_references.sh). O dump inteiro tem de ser o
+# corte de uma delas.
 set -euo pipefail
 
 [[ $# -eq 2 || $# -eq 3 ]] || { echo "uso: $0 <arquivo> <frame> [bits]" >&2; exit 2; }
@@ -20,15 +23,24 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/hog-audio-verify.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 
 if [[ -n "$bits" ]]; then
-  ffmpeg -v error -y -i "$file" -f "s${bits}le" "$tmp/reference.raw"
+  ffmpeg -v error -y -i "$file" -f "s${bits}le" "$tmp/reference_1.raw"
   format="s$bits"
 else
-  afconvert -f WAVE -d LEF32 "$file" "$tmp/reference.wav"
-  ffmpeg -v error -y -i "$tmp/reference.wav" -c:a copy -f f32le "$tmp/reference.raw"
+  "$ROOT/tools/apple_references.sh" "$file" "$tmp"
   format=f32
 fi
 
 channels="$(ffprobe -v error -select_streams a:0 -show_entries stream=channels -of csv=p=0 "$file")"
 "$PLAYER" --dump "$tmp/dump.raw" --start-at "$start" "$file" >/dev/null
-python3 "$ROOT/tools/verify_seek.py" "$tmp/reference.raw" "$tmp/dump.raw" \
-  --start "$start" --channels "$channels" --reference-format "$format"
+
+failed=""
+for reference in "$tmp"/reference_*.raw; do
+  if report="$(python3 "$ROOT/tools/verify_seek.py" "$reference" "$tmp/dump.raw" \
+    --start "$start" --channels "$channels" --reference-format "$format")"; then
+    echo "$report"
+    exit 0
+  fi
+  failed+="$report"$'\n'
+done
+printf '%s' "$failed"
+exit 1

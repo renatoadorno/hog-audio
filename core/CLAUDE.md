@@ -37,4 +37,5 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
   reiniciado; o que o deixou lento não foi isolado. Se o teste falhar, peça ao usuário para rodar
   `sudo killall coreaudiod` e meça de novo. Se continuar lento, procure a causa no player.
 - **Faixa sem perda tem o ffmpeg como oráculo; faixa com perda, o `afconvert`.** O decodificador de AAC
-  e MP3 do ffmpeg difere do da Apple nos últimos bits.
+  e MP3 do ffmpeg difere do da Apple nos últimos bits. No AAC, o da Apple dá uma de duas saídas, e o
+  dump inteiro tem de ser uma delas (`tools/apple_references.sh`).

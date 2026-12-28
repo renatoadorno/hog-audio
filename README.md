@@ -263,7 +263,8 @@ mise run verify-shared core/testdata/t96_24.flac
   volume changes on the device, never in the signal.
 - **`verify-lossy`:** for AAC and MP3, the player's output matches, byte for byte, the same file
   decoded by `afconvert`, which uses the same Apple decoder. It proves the app adds nothing after
-  the decoder. It applies to stereo files.
+  the decoder. For the same AAC, that decoder yields one of two results; the whole dump has to be
+  one of them. It applies to stereo files.
 - **`verify-seek`:** the dump that starts at a frame (`--start-at`) is identical to the whole
   reference cut at the same frame, with ffmpeg for FLAC and with `afconvert` for AAC and MP3
   (without `--bits`).
