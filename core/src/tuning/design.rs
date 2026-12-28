@@ -150,10 +150,6 @@ pub fn design(curve: &Curve, sample_rate: f64, taps: usize) -> Result<Fir, Strin
     clippy::cast_precision_loss,
     reason = "índices e tamanhos do filtro ficam muito abaixo de 2^53, até onde o `f64` é exato"
 )]
-#[expect(
-    clippy::manual_midpoint,
-    reason = "é a fórmula da janela de Hann, e `midpoint` muda o código de máquina do player"
-)]
 fn apply_tail_window(impulse: &mut [f64]) {
     let n = impulse.len();
     #[expect(
@@ -168,7 +164,7 @@ fn apply_tail_window(impulse: &mut [f64]) {
     let start = n - tail;
     for (i, tap) in impulse[start..].iter_mut().enumerate() {
         let t = i as f64 / (tail - 1) as f64;
-        *tap *= 0.5 * (1.0 + (std::f64::consts::PI * t).cos());
+        *tap *= f64::midpoint(1.0, (std::f64::consts::PI * t).cos());
     }
 }
 

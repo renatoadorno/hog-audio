@@ -62,10 +62,6 @@ fn may_restore(hogged: bool, alive: bool, owner: Option<pid_t>, me: pid_t) -> bo
 /// No compartilhado, a soltura final só devolve o rate original a um device vivo, sem dono do
 /// hog e ainda no rate que o player pôs: quem trocou o rate depois, como uma DAW, fez de
 /// propósito.
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "são fatos lidos do device, separados para a regra ter teste sem hardware"
-)]
 fn may_restore_shared_rate(
     alive: bool,
     owner: Option<pid_t>,

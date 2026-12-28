@@ -175,10 +175,7 @@ impl DeviceProbe for HalProbe {
     }
 }
 
-#[expect(
-    missing_debug_implementations,
-    reason = "nada imprime o engine, e implementar `Debug` muda o código de máquina do player"
-)]
+#[expect(missing_debug_implementations, reason = "nada imprime o engine")]
 pub struct Engine {
     status: Arc<SharedStatus>,
     inner: Mutex<EngineInner>,
@@ -1044,10 +1041,6 @@ impl Engine {
     }
 
     /// `from_frame` é o frame do arquivo em que a produtora começa a ler.
-    #[expect(
-        clippy::fn_params_excessive_bools,
-        reason = "só o `--dump` passa falso, para percorrer este mesmo caminho sem o IOProc"
-    )]
     fn start_common(
         &self,
         inner: &mut EngineInner,
@@ -1069,10 +1062,6 @@ impl Engine {
     #[expect(
         clippy::too_many_lines,
         reason = "a ordem da partida, e o que cada falha desfaz, se lê de cima a baixo"
-    )]
-    #[expect(
-        clippy::fn_params_excessive_bools,
-        reason = "só o `--dump` passa falso, para percorrer este mesmo caminho sem o IOProc"
     )]
     fn start_playback(
         &self,
@@ -1448,10 +1437,6 @@ impl Engine {
 
     /// `adopt_volume` falso quando o volume do device não deve virar o pedido da próxima faixa: o
     /// device se perdeu, ou quem solta é a troca de modo ou o compartilhado (`release_at_position`).
-    #[expect(
-        clippy::fn_params_excessive_bools,
-        reason = "são dois casos nomeados na documentação, e cada chamada diz qual é o seu"
-    )]
     fn release_device(&self, inner: &mut EngineInner, adopt_volume: bool) -> Result<(), String> {
         if let Some(hogged) = inner.hogged.as_mut() {
             hogged.stop();
@@ -1654,14 +1639,9 @@ fn build_tuning(
         clippy::cast_possible_truncation,
         reason = "os 64 bits baixos dos nanossegundos bastam para uma semente"
     )]
-    #[expect(
-        clippy::map_unwrap_or,
-        reason = "a forma com `map_or` muda o código de máquina do player"
-    )]
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0x2545_F491_4F6C_DD1D);
+        .map_or(0x2545_F491_4F6C_DD1D, |d| d.as_nanos() as u64);
     let quantizer = Quantizer::new(output_format_for(client), seed)?;
     Ok((processor, quantizer))
 }
