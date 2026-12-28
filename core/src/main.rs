@@ -98,12 +98,12 @@ fn tuning_line(curve: Option<&Curve>, lossy: bool, mode: OutputMode) -> String {
         }
         None => "afinação : desligada — saída bit-perfect".to_string(),
         Some(curve) => {
-            let pontos = curve.points();
+            let points = curve.points();
             format!(
                 "afinação : {} pontos, {:.0}-{:.0} Hz, preamp {:.1} dB",
-                pontos.len(),
-                pontos[0].hz,
-                pontos[pontos.len() - 1].hz,
+                points.len(),
+                points[0].hz,
+                points[points.len() - 1].hz,
                 curve.preamp_db()
             )
         }

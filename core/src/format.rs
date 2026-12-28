@@ -687,7 +687,7 @@ mod tests {
     // Um descasamento entre o que o decodificador produz e o que o device espera não degrada
     // o som: vira ruído branco em volume total, capaz de danificar fone e audição.
 
-    fn familia(sample_type: SampleType, bits_per_channel: u32) -> FormatFamily {
+    fn family(sample_type: SampleType, bits_per_channel: u32) -> FormatFamily {
         FormatFamily {
             sample_type,
             bits_per_channel,
@@ -700,7 +700,7 @@ mod tests {
         let mut caps = built_in_like();
         caps.physical_formats.push(float_format(4, 96000.0));
 
-        let compartilhado = shared_caps(&caps, familia(SampleType::Float, 32));
+        let compartilhado = shared_caps(&caps, family(SampleType::Float, 32));
         let d = negotiate(&file(96000.0, 24, 2), &compartilhado);
 
         // Com todos os formatos o inteiro ganharia; no compartilhado o device fica em float32.
@@ -724,7 +724,7 @@ mod tests {
 
         let d = negotiate(
             &file(96000.0, 24, 2),
-            &shared_caps(&caps, familia(SampleType::Integer, 16)),
+            &shared_caps(&caps, family(SampleType::Integer, 16)),
         );
 
         assert!(!d.play);

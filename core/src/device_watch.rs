@@ -373,19 +373,19 @@ mod tests {
     use super::*;
     use crate::ffi::property_address;
 
-    fn endereco(selector: u32) -> AudioObjectPropertyAddress {
+    fn global_address(selector: u32) -> AudioObjectPropertyAddress {
         property_address(selector, kAudioObjectPropertyScopeGlobal)
     }
 
     /// Chama o callback como o HAL chamaria, com os endereços dados.
-    fn notificar(state: &Arc<WatchState>, selectors: &[u32]) {
-        let enderecos: Vec<AudioObjectPropertyAddress> =
-            selectors.iter().map(|&s| endereco(s)).collect();
+    fn notify(state: &Arc<WatchState>, selectors: &[u32]) {
+        let addresses: Vec<AudioObjectPropertyAddress> =
+            selectors.iter().map(|&s| global_address(s)).collect();
         let status = unsafe {
             on_property_change(
                 0,
-                enderecos.len() as u32,
-                enderecos.as_ptr(),
+                addresses.len() as u32,
+                addresses.as_ptr(),
                 Arc::as_ptr(state) as *mut std::ffi::c_void,
             )
         };
@@ -407,7 +407,7 @@ mod tests {
     fn o_callback_soma_a_geracao_de_cada_endereco_e_ignora_o_resto() {
         let state = Arc::new(WatchState::new());
 
-        notificar(
+        notify(
             &state,
             &[
                 kAudioDevicePropertyVolumeScalar,
@@ -439,7 +439,7 @@ mod tests {
         ];
         for (selector, esperado) in pares {
             let state = Arc::new(WatchState::new());
-            notificar(&state, &[selector]);
+            notify(&state, &[selector]);
             assert_eq!(state.generation(esperado), 1, "{esperado:?}");
             assert_eq!(state.total(), 1, "{esperado:?}");
         }
@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn o_callback_sem_contexto_ou_sem_enderecos_nao_faz_nada() {
-        let endereco = endereco(kAudioDevicePropertyVolumeScalar);
+        let endereco = global_address(kAudioDevicePropertyVolumeScalar);
         let status = unsafe { on_property_change(0, 1, &endereco, std::ptr::null_mut()) };
         assert_eq!(status, 0);
 
@@ -479,7 +479,7 @@ mod tests {
             let state = Arc::clone(&state);
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(20));
-                notificar(&state, &[kAudioDevicePropertyNominalSampleRate]);
+                notify(&state, &[kAudioDevicePropertyNominalSampleRate]);
             })
         };
         let inicio = Instant::now();
@@ -502,7 +502,7 @@ mod tests {
         let state = Arc::new(WatchState::new());
         let notificador = {
             let state = Arc::clone(&state);
-            std::thread::spawn(move || notificar(&state, &[kAudioDevicePropertyMute]))
+            std::thread::spawn(move || notify(&state, &[kAudioDevicePropertyMute]))
         };
 
         let mudou = state.wait_for_change(Watched::Volume, 0, Duration::from_millis(80));
@@ -579,7 +579,7 @@ mod tests {
     fn mudanca_antes_de_esperar_nao_se_perde() {
         let state = Arc::new(WatchState::new());
         let vista = state.generation(Watched::HogMode);
-        notificar(&state, &[kAudioDevicePropertyHogMode]);
+        notify(&state, &[kAudioDevicePropertyHogMode]);
 
         assert!(state.wait_for_change(Watched::HogMode, vista, Duration::from_millis(10)));
     }

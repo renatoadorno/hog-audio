@@ -12,10 +12,10 @@ use hog_audio::tuning::process::Processor;
 use hog_audio::tuning::quantize::{OutputFormat, Quantizer};
 
 const SAMPLE_RATE: f64 = 48000.0;
-const BLOCO: usize = 1024;
+const BLOCK: usize = 1024;
 const AMPLITUDE: f32 = 0.5;
 
-fn dourada() -> Curve {
+fn golden() -> Curve {
     let text = std::fs::read_to_string("../assets/curves/golden.curve").expect("curva versionada");
     parse(&text).expect("deveria parsear").normalized()
 }
@@ -28,7 +28,7 @@ fn int24() -> OutputFormat {
     }
 }
 
-fn ler_int24_em_container_de_32(bytes: &[u8]) -> f32 {
+fn read_int24_in_32(bytes: &[u8]) -> f32 {
     let mut value = (bytes[0] as i32) | ((bytes[1] as i32) << 8) | ((bytes[2] as i32) << 16);
     if value & 0x80_0000 != 0 {
         value -= 1 << 24;
@@ -37,53 +37,53 @@ fn ler_int24_em_container_de_32(bytes: &[u8]) -> f32 {
 }
 
 fn rms(samples: &[f32]) -> f64 {
-    let soma: f64 = samples.iter().map(|&v| (v as f64) * (v as f64)).sum();
-    (soma / samples.len() as f64).sqrt()
+    let sum: f64 = samples.iter().map(|&v| (v as f64) * (v as f64)).sum();
+    (sum / samples.len() as f64).sqrt()
 }
 
 /// Passa uma senoide de `hz` pela cadeia inteira e devolve o ganho medido, em dB.
-fn ganho_medido(curva: &Curve, hz: f64) -> f64 {
-    let fir = design(curva, SAMPLE_RATE, DEFAULT_TAPS).expect("desenho");
-    let mut processor = Processor::new(&fir, 1, BLOCO).expect("processador");
+fn measured_gain(curve: &Curve, hz: f64) -> f64 {
+    let fir = design(curve, SAMPLE_RATE, DEFAULT_TAPS).expect("desenho");
+    let mut processor = Processor::new(&fir, 1, BLOCK).expect("processador");
     let mut quantizer = Quantizer::new(int24(), 42).expect("quantizador");
 
     // Longo o bastante para o filtro assentar antes da janela de medição: o começo carrega o
     // transiente da convolução, que não é a resposta em regime.
     let total = DEFAULT_TAPS * 4;
-    let entrada: Vec<f32> = (0..total)
+    let input: Vec<f32> = (0..total)
         .map(|n| {
-            let fase = 2.0 * std::f64::consts::PI * hz * n as f64 / SAMPLE_RATE;
-            AMPLITUDE * fase.sin() as f32
+            let phase = 2.0 * std::f64::consts::PI * hz * n as f64 / SAMPLE_RATE;
+            AMPLITUDE * phase.sin() as f32
         })
         .collect();
 
-    let mut saida = Vec::with_capacity(total);
-    let mut bytes = vec![0u8; BLOCO * 4];
-    for bloco in entrada.chunks(BLOCO) {
-        let mut samples = bloco.to_vec();
+    let mut output = Vec::with_capacity(total);
+    let mut bytes = vec![0u8; BLOCK * 4];
+    for block in input.chunks(BLOCK) {
+        let mut samples = block.to_vec();
         processor.process(&mut samples).expect("deveria filtrar");
-        let escritos = quantizer
+        let written = quantizer
             .write(&samples, &mut bytes)
             .expect("deveria escrever");
-        for amostra in bytes[..escritos].as_chunks::<4>().0 {
-            saida.push(ler_int24_em_container_de_32(amostra));
+        for sample in bytes[..written].as_chunks::<4>().0 {
+            output.push(read_int24_in_32(sample));
         }
     }
 
-    let janela = DEFAULT_TAPS * 2;
-    let medido = rms(&saida[total - janela..]);
-    let referencia = rms(&entrada[total - janela..]);
-    20.0 * (medido / referencia).log10()
+    let window = DEFAULT_TAPS * 2;
+    let measured = rms(&output[total - window..]);
+    let reference = rms(&input[total - window..]);
+    20.0 * (measured / reference).log10()
 }
 
 /// O teste que fecha a afinação: o que sai no formato do DAC tem a resposta que a curva pede.
 #[test]
 fn a_cadeia_completa_realiza_a_curva_no_formato_do_device() {
-    let curva = dourada();
+    let curva = golden();
 
     for hz in [50.0, 120.0, 500.0, 1000.0, 2000.0, 3200.0, 8000.0, 15000.0] {
         let esperado = curva.gain_at(hz);
-        let obtido = ganho_medido(&curva, hz);
+        let obtido = measured_gain(&curva, hz);
 
         assert!(
             (obtido - esperado).abs() < 0.5,
@@ -95,11 +95,11 @@ fn a_cadeia_completa_realiza_a_curva_no_formato_do_device() {
 /// O relevo entre as bandas é o que se ouve como timbre. Sobrevive à requantização inteira.
 #[test]
 fn o_relevo_sobrevive_a_cadeia_inteira() {
-    let curva = dourada();
+    let curva = golden();
 
-    let grave = ganho_medido(&curva, 50.0);
-    let medio = ganho_medido(&curva, 1000.0);
-    let presenca = ganho_medido(&curva, 3200.0);
+    let grave = measured_gain(&curva, 50.0);
+    let medio = measured_gain(&curva, 1000.0);
+    let presenca = measured_gain(&curva, 3200.0);
 
     assert!(
         (grave - medio - 11.9).abs() < 0.5,
@@ -127,7 +127,7 @@ fn curva_plana_atravessa_a_cadeia_sem_alterar_o_sinal() {
     .expect("curva plana");
 
     for hz in [100.0, 1000.0, 10000.0] {
-        let ganho = ganho_medido(&plana, hz);
+        let ganho = measured_gain(&plana, hz);
         assert!(ganho.abs() < 0.01, "{hz} Hz: {ganho:.4} dB");
     }
 }

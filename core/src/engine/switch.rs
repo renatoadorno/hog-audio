@@ -116,20 +116,20 @@ mod tests {
     use super::super::{Engine, PlayerState};
     use crate::output_mode::OutputMode;
 
-    const OUTRA_SAIDA: u32 = 77;
+    const OTHER_OUTPUT: u32 = 77;
 
-    fn assert_pausado_sem_device_na_posicao(engine: &Engine, estado: PlayerState) {
-        assert_eq!(engine.state(), estado);
-        assert_eq!(engine.status().state(), estado);
+    fn assert_paused_without_device_at_position(engine: &Engine, state: PlayerState) {
+        assert_eq!(engine.state(), state);
+        assert_eq!(engine.status().state(), state);
         assert!(!engine.holds_device_for_test(), "o device foi solto");
         assert!(!engine.status().hog_held());
         assert_eq!(engine.current_device_id_for_test(), None);
-        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
+        assert_eq!(engine.lock().start_frame, ORIGIN + DELIVERED);
     }
 
     #[test]
     fn pausado_no_exclusivo_ir_para_o_compartilhado_solta_o_hog_na_hora() {
-        let (engine, _sonda, _watch) = engine_exclusivo(PlayerState::Paused);
+        let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Paused);
         engine.status().set_volume(0.4);
         assert!(engine.status().hog_held());
 
@@ -137,8 +137,8 @@ mod tests {
             .set_output_mode(OutputMode::Shared)
             .expect("pausado, a troca não adquire nada");
 
-        assert_pausado_sem_device_na_posicao(&engine, PlayerState::Paused);
-        assert!((posicao_publicada(&engine) - (ORIGEM + ENTREGUES) as f64).abs() < 0.5);
+        assert_paused_without_device_at_position(&engine, PlayerState::Paused);
+        assert!((published_position(&engine) - (ORIGIN + DELIVERED) as f64).abs() < 0.5);
         assert_eq!(engine.output_mode(), OutputMode::Shared);
         assert_eq!(engine.status().output_mode(), OutputMode::Shared);
         assert_eq!(
@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn no_fim_da_faixa_ir_para_o_compartilhado_solta_o_hog_e_fica_no_fim() {
-        let (engine, _sonda, _watch) = engine_exclusivo(PlayerState::Finished);
+        let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Finished);
 
         engine
             .set_output_mode(OutputMode::Shared)
@@ -163,17 +163,17 @@ mod tests {
 
     #[test]
     fn pausado_no_compartilhado_ir_para_o_exclusivo_solta_o_device_e_espera_o_play() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Paused);
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Paused);
 
         engine
             .set_output_mode(OutputMode::Exclusive)
             .expect("pausado, a troca não adquire nada");
 
-        assert_pausado_sem_device_na_posicao(&engine, PlayerState::Paused);
+        assert_paused_without_device_at_position(&engine, PlayerState::Paused);
         assert_eq!(engine.output_mode(), OutputMode::Exclusive);
         assert_eq!(engine.status().output_mode(), OutputMode::Exclusive);
         assert_eq!(
-            sonda.leituras_da_saida_padrao(),
+            sonda.default_output_reads(),
             0,
             "nada é consultado até o Play"
         );
@@ -183,12 +183,9 @@ mod tests {
     /// hog, esperou a saída padrão voltar ao device solto e tentou nela, da posição.
     #[test]
     fn tocando_no_exclusivo_ir_para_o_compartilhado_negocia_na_saida_que_voltou() {
-        let (engine, sonda, _watch) = engine_exclusivo(PlayerState::Playing);
+        let (engine, sonda, _watch) = exclusive_engine(PlayerState::Playing);
         engine.status().set_volume(0.4);
-        sonda.mudar_saida_padrao(Some(saida_de_teste(
-            OUTRA_SAIDA,
-            "Fones de Ouvido Externos",
-        )));
+        sonda.set_default_output(Some(test_output(OTHER_OUTPUT, "Fones de Ouvido Externos")));
 
         let erro = engine
             .set_output_mode(OutputMode::Shared)
@@ -203,18 +200,18 @@ mod tests {
             "a razão é a da negociação: {erro}"
         );
         assert_eq!(
-            sonda.volta_esperada(),
-            Some(DEVICE_DE_TESTE),
+            sonda.awaited_return(),
+            Some(TEST_DEVICE),
             "a leitura espera a saída voltar ao device solto"
         );
-        assert_pausado_sem_device_na_posicao(&engine, PlayerState::Paused);
+        assert_paused_without_device_at_position(&engine, PlayerState::Paused);
         assert_eq!(engine.requested_volume_for_test(), Some(f64::from(0.4f32)));
         assert_eq!(engine.output_mode(), OutputMode::Shared);
     }
 
     #[test]
     fn tocando_no_compartilhado_ir_para_o_exclusivo_negocia_no_mesmo_device() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Playing);
 
         let erro = engine
             .set_output_mode(OutputMode::Exclusive)
@@ -229,11 +226,11 @@ mod tests {
             "a negociação do exclusivo: {erro}"
         );
         assert_eq!(
-            sonda.leituras_da_saida_padrao(),
+            sonda.default_output_reads(),
             0,
             "o exclusivo fica no device que o compartilhado usava"
         );
-        assert_pausado_sem_device_na_posicao(&engine, PlayerState::Paused);
+        assert_paused_without_device_at_position(&engine, PlayerState::Paused);
         assert_eq!(engine.output_mode(), OutputMode::Exclusive);
     }
 
@@ -251,7 +248,7 @@ mod tests {
         assert_eq!(engine.status().output_mode(), OutputMode::Shared);
     }
 
-    fn volume_do_device(device: u32) -> f32 {
+    fn device_volume(device: u32) -> f32 {
         crate::ffi::get_property::<f32>(
             device,
             &crate::ffi::property_address(
@@ -263,12 +260,12 @@ mod tests {
     }
 
     /// Troca e confere o que não pode mudar: o device, a posição e o volume que se ouve.
-    fn trocar_tocando(engine: &Engine, modo: OutputMode, device: u32, volume: f32) {
-        let antes = engine.status().elapsed_seconds();
+    fn switch_and_check(engine: &Engine, mode: OutputMode, device: u32, volume: f32) {
+        let before = engine.status().elapsed_seconds();
         engine
-            .set_output_mode(modo)
-            .unwrap_or_else(|erro| panic!("a troca para o {} falhou: {erro}", modo.label()));
-        let depois = engine.status().elapsed_seconds();
+            .set_output_mode(mode)
+            .unwrap_or_else(|error| panic!("a troca para o {} falhou: {error}", mode.label()));
+        let after = engine.status().elapsed_seconds();
 
         assert_eq!(engine.state(), PlayerState::Playing);
         assert_eq!(
@@ -277,13 +274,13 @@ mod tests {
             "o mesmo device"
         );
         assert!(
-            depois >= antes - 0.05 && depois < antes + 0.5,
-            "a posição deveria continuar: {antes:.3} s antes, {depois:.3} s depois"
+            after >= before - 0.05 && after < before + 0.5,
+            "a posição deveria continuar: {before:.3} s antes, {after:.3} s depois"
         );
-        let agora = volume_do_device(device);
+        let now = device_volume(device);
         assert!(
-            (agora - volume).abs() < 0.01,
-            "o volume deveria ficar em {volume}, está em {agora}"
+            (now - volume).abs() < 0.01,
+            "o volume deveria ficar em {volume}, está em {now}"
         );
     }
 
@@ -303,15 +300,15 @@ mod tests {
             .expect("deveria carregar");
         engine.play().expect("deveria tocar no exclusivo");
         std::thread::sleep(std::time::Duration::from_millis(400));
-        let volume = volume_do_device(device.id);
+        let volume = device_volume(device.id);
         assert_eq!(crate::device::hog_owner(device.id), Some(me));
 
-        trocar_tocando(&engine, OutputMode::Shared, device.id, volume);
+        switch_and_check(&engine, OutputMode::Shared, device.id, volume);
         assert_eq!(crate::device::hog_owner(device.id), Some(-1), "o hog saiu");
         assert!(!engine.status().hog_held());
         std::thread::sleep(std::time::Duration::from_millis(400));
 
-        trocar_tocando(&engine, OutputMode::Exclusive, device.id, volume);
+        switch_and_check(&engine, OutputMode::Exclusive, device.id, volume);
         assert_eq!(
             crate::device::hog_owner(device.id),
             Some(me),
@@ -331,7 +328,7 @@ mod tests {
 
     #[test]
     fn o_mesmo_modo_nao_muda_nada() {
-        let (engine, _sonda, _watch) = engine_exclusivo(PlayerState::Playing);
+        let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Playing);
 
         engine
             .set_output_mode(OutputMode::Exclusive)

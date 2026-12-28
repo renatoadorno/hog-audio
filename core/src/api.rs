@@ -565,10 +565,10 @@ mod tests {
 
     #[test]
     fn a_perda_do_device_atravessa_a_fronteira() {
-        use crate::engine::testing::{engine_retendo, sinais_de_device_morto};
-        let (engine, sonda, watch) = engine_retendo(PlayerState::Playing);
+        use crate::engine::testing::{dead_device_signals, engine_holding};
+        let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
         let player = AudioPlayer::with_engine(engine);
-        sonda.mudar(sinais_de_device_morto());
+        sonda.set_signals(dead_device_signals());
         watch.record(crate::device_watch::Watched::Alive);
 
         let suspeita = player.snapshot();
@@ -590,14 +590,14 @@ mod tests {
 
     #[test]
     fn remover_a_atual_com_o_device_perdido_deixa_carregada_a_que_assumiu() {
-        use crate::engine::testing::{engine_retendo, sinais_de_device_morto};
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Playing);
+        use crate::engine::testing::{dead_device_signals, engine_holding};
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Playing);
         let primeira = crate::fixtures::path("t44_16.flac");
         let segunda = crate::fixtures::path("t96_24.flac");
         engine.append_tracks(vec![primeira, segunda.clone()]);
         engine.set_current_index(Some(0));
         let player = AudioPlayer::with_engine(engine);
-        sonda.mudar(sinais_de_device_morto());
+        sonda.set_signals(dead_device_signals());
         let atual = player.queue_items()[0].id;
 
         assert!(matches!(
@@ -613,8 +613,8 @@ mod tests {
 
     #[test]
     fn o_modo_e_o_hog_seguro_atravessam_a_fronteira() {
-        use crate::engine::testing::engine_exclusivo;
-        let (engine, _sonda, _watch) = engine_exclusivo(PlayerState::Paused);
+        use crate::engine::testing::exclusive_engine;
+        let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Paused);
         let player = AudioPlayer::with_engine(engine);
         let antes = player.snapshot();
         assert_eq!(antes.output_mode, OutputMode::Exclusive);
@@ -668,18 +668,18 @@ mod tests {
 
     /// Caminhos que não existem: a carga falha na abertura do arquivo, antes de consultar o
     /// device, então o teste não precisa de hardware.
-    fn fila_sem_arquivos(nomes: &[&str]) -> Arc<AudioPlayer> {
+    fn queue_of_missing_files(names: &[&str]) -> Arc<AudioPlayer> {
         let player = AudioPlayer::new();
         player.append_tracks(
-            nomes
+            names
                 .iter()
-                .map(|nome| format!("/tmp/hog-audio-id-{nome}.flac"))
+                .map(|name| format!("/tmp/hog-audio-id-{name}.flac"))
                 .collect(),
         );
         player
     }
 
-    fn caminhos(player: &AudioPlayer) -> Vec<String> {
+    fn queue_paths(player: &AudioPlayer) -> Vec<String> {
         player
             .queue_items()
             .into_iter()
@@ -689,7 +689,7 @@ mod tests {
 
     #[test]
     fn remover_por_id_atinge_a_faixa_certa_depois_de_outra_remocao() {
-        let player = fila_sem_arquivos(&["a", "b", "c"]);
+        let player = queue_of_missing_files(&["a", "b", "c"]);
         let itens = player.queue_items();
         let (b, c) = (itens[1].id, itens[2].id);
 
@@ -708,12 +708,12 @@ mod tests {
                 .is_none()
         );
 
-        assert_eq!(caminhos(&player), ["/tmp/hog-audio-id-a.flac"]);
+        assert_eq!(queue_paths(&player), ["/tmp/hog-audio-id-a.flac"]);
     }
 
     #[test]
     fn id_que_ja_saiu_da_fila_e_recusado_sem_mudar_nada() {
-        let player = fila_sem_arquivos(&["a", "b"]);
+        let player = queue_of_missing_files(&["a", "b"]);
         let b = player.queue_items()[1].id;
         player.remove_track_id(b).expect("deveria remover b");
         let versao = player.snapshot().queue_version;
@@ -726,13 +726,13 @@ mod tests {
             player.select_track_id(b),
             Err(PlayerError::State { .. })
         ));
-        assert_eq!(caminhos(&player), ["/tmp/hog-audio-id-a.flac"]);
+        assert_eq!(queue_paths(&player), ["/tmp/hog-audio-id-a.flac"]);
         assert_eq!(player.snapshot().queue_version, versao);
     }
 
     #[test]
     fn selecionar_por_id_carrega_a_faixa_desse_id() {
-        let player = fila_sem_arquivos(&["a", "b", "c"]);
+        let player = queue_of_missing_files(&["a", "b", "c"]);
         let c = player.queue_items()[2].id;
 
         // O arquivo não existe: a carga falha, mas a faixa de c passa a ser a atual e fica

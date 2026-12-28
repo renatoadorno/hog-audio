@@ -6,11 +6,11 @@ import Foundation
 public func formatTime(_ seconds: Double) -> String {
     guard seconds.isFinite, seconds > 0 else { return "0:00" }
     let total = Int(seconds.rounded(.down))
-    let horas = total / 3600
-    let minutos = (total % 3600) / 60
-    let segundos = total % 60
-    if horas > 0 {
-        return String(format: "%d:%02d:%02d", horas, minutos, segundos)
+    let hours = total / 3600
+    let minutes = (total % 3600) / 60
+    let remainingSeconds = total % 60
+    if hours > 0 {
+        return String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
     }
-    return String(format: "%d:%02d", minutos, segundos)
+    return String(format: "%d:%02d", minutes, remainingSeconds)
 }

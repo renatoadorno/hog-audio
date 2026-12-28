@@ -180,13 +180,13 @@ mod tests {
 
     /// Convolução escrita da definição, sobre o sinal inteiro de uma vez. É o oráculo: lenta,
     /// sem sobreposição, sem FFT — nada que ela compartilhe com o código sob teste.
-    fn convolucao_direta(sinal: &[f64], taps: &[f64]) -> Vec<f64> {
-        let mut out = vec![0.0; sinal.len()];
+    fn direct_convolution(signal: &[f64], taps: &[f64]) -> Vec<f64> {
+        let mut out = vec![0.0; signal.len()];
         for (n, slot) in out.iter_mut().enumerate() {
             let mut sum = 0.0;
             for (k, &tap) in taps.iter().enumerate() {
                 if n >= k {
-                    sum += tap * sinal[n - k];
+                    sum += tap * signal[n - k];
                 }
             }
             *slot = sum;
@@ -194,7 +194,7 @@ mod tests {
         out
     }
 
-    fn ruido(n: usize) -> Vec<f32> {
+    fn noise(n: usize) -> Vec<f32> {
         let mut state = 0x9E37_79B9_7F4A_7C15u64;
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
@@ -210,17 +210,17 @@ mod tests {
         Fir::from_taps(taps, 48000.0)
     }
 
-    fn dourada() -> Fir {
+    fn golden() -> Fir {
         let text =
             std::fs::read_to_string("../assets/curves/golden.curve").expect("curva versionada");
-        let curva = parse(&text).expect("deveria parsear").normalized();
-        design(&curva, 96000.0, DEFAULT_TAPS).expect("desenho")
+        let curve = parse(&text).expect("deveria parsear").normalized();
+        design(&curve, 96000.0, DEFAULT_TAPS).expect("desenho")
     }
 
     #[test]
     fn filtro_delta_devolve_o_sinal_intacto() {
         let mut p = Processor::new(&fir(vec![1.0, 0.0, 0.0, 0.0]), 2, 64).expect("processador");
-        let entrada = ruido(128);
+        let entrada = noise(128);
         let mut samples = entrada.clone();
 
         p.process(&mut samples).expect("deveria processar");
@@ -234,8 +234,8 @@ mod tests {
     fn bate_com_a_convolucao_direta() {
         let taps: Vec<f64> = (0..16).map(|k| 1.0 / (1.0 + k as f64)).collect();
         let mut p = Processor::new(&fir(taps.clone()), 1, 256).expect("processador");
-        let entrada = ruido(256);
-        let esperado = convolucao_direta(
+        let entrada = noise(256);
+        let esperado = direct_convolution(
             &entrada.iter().map(|&v| v as f64).collect::<Vec<_>>(),
             &taps,
         );
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn processar_em_blocos_e_igual_a_processar_de_uma_vez() {
         let taps: Vec<f64> = (0..64).map(|k| (-(k as f64) / 20.0).exp()).collect();
-        let entrada = ruido(1000);
+        let entrada = noise(1000);
 
         let mut inteiro = entrada.clone();
         Processor::new(&fir(taps.clone()), 1, 1000)
@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn blocos_menores_que_o_filtro_arrastam_a_cauda() {
         let taps: Vec<f64> = (0..32).map(|k| (-(k as f64) / 8.0).exp()).collect();
-        let entrada = ruido(200);
+        let entrada = noise(200);
 
         let mut inteiro = entrada.clone();
         Processor::new(&fir(taps.clone()), 1, 200)
@@ -338,8 +338,8 @@ mod tests {
 
     #[test]
     fn sinal_dentro_da_escala_nao_conta_ceifa() {
-        let mut p = Processor::new(&dourada(), 2, 512).expect("processador");
-        let mut samples = ruido(1024);
+        let mut p = Processor::new(&golden(), 2, 512).expect("processador");
+        let mut samples = noise(1024);
 
         p.process(&mut samples).expect("deveria processar");
 
@@ -364,13 +364,13 @@ mod tests {
     #[test]
     fn a_cauda_escoada_completa_a_convolucao() {
         let taps: Vec<f64> = (0..16).map(|k| 1.0 / (1.0 + k as f64)).collect();
-        let entrada = ruido(64);
+        let entrada = noise(64);
 
         // O oráculo: o mesmo sinal seguido de silêncio, convoluído de uma vez. O trecho de
         // silêncio é onde a cauda do filtro aparece.
         let mut estendido: Vec<f64> = entrada.iter().map(|&v| v as f64).collect();
         estendido.extend(std::iter::repeat_n(0.0, taps.len() - 1));
-        let esperado = convolucao_direta(&estendido, &taps);
+        let esperado = direct_convolution(&estendido, &taps);
 
         let mut p = Processor::new(&fir(taps.clone()), 1, 64).expect("processador");
         let mut samples = entrada.clone();

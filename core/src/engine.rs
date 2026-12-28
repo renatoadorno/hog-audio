@@ -988,12 +988,12 @@ impl Engine {
             // o próximo poll, 100 ms depois, pega o fim da faixa se for o caso.
             return;
         };
-        let terminou = inner.state == PlayerState::Playing
+        let finished = inner.state == PlayerState::Playing
             && inner
                 .playback
                 .as_ref()
                 .is_some_and(|p| p.finished.load(std::sync::atomic::Ordering::Acquire));
-        if terminou {
+        if finished {
             if let Some(hogged) = inner.hogged.as_mut() {
                 hogged.stop();
             }
@@ -1901,32 +1901,32 @@ pub(crate) mod testing {
 
     /// Sinais ao vivo que o teste controla, contando as leituras.
     #[derive(Clone)]
-    pub(crate) struct SondaFalsa {
-        sinais: Arc<Mutex<LiveSignals>>,
-        leituras: Arc<std::sync::atomic::AtomicUsize>,
+    pub(crate) struct FakeProbe {
+        signals: Arc<Mutex<LiveSignals>>,
+        signal_reads: Arc<std::sync::atomic::AtomicUsize>,
         volume: Arc<Mutex<(Option<f32>, Option<bool>)>>,
-        leituras_de_volume: Arc<std::sync::atomic::AtomicUsize>,
-        saida_padrao: Arc<Mutex<Option<OutputDevice>>>,
-        leituras_da_saida: Arc<std::sync::atomic::AtomicUsize>,
-        saida_watch: Arc<WatchState>,
+        volume_reads: Arc<std::sync::atomic::AtomicUsize>,
+        default_output: Arc<Mutex<Option<OutputDevice>>>,
+        default_output_reads: Arc<std::sync::atomic::AtomicUsize>,
+        output_watch: Arc<WatchState>,
         /// Os sinais que o device passa a ter quando a saída padrão é lida: o fone que some
         /// enquanto ela assenta.
-        sinais_ao_ler_a_saida: Arc<Mutex<Option<LiveSignals>>>,
+        signals_on_output_read: Arc<Mutex<Option<LiveSignals>>>,
         /// O device cuja volta a última leitura da saída padrão esperou.
-        volta_esperada: Arc<Mutex<Option<AudioObjectID>>>,
+        awaited_return: Arc<Mutex<Option<AudioObjectID>>>,
     }
 
     /// O id do device retido nos testes: o de um `HoggedDevice` que nunca passou por aquisição.
-    pub(crate) const DEVICE_DE_TESTE: AudioObjectID = coreaudio_sys::kAudioObjectUnknown;
+    pub(crate) const TEST_DEVICE: AudioObjectID = coreaudio_sys::kAudioObjectUnknown;
 
     /// Uma saída sem formato atual legível: a negociação do compartilhado a recusa antes de
     /// qualquer chamada ao HAL.
-    pub(crate) fn saida_de_teste(id: AudioObjectID, nome: &str) -> OutputDevice {
+    pub(crate) fn test_output(id: AudioObjectID, name: &str) -> OutputDevice {
         OutputDevice {
             id,
             stream_id: coreaudio_sys::kAudioObjectUnknown,
-            name: nome.to_string(),
-            uid: nome.to_string(),
+            name: name.to_string(),
+            uid: name.to_string(),
             caps: crate::format::DeviceCaps::default(),
             physical_formats: Vec::new(),
             nominal_rate: 44_100.0,
@@ -1935,79 +1935,78 @@ pub(crate) mod testing {
         }
     }
 
-    impl SondaFalsa {
-        pub(crate) fn mudar_saida_padrao(&self, saida: Option<OutputDevice>) {
-            *self.saida_padrao.lock().expect("sonda") = saida;
+    impl FakeProbe {
+        pub(crate) fn set_default_output(&self, output: Option<OutputDevice>) {
+            *self.default_output.lock().expect("sonda") = output;
         }
 
         /// O que o listener da saída padrão faria.
-        pub(crate) fn avisar_saida_padrao(&self) {
-            self.saida_watch
+        pub(crate) fn notify_default_output(&self) {
+            self.output_watch
                 .record(crate::device_watch::Watched::DefaultOutput);
         }
 
-        pub(crate) fn sinais_ao_ler_a_saida(&self, sinais: LiveSignals) {
-            *self.sinais_ao_ler_a_saida.lock().expect("sonda") = Some(sinais);
+        pub(crate) fn signals_on_output_read(&self, signals: LiveSignals) {
+            *self.signals_on_output_read.lock().expect("sonda") = Some(signals);
         }
 
-        pub(crate) fn leituras_da_saida_padrao(&self) -> usize {
-            self.leituras_da_saida
+        pub(crate) fn default_output_reads(&self) -> usize {
+            self.default_output_reads
                 .load(std::sync::atomic::Ordering::SeqCst)
         }
 
-        pub(crate) fn volta_esperada(&self) -> Option<AudioObjectID> {
-            *self.volta_esperada.lock().expect("sonda")
+        pub(crate) fn awaited_return(&self) -> Option<AudioObjectID> {
+            *self.awaited_return.lock().expect("sonda")
         }
 
-        pub(crate) fn mudar(&self, sinais: LiveSignals) {
-            *self.sinais.lock().expect("sonda") = sinais;
+        pub(crate) fn set_signals(&self, signals: LiveSignals) {
+            *self.signals.lock().expect("sonda") = signals;
         }
 
-        pub(crate) fn leituras(&self) -> usize {
-            self.leituras.load(std::sync::atomic::Ordering::SeqCst)
+        pub(crate) fn signal_reads(&self) -> usize {
+            self.signal_reads.load(std::sync::atomic::Ordering::SeqCst)
         }
 
-        pub(crate) fn mudar_volume(&self, escalar: Option<f32>, mudo: Option<bool>) {
-            *self.volume.lock().expect("sonda") = (escalar, mudo);
+        pub(crate) fn set_volume(&self, scalar: Option<f32>, muted: Option<bool>) {
+            *self.volume.lock().expect("sonda") = (scalar, muted);
         }
 
-        pub(crate) fn leituras_de_volume(&self) -> usize {
-            self.leituras_de_volume
-                .load(std::sync::atomic::Ordering::SeqCst)
+        pub(crate) fn volume_reads(&self) -> usize {
+            self.volume_reads.load(std::sync::atomic::Ordering::SeqCst)
         }
     }
 
-    impl DeviceProbe for SondaFalsa {
+    impl DeviceProbe for FakeProbe {
         fn signals(&self, _device: AudioObjectID, _stream: AudioObjectID) -> LiveSignals {
-            self.leituras
+            self.signal_reads
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            *self.sinais.lock().expect("sonda")
+            *self.signals.lock().expect("sonda")
         }
 
         fn volume(&self, _device: AudioObjectID) -> (Option<f32>, Option<bool>) {
-            self.leituras_de_volume
+            self.volume_reads
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             *self.volume.lock().expect("sonda")
         }
 
         fn default_output(&self, returning_to: Option<AudioObjectID>) -> Option<OutputDevice> {
-            self.leituras_da_saida
+            self.default_output_reads
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            *self.volta_esperada.lock().expect("sonda") = returning_to;
-            if let Some(sinais) = self.sinais_ao_ler_a_saida.lock().expect("sonda").take() {
-                self.mudar(sinais);
+            *self.awaited_return.lock().expect("sonda") = returning_to;
+            if let Some(signals) = self.signals_on_output_read.lock().expect("sonda").take() {
+                self.set_signals(signals);
             }
-            self.saida_padrao.lock().expect("sonda").clone()
+            self.default_output.lock().expect("sonda").clone()
         }
 
         fn default_output_watch(&self) -> Option<Arc<WatchState>> {
-            Some(Arc::clone(&self.saida_watch))
+            Some(Arc::clone(&self.output_watch))
         }
     }
 
-    pub(crate) const PID_DE_TESTE: i32 = 4242;
+    pub(crate) const TEST_PID: i32 = 4242;
 
-    pub(crate) fn formato_de_teste() -> crate::recovery::PhysicalFormat {
+    pub(crate) fn test_format() -> crate::recovery::PhysicalFormat {
         crate::recovery::PhysicalFormat {
             sample_rate: 44_100.0,
             format_id: coreaudio_sys::kAudioFormatLinearPCM,
@@ -2018,119 +2017,108 @@ pub(crate) mod testing {
         }
     }
 
-    pub(crate) fn sinais_ok() -> LiveSignals {
+    pub(crate) fn healthy_signals() -> LiveSignals {
         LiveSignals {
             alive: Some(true),
-            hog_owner: Some(PID_DE_TESTE),
+            hog_owner: Some(TEST_PID),
             nominal_rate: Some(44_100.0),
-            physical: Some(formato_de_teste()),
+            physical: Some(test_format()),
         }
     }
 
-    pub(crate) fn sinais_de_device_morto() -> LiveSignals {
+    pub(crate) fn dead_device_signals() -> LiveSignals {
         LiveSignals {
             alive: Some(false),
-            ..sinais_ok()
+            ..healthy_signals()
         }
     }
 
     /// Um engine que retém um device de mentira, com a sonda e os listeners na mão do teste.
-    pub(crate) fn engine_retendo(estado: PlayerState) -> (Engine, SondaFalsa, Arc<WatchState>) {
-        engine_retendo_em(estado, &crate::fixtures::path("t44_16.flac"))
+    pub(crate) fn engine_holding(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
+        engine_holding_with_track(state, &crate::fixtures::path("t44_16.flac"))
     }
 
     /// Uma sonda que começa com estes sinais, com o volume em 50%, sem mudo, e com a saída
     /// padrão no device retido.
-    pub(crate) fn sonda(sinais: LiveSignals) -> SondaFalsa {
-        SondaFalsa {
-            sinais: Arc::new(Mutex::new(sinais)),
-            leituras: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+    pub(crate) fn fake_probe(signals: LiveSignals) -> FakeProbe {
+        FakeProbe {
+            signals: Arc::new(Mutex::new(signals)),
+            signal_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             volume: Arc::new(Mutex::new((Some(0.5), Some(false)))),
-            leituras_de_volume: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            saida_padrao: Arc::new(Mutex::new(Some(saida_de_teste(
-                DEVICE_DE_TESTE,
-                "a mesma saída",
-            )))),
-            leituras_da_saida: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-            saida_watch: Arc::new(WatchState::new()),
-            sinais_ao_ler_a_saida: Arc::new(Mutex::new(None)),
-            volta_esperada: Arc::new(Mutex::new(None)),
+            volume_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            default_output: Arc::new(Mutex::new(Some(test_output(TEST_DEVICE, "a mesma saída")))),
+            default_output_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            output_watch: Arc::new(WatchState::new()),
+            signals_on_output_read: Arc::new(Mutex::new(None)),
+            awaited_return: Arc::new(Mutex::new(None)),
         }
     }
 
-    pub(crate) const ORIGEM: u64 = 10_000;
-    pub(crate) const ENTREGUES: u64 = 4_410;
+    pub(crate) const ORIGIN: u64 = 10_000;
+    pub(crate) const DELIVERED: u64 = 4_410;
 
-    pub(crate) fn sinais_compartilhados() -> LiveSignals {
+    pub(crate) fn shared_signals() -> LiveSignals {
         LiveSignals {
             hog_owner: Some(-1),
-            ..sinais_ok()
+            ..healthy_signals()
         }
     }
 
-    /// Um engine tocando no compartilhado, com o ring tendo entregado `ENTREGUES` frames a
-    /// partir de `ORIGEM`.
-    pub(crate) fn engine_compartilhado(
-        estado: PlayerState,
-    ) -> (Engine, SondaFalsa, Arc<WatchState>) {
-        let sonda = sonda(sinais_compartilhados());
-        let engine = Engine::with_probe(Box::new(sonda.clone()));
+    /// Um engine tocando no compartilhado, com o ring tendo entregado `DELIVERED` frames a
+    /// partir de `ORIGIN`.
+    pub(crate) fn shared_engine(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
+        let probe = fake_probe(shared_signals());
+        let engine = Engine::with_probe(Box::new(probe.clone()));
         let watch = Arc::new(WatchState::new());
-        engine.hold_for_test(
-            estado,
-            baseline_de_teste(),
-            Arc::clone(&watch),
-            &faixa_de_teste(),
-        );
+        engine.hold_for_test(state, test_baseline(), Arc::clone(&watch), &test_track());
         {
             let mut inner = engine.lock();
             inner.hogged = Some(HoggedDevice::with_shared_baseline_for_test(
                 crate::recovery::SharedBaseline {
                     nominal_rate: 44_100.0,
-                    physical: formato_de_teste(),
+                    physical: test_format(),
                 },
             ));
         }
         engine.status().set_hog_held(false);
         engine.hold_position_for_test(OutputMode::Shared);
-        (engine, sonda, watch)
+        (engine, probe, watch)
     }
 
     /// O mesmo, segurando o hog no exclusivo.
-    pub(crate) fn engine_exclusivo(estado: PlayerState) -> (Engine, SondaFalsa, Arc<WatchState>) {
-        let (engine, sonda, watch) = engine_retendo(estado);
+    pub(crate) fn exclusive_engine(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
+        let (engine, probe, watch) = engine_holding(state);
         engine.hold_position_for_test(OutputMode::Exclusive);
-        (engine, sonda, watch)
+        (engine, probe, watch)
     }
 
-    pub(crate) fn posicao_publicada(engine: &Engine) -> f64 {
+    pub(crate) fn published_position(engine: &Engine) -> f64 {
         engine.status().elapsed_seconds() * 44_100.0
     }
 
-    fn faixa_de_teste() -> String {
+    fn test_track() -> String {
         crate::fixtures::path("t44_16.flac")
     }
 
-    fn baseline_de_teste() -> crate::recovery::Baseline {
+    fn test_baseline() -> crate::recovery::Baseline {
         crate::recovery::Baseline {
-            pid: PID_DE_TESTE,
+            pid: TEST_PID,
             nominal_rate: 44_100.0,
-            physical: formato_de_teste(),
+            physical: test_format(),
         }
     }
 
     impl Engine {
-        /// O modo, a faixa aberta, o device negociado e um ring que já entregou `ENTREGUES`
-        /// frames a partir de `ORIGEM`.
+        /// O modo, a faixa aberta, o device negociado e um ring que já entregou `DELIVERED`
+        /// frames a partir de `ORIGIN`.
         fn hold_position_for_test(&self, mode: OutputMode) {
             /// Com o ring à frente do device: o que a produtora leu e ainda não saiu não conta.
-            const ESCRITOS: u64 = 8_820;
+            const WRITTEN: u64 = 8_820;
             let mut inner = self.lock();
             inner.mode = mode;
             self.status.set_output_mode(mode);
-            inner.source =
-                Some(AudioSource::open(&faixa_de_teste()).expect("a fixture deveria abrir"));
-            inner.device = Some(saida_de_teste(DEVICE_DE_TESTE, "device de teste"));
+            inner.source = Some(AudioSource::open(&test_track()).expect("a fixture deveria abrir"));
+            inner.device = Some(test_output(TEST_DEVICE, "device de teste"));
             let client = AudioStreamBasicDescription {
                 mSampleRate: 44_100.0,
                 mFormatID: coreaudio_sys::kAudioFormatLinearPCM,
@@ -2143,23 +2131,23 @@ pub(crate) mod testing {
                 mReserved: 0,
             };
             let playback = Playback::new(1 << 20, &client, false, self.status());
-            playback.ring.write(&vec![0u8; ESCRITOS as usize * 8]);
-            playback.ring.read(&mut vec![0u8; ENTREGUES as usize * 8]);
+            playback.ring.write(&vec![0u8; WRITTEN as usize * 8]);
+            playback.ring.read(&mut vec![0u8; DELIVERED as usize * 8]);
             inner.playback = Some(Arc::new(playback));
-            inner.origin_frame = ORIGEM;
-            self.status.set_track_from(264_600, 44_100.0, ORIGEM);
+            inner.origin_frame = ORIGIN;
+            self.status.set_track_from(264_600, 44_100.0, ORIGIN);
         }
     }
 
-    pub(crate) fn engine_retendo_em(
-        estado: PlayerState,
-        caminho: &str,
-    ) -> (Engine, SondaFalsa, Arc<WatchState>) {
-        let sonda = sonda(sinais_ok());
-        let engine = Engine::with_probe(Box::new(sonda.clone()));
+    pub(crate) fn engine_holding_with_track(
+        state: PlayerState,
+        path: &str,
+    ) -> (Engine, FakeProbe, Arc<WatchState>) {
+        let probe = fake_probe(healthy_signals());
+        let engine = Engine::with_probe(Box::new(probe.clone()));
         let watch = Arc::new(WatchState::new());
-        engine.hold_for_test(estado, baseline_de_teste(), Arc::clone(&watch), caminho);
-        (engine, sonda, watch)
+        engine.hold_for_test(state, test_baseline(), Arc::clone(&watch), path);
+        (engine, probe, watch)
     }
 }
 
@@ -2229,15 +2217,15 @@ mod tests {
         let engine = Engine::new();
         assert!(engine.set_start_frame(10).is_err());
 
-        let (tocando, _sonda, _watch) = engine_retendo(PlayerState::Playing);
+        let (tocando, _sonda, _watch) = engine_holding(PlayerState::Playing);
         assert!(tocando.set_start_frame(10).is_err());
     }
 
     #[test]
     fn perder_o_device_no_exclusivo_esquece_a_posicao_de_inicio() {
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Finished);
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Finished);
         engine.lock().start_frame = 1_000;
-        sonda.mudar(sinais_de_device_morto());
+        sonda.set_signals(dead_device_signals());
         engine.status().set_device_suspect(true);
 
         assert!(engine.recover().is_some());
@@ -2347,8 +2335,8 @@ mod tests {
 
     #[test]
     fn perda_notificada_so_marca_suspeita_no_poll() {
-        let (engine, sonda, watch) = engine_retendo(PlayerState::Playing);
-        sonda.mudar(sinais_de_device_morto());
+        let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
+        sonda.set_signals(dead_device_signals());
         watch.record(crate::device_watch::Watched::Alive);
 
         engine.poll_finished();
@@ -2361,44 +2349,44 @@ mod tests {
 
     #[test]
     fn sem_notificacao_o_poll_nao_le_o_device() {
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Paused);
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Paused);
 
         engine.poll_finished();
         engine.poll_finished();
         engine.poll_finished();
 
-        assert_eq!(sonda.leituras(), 0);
+        assert_eq!(sonda.signal_reads(), 0);
     }
 
     #[test]
     fn notificacao_com_device_igual_ao_da_aquisicao_nao_e_suspeita() {
         // O próprio acquire gera notificações de rate e formato, que podem chegar depois dele.
-        let (engine, sonda, watch) = engine_retendo(PlayerState::Playing);
+        let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
         watch.record(crate::device_watch::Watched::NominalRate);
 
         engine.poll_finished();
 
-        assert_eq!(sonda.leituras(), 1);
+        assert_eq!(sonda.signal_reads(), 1);
         assert!(!engine.status().device_suspect());
     }
 
     #[test]
     fn mudanca_de_volume_ou_mudo_nao_faz_o_poll_ler_o_device() {
         // O slider escreve o volume a cada quadro do arrasto; nada disso diz respeito à perda.
-        let (engine, sonda, watch) = engine_retendo(PlayerState::Playing);
+        let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
         watch.record(crate::device_watch::Watched::Volume);
         watch.record(crate::device_watch::Watched::Mute);
 
         engine.poll_finished();
 
-        assert_eq!(sonda.leituras(), 0);
+        assert_eq!(sonda.signal_reads(), 0);
     }
 
     #[test]
     fn volume_mudado_por_fora_e_adotado_para_a_proxima_faixa() {
-        let (engine, sonda, watch) = engine_retendo(PlayerState::Playing);
+        let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
         engine.status().set_volume(0.5);
-        sonda.mudar_volume(Some(0.25), Some(false));
+        sonda.set_volume(Some(0.25), Some(false));
         watch.record(crate::device_watch::Watched::Volume);
 
         engine.poll_finished();
@@ -2410,9 +2398,9 @@ mod tests {
 
     #[test]
     fn o_proprio_volume_notificado_nao_vira_pedido() {
-        let (engine, sonda, watch) = engine_retendo(PlayerState::Playing);
+        let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
         engine.status().set_volume(0.5);
-        sonda.mudar_volume(Some(0.5), Some(false));
+        sonda.set_volume(Some(0.5), Some(false));
         watch.record(crate::device_watch::Watched::Volume);
 
         engine.poll_finished();
@@ -2422,8 +2410,8 @@ mod tests {
 
     #[test]
     fn mudo_por_fora_aparece_no_status() {
-        let (engine, sonda, watch) = engine_retendo(PlayerState::Paused);
-        sonda.mudar_volume(Some(0.5), Some(true));
+        let (engine, sonda, watch) = engine_holding(PlayerState::Paused);
+        sonda.set_volume(Some(0.5), Some(true));
         watch.record(crate::device_watch::Watched::Mute);
 
         engine.poll_finished();
@@ -2433,19 +2421,19 @@ mod tests {
 
     #[test]
     fn sem_notificacao_de_volume_o_poll_nao_le_o_volume() {
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Playing);
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Playing);
         engine.poll_finished();
         engine.poll_finished();
-        assert_eq!(sonda.leituras_de_volume(), 0);
+        assert_eq!(sonda.volume_reads(), 0);
     }
 
     #[test]
     fn volume_mudado_sem_notificacao_e_lido_antes_de_soltar_o_device() {
         // A notificação pode não ter chegado quando a faixa acaba: a restauração devolveria o
         // volume de antes e a mudança se perderia.
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Finished);
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Finished);
         engine.status().set_volume(0.5);
-        sonda.mudar_volume(Some(0.25), Some(false));
+        sonda.set_volume(Some(0.25), Some(false));
 
         engine.shutdown().expect("shutdown sem hardware");
 
@@ -2455,13 +2443,13 @@ mod tests {
     #[test]
     fn retomar_com_formato_mudado_e_partida_que_falha_volta_a_loaded() {
         // Sem isto o player ficava pausado sem device, e o Play seguinte só dizia "recarregue".
-        let (engine, sonda, _watch) = engine_retendo_em(
+        let (engine, sonda, _watch) = engine_holding_with_track(
             PlayerState::Paused,
             "/tmp/hog-audio-nao-existe-retomar.flac",
         );
-        sonda.mudar(LiveSignals {
+        sonda.set_signals(LiveSignals {
             nominal_rate: Some(48_000.0),
-            ..sinais_ok()
+            ..healthy_signals()
         });
 
         assert!(engine.play_classified().is_err());
@@ -2475,7 +2463,7 @@ mod tests {
     fn com_o_device_sob_suspeita_o_volume_so_fica_pedido() {
         // Entre a suspeita e o `recover`, o device pode ser de outro app: escrever nele mexeria
         // no áudio de quem tomou o hog.
-        let (engine, _sonda, _watch) = engine_retendo(PlayerState::Playing);
+        let (engine, _sonda, _watch) = engine_holding(PlayerState::Playing);
         engine.status().set_device_suspect(true);
 
         engine
@@ -2487,13 +2475,13 @@ mod tests {
 
     #[test]
     fn volume_de_quem_tomou_o_hog_nao_vira_pedido() {
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Playing);
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Playing);
         engine.status().set_volume(0.3);
-        sonda.mudar(LiveSignals {
+        sonda.set_signals(LiveSignals {
             hog_owner: Some(99),
-            ..sinais_ok()
+            ..healthy_signals()
         });
-        sonda.mudar_volume(Some(0.9), Some(false));
+        sonda.set_volume(Some(0.9), Some(false));
         engine.status().set_device_suspect(true);
 
         assert!(engine.recover().is_some());
@@ -2503,8 +2491,8 @@ mod tests {
 
     #[test]
     fn recover_confirma_a_perda_e_volta_a_loaded_com_a_faixa() {
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Paused);
-        sonda.mudar(sinais_de_device_morto());
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Paused);
+        sonda.set_signals(dead_device_signals());
         engine.status().set_device_suspect(true);
         engine.status().add_frames(1_000);
 
@@ -2529,7 +2517,7 @@ mod tests {
 
     #[test]
     fn recover_com_device_bom_so_limpa_a_suspeita() {
-        let (engine, _sonda, _watch) = engine_retendo(PlayerState::Playing);
+        let (engine, _sonda, _watch) = engine_holding(PlayerState::Playing);
         engine.status().set_device_suspect(true);
 
         assert_eq!(engine.recover(), None);
@@ -2544,8 +2532,8 @@ mod tests {
     fn carregar_outra_faixa_com_o_device_perdido_e_erro_de_device() {
         // É o caminho de advance, navigate, select e remove: nenhum deles pode seguir para
         // outro device por conta própria.
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Finished);
-        sonda.mudar(sinais_de_device_morto());
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Finished);
+        sonda.set_signals(dead_device_signals());
 
         let resultado = engine.load_classified(&crate::fixtures::path("t96_24.flac"));
 
@@ -2557,16 +2545,16 @@ mod tests {
 
     #[test]
     fn frames_parados_tocando_fazem_o_poll_conferir_o_device() {
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Playing);
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Playing);
         engine.poll_finished();
-        assert_eq!(sonda.leituras(), 0);
+        assert_eq!(sonda.signal_reads(), 0);
 
         engine.backdate_watchdog_for_test(std::time::Duration::from_millis(600));
         engine.poll_finished();
-        assert_eq!(sonda.leituras(), 1);
+        assert_eq!(sonda.signal_reads(), 1);
         assert!(!engine.status().device_suspect());
 
-        sonda.mudar(sinais_de_device_morto());
+        sonda.set_signals(dead_device_signals());
         engine.backdate_watchdog_for_test(std::time::Duration::from_millis(600));
         engine.poll_finished();
         assert!(engine.status().device_suspect());
@@ -2574,13 +2562,13 @@ mod tests {
 
     #[test]
     fn frames_andando_nao_disparam_o_watchdog() {
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Playing);
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Playing);
         engine.backdate_watchdog_for_test(std::time::Duration::from_millis(600));
         engine.status().add_frames(512);
 
         engine.poll_finished();
 
-        assert_eq!(sonda.leituras(), 0);
+        assert_eq!(sonda.signal_reads(), 0);
     }
 
     #[test]
@@ -2950,14 +2938,14 @@ mod tuning_tests {
         }
     }
 
-    fn client_int24_em_32(channels: u32) -> AudioStreamBasicDescription {
+    fn client_int24_in_32(channels: u32) -> AudioStreamBasicDescription {
         let mut client = client_float32(channels);
         client.mFormatFlags = coreaudio_sys::kAudioFormatFlagIsSignedInteger;
         client.mBitsPerChannel = 24;
         client
     }
 
-    fn curva(points: &[(f64, f64)]) -> Curve {
+    fn curve(points: &[(f64, f64)]) -> Curve {
         let points = points
             .iter()
             .map(|&(hz, db)| CurvePoint { hz, db })
@@ -2969,7 +2957,7 @@ mod tuning_tests {
     /// o formato do device, o filtro receberia inteiro empacotado e leria lixo como amostra.
     #[test]
     fn a_entrega_afinada_e_float32_com_os_canais_do_device() {
-        let delivery = float_delivery_for(&client_int24_em_32(2));
+        let delivery = float_delivery_for(&client_int24_in_32(2));
 
         assert_eq!(delivery.mBitsPerChannel, 32);
         assert_eq!(delivery.mBytesPerFrame, 8);
@@ -2982,7 +2970,7 @@ mod tuning_tests {
     /// container de 32 é o caso comum, e deduzir empacotamento desloca cada amostra.
     #[test]
     fn o_formato_de_saida_sai_do_que_o_device_publica() {
-        let format = output_format_for(&client_int24_em_32(2));
+        let format = output_format_for(&client_int24_in_32(2));
 
         assert_eq!(format.sample_type, crate::format::SampleType::Integer);
         assert_eq!(format.bits_per_channel, 24);
@@ -3000,7 +2988,7 @@ mod tuning_tests {
     #[test]
     fn a_curva_e_normalizada_antes_de_virar_filtro() {
         let client = client_float32(1);
-        let (mut processor, _) = build_tuning(&curva(&[(20.0, 12.0), (20000.0, 0.0)]), &client)
+        let (mut processor, _) = build_tuning(&curve(&[(20.0, 12.0), (20000.0, 0.0)]), &client)
             .expect("deveria montar a afinação");
 
         // Senoide de 20 Hz, onde a curva pede os 12 dB, com folga de escala. Sem normalizar, o
@@ -3024,6 +3012,6 @@ mod tuning_tests {
         client.mBitsPerChannel = 20; // fora do byte: o quantizador não tem o que fazer
         client.mFormatFlags = coreaudio_sys::kAudioFormatFlagIsSignedInteger;
 
-        assert!(build_tuning(&curva(&[(20.0, 0.0), (20000.0, 0.0)]), &client).is_err());
+        assert!(build_tuning(&curve(&[(20.0, 0.0), (20000.0, 0.0)]), &client).is_err());
     }
 }

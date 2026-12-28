@@ -129,7 +129,7 @@ mod tests {
     use super::*;
 
     /// A definição da DFT, sem otimização nenhuma: o oráculo contra o qual a radix-2 responde.
-    fn dft_ingenua(data: &[Complex], sign: f64) -> Vec<Complex> {
+    fn naive_dft(data: &[Complex], sign: f64) -> Vec<Complex> {
         let n = data.len();
         let mut out = vec![Complex::ZERO; n];
         for (k, slot) in out.iter_mut().enumerate() {
@@ -144,7 +144,7 @@ mod tests {
     }
 
     /// Gerador determinístico: teste que muda de entrada a cada rodada não é reproduzível.
-    fn ruido(n: usize) -> Vec<Complex> {
+    fn noise(n: usize) -> Vec<Complex> {
         let mut state = 0x2545_F491_4F6C_DD1Du64;
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
@@ -161,7 +161,7 @@ mod tests {
         out
     }
 
-    fn max_erro(a: &[Complex], b: &[Complex]) -> f64 {
+    fn max_error(a: &[Complex], b: &[Complex]) -> f64 {
         let mut worst: f64 = 0.0;
         for (x, y) in a.iter().zip(b.iter()) {
             worst = worst.max((x.re - y.re).abs()).max((x.im - y.im).abs());
@@ -172,16 +172,16 @@ mod tests {
     #[test]
     fn bate_com_a_dft_ingenua_em_varios_tamanhos() {
         for n in [2usize, 4, 8, 16, 64, 256] {
-            let entrada = ruido(n);
-            let esperado = dft_ingenua(&entrada, -1.0);
+            let entrada = noise(n);
+            let esperado = naive_dft(&entrada, -1.0);
 
             let mut obtido = entrada.clone();
             forward(&mut obtido);
 
             assert!(
-                max_erro(&obtido, &esperado) < 1e-12,
+                max_error(&obtido, &esperado) < 1e-12,
                 "n={n}: erro de {}",
-                max_erro(&obtido, &esperado)
+                max_error(&obtido, &esperado)
             );
         }
     }
@@ -189,8 +189,8 @@ mod tests {
     #[test]
     fn inversa_bate_com_a_dft_ingenua() {
         let n = 64;
-        let entrada = ruido(n);
-        let mut esperado = dft_ingenua(&entrada, 1.0);
+        let entrada = noise(n);
+        let mut esperado = naive_dft(&entrada, 1.0);
         for value in &mut esperado {
             value.re /= n as f64;
             value.im /= n as f64;
@@ -199,18 +199,18 @@ mod tests {
         let mut obtido = entrada.clone();
         inverse(&mut obtido);
 
-        assert!(max_erro(&obtido, &esperado) < 1e-12);
+        assert!(max_error(&obtido, &esperado) < 1e-12);
     }
 
     #[test]
     fn ida_e_volta_devolve_o_sinal() {
-        let entrada = ruido(1024);
+        let entrada = noise(1024);
 
         let mut obtido = entrada.clone();
         forward(&mut obtido);
         inverse(&mut obtido);
 
-        assert!(max_erro(&obtido, &entrada) < 1e-12);
+        assert!(max_error(&obtido, &entrada) < 1e-12);
     }
 
     // Um impulso na origem tem espectro plano e unitário. É o caso em que o resultado se sabe

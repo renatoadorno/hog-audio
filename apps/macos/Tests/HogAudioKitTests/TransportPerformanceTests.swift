@@ -5,61 +5,61 @@ import Testing
 
 /// Segura uma carga de metadados até o teste mandar soltar — é o que prova que o transporte
 /// não espera por ela, sem depender de relógio.
-private actor Portao {
-    private var aberto = false
-    private var esperando: [CheckedContinuation<Void, Never>] = []
+private actor Gate {
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    func esperar() async {
-        if aberto { return }
-        await withCheckedContinuation { esperando.append($0) }
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiting.append($0) }
     }
 
-    func abrir() {
-        aberto = true
-        for continuacao in esperando {
-            continuacao.resume()
+    func open() {
+        isOpen = true
+        for continuation in waiting {
+            continuation.resume()
         }
-        esperando.removeAll()
+        waiting.removeAll()
     }
 }
 
 @MainActor
-private final class Termino {
-    var aconteceu = false
+private final class Completion {
+    var done = false
 }
 
 /// Espera a task com prazo. `Task.value` não obedece cancelamento, e nem o `.timeLimit` do
 /// Swift Testing solta um teste preso nele: se o comando voltar a esperar os metadados, sem
 /// isto a suíte trava em vez de reprovar.
 @MainActor
-private func terminaEm(_ prazo: Duration, _ task: Task<Void, Never>?) async -> Bool {
+private func finishesIn(_ timeout: Duration, _ task: Task<Void, Never>?) async -> Bool {
     guard let task else { return true }
-    let termino = Termino()
+    let completion = Completion()
     Task { @MainActor in
         await task.value
-        termino.aconteceu = true
+        completion.done = true
     }
-    let limite = ContinuousClock.now + prazo
-    while !termino.aconteceu, ContinuousClock.now < limite {
+    let deadline = ContinuousClock.now + timeout
+    while !completion.done, ContinuousClock.now < deadline {
         try? await Task.sleep(for: .milliseconds(10))
     }
-    return termino.aconteceu
+    return completion.done
 }
 
-private func metadados(_ url: URL) -> TrackMetadata {
+private func makeMetadata(_ url: URL) -> TrackMetadata {
     TrackMetadata(title: "meta \(url.path)", artist: nil, album: nil, artwork: nil)
 }
 
 @MainActor
-private func fila(
-    _ quantas: Int,
+private func makeQueue(
+    _ count: Int,
     metadataLoader: @escaping @Sendable (URL) async -> TrackMetadata
 ) -> (PlayerViewModel, FakePlayer) {
     let fake = FakePlayer()
-    fake.itens = itens((0..<quantas).map { "/tmp/\($0).flac" })
-    fake.indiceAtual = 0
-    fake.estado = .loaded
-    fake.versaoFila = 1
+    fake.items = makeItems((0..<count).map { "/tmp/\($0).flac" })
+    fake.currentIndex = 0
+    fake.state = .loaded
+    fake.queueVersion = 1
     let model = PlayerViewModel(
         player: fake,
         loadEntry: { path in
@@ -74,60 +74,60 @@ private func fila(
 }
 
 @Test @MainActor func nextNaoEsperaOsMetadados() async {
-    let portao = Portao()
-    let (model, fake) = fila(3) { url in
-        await portao.esperar()
-        return metadados(url)
+    let portao = Gate()
+    let (model, fake) = makeQueue(3) { url in
+        await portao.wait()
+        return makeMetadata(url)
     }
 
     model.next()
-    let terminou = await terminaEm(.seconds(2), model.pendingCommand)
+    let terminou = await finishesIn(.seconds(2), model.pendingCommand)
     #expect(terminou, "o comando ficou esperando a leitura de metadados")
-    #expect(fake.navegacoes == [1])
+    #expect(fake.navigations == [1])
     #expect(model.currentIndex == 1)
 
-    await portao.abrir()
+    await portao.open()
     await model.pendingCommand?.value
     await model.metadataLoading?.value
     #expect(model.display.title == "meta /tmp/1.flac")
 }
 
 @Test @MainActor func oTituloVemDaFilaAntesDosMetadados() async {
-    let portao = Portao()
-    let (model, _) = fila(3) { url in
-        await portao.esperar()
-        return metadados(url)
+    let portao = Gate()
+    let (model, _) = makeQueue(3) { url in
+        await portao.wait()
+        return makeMetadata(url)
     }
     await model.entryLoading?.value
 
     model.next()
-    let terminou = await terminaEm(.seconds(2), model.pendingCommand)
+    let terminou = await finishesIn(.seconds(2), model.pendingCommand)
     #expect(terminou, "o comando ficou esperando a leitura de metadados")
 
     #expect(model.display.title == "fila /tmp/1.flac")
     #expect(model.display.artist == "Artista")
-    await portao.abrir()
+    await portao.open()
     await model.pendingCommand?.value
 }
 
 @Test @MainActor func metadadoAtrasadoDeFaixaAntigaEDescartado() async {
-    let portaoDaFaixa1 = Portao()
-    let (model, _) = fila(3) { url in
+    let portaoDaFaixa1 = Gate()
+    let (model, _) = makeQueue(3) { url in
         if url.path == "/tmp/1.flac" {
-            await portaoDaFaixa1.esperar()
+            await portaoDaFaixa1.wait()
         }
-        return metadados(url)
+        return makeMetadata(url)
     }
 
     model.next()
-    let primeiroTerminou = await terminaEm(.seconds(2), model.pendingCommand)
+    let primeiroTerminou = await finishesIn(.seconds(2), model.pendingCommand)
     #expect(primeiroTerminou, "o comando ficou esperando a leitura de metadados")
     let cargaDaFaixa1 = model.metadataLoading
     model.next()
-    let segundoTerminou = await terminaEm(.seconds(2), model.pendingCommand)
+    let segundoTerminou = await finishesIn(.seconds(2), model.pendingCommand)
     #expect(segundoTerminou, "o comando ficou esperando a leitura de metadados")
     guard primeiroTerminou, segundoTerminou else {
-        await portaoDaFaixa1.abrir()
+        await portaoDaFaixa1.open()
         await model.pendingCommand?.value
         return
     }
@@ -135,45 +135,45 @@ private func fila(
     #expect(model.display.title == "meta /tmp/2.flac")
 
     // A faixa 1 termina de ler depois que a 2 já assumiu.
-    await portaoDaFaixa1.abrir()
+    await portaoDaFaixa1.open()
     await cargaDaFaixa1?.value
     model.refresh()
     #expect(model.display.title == "meta /tmp/2.flac")
 }
 
 @Test @MainActor func tresNextsRapidosViramUmaCargaSo() async {
-    let (model, fake) = fila(5) { metadados($0) }
+    let (model, fake) = makeQueue(5) { makeMetadata($0) }
 
     model.next()
     model.next()
     model.next()
     await model.pendingCommand?.value
 
-    #expect(fake.navegacoes == [3])
+    #expect(fake.navigations == [3])
     #expect(model.currentIndex == 3)
 }
 
 @Test @MainActor func nextEPreviousSeguidosNaoCarregamNada() async {
-    let (model, fake) = fila(5) { metadados($0) }
+    let (model, fake) = makeQueue(5) { makeMetadata($0) }
 
     model.next()
     model.previous()
     await model.pendingCommand?.value
 
-    #expect(fake.navegacoes.isEmpty)
+    #expect(fake.navigations.isEmpty)
     #expect(model.currentIndex == 0)
 }
 
 @Test @MainActor func filaOcupadaNaoBloqueiaEEReliDepois() {
-    let (model, fake) = fila(3) { metadados($0) }
-    fake.acrescentar("/tmp/nova.flac")
-    fake.versaoFila += 1
+    let (model, fake) = makeQueue(3) { makeMetadata($0) }
+    fake.append("/tmp/nova.flac")
+    fake.queueVersion += 1
 
-    fake.filaOcupada = true
+    fake.queueBusy = true
     model.refresh()
     #expect(model.queue.count == 3)
 
-    fake.filaOcupada = false
+    fake.queueBusy = false
     model.refresh()
     #expect(model.queue.count == 4)
 }

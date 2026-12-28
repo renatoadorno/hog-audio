@@ -9,7 +9,7 @@ private let tags = TrackMetadata(
     album: "Viva La Vida", artwork: nil
 )
 
-private let sonda = TrackProbe(
+private let probe = TrackProbe(
     sampleRate: 44100, bitDepth: 24, bitrateKbps: nil, channels: 2, codec: "flac",
     totalSeconds: 149.6
 )
@@ -32,30 +32,30 @@ private let sonda = TrackProbe(
 }
 
 @Test func subtituloJuntaArtistaEAlbumSoQuandoExistem() {
-    let ambos = queueEntryInfo(metadata: tags, probe: .probed(sonda), thumbnail: nil)
+    let ambos = queueEntryInfo(metadata: tags, probe: .probed(probe), thumbnail: nil)
     #expect(ambos.subtitle == "Coldplay — Viva La Vida")
 
     let soArtista = queueEntryInfo(
         metadata: TrackMetadata(title: "X", artist: "Coldplay", album: nil, artwork: nil),
-        probe: .probed(sonda), thumbnail: nil
+        probe: .probed(probe), thumbnail: nil
     )
     #expect(soArtista.subtitle == "Coldplay")
 
     let soAlbum = queueEntryInfo(
         metadata: TrackMetadata(title: "X", artist: nil, album: "Viva La Vida", artwork: nil),
-        probe: .probed(sonda), thumbnail: nil
+        probe: .probed(probe), thumbnail: nil
     )
     #expect(soAlbum.subtitle == "Viva La Vida")
 
     let nenhum = queueEntryInfo(
         metadata: TrackMetadata(title: "X", artist: nil, album: nil, artwork: nil),
-        probe: .probed(sonda), thumbnail: nil
+        probe: .probed(probe), thumbnail: nil
     )
     #expect(nenhum.subtitle.isEmpty)
 }
 
 @Test func sondagemBemSucedidaPreencheSeloTooltipEDuracao() {
-    let info = queueEntryInfo(metadata: tags, probe: .probed(sonda), thumbnail: nil)
+    let info = queueEntryInfo(metadata: tags, probe: .probed(probe), thumbnail: nil)
     #expect(info.title == "Life in Technicolor")
     #expect(info.quality == "24/44.1")
     #expect(info.qualityDetail == "44.1 kHz · 24 bit · flac")

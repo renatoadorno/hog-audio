@@ -265,10 +265,10 @@ mod tests {
 
     #[test]
     fn rate_trocado_por_fora_pausa_sem_soltar_o_device() {
-        let (engine, sonda, watch) = engine_compartilhado(PlayerState::Playing);
-        sonda.mudar(LiveSignals {
+        let (engine, sonda, watch) = shared_engine(PlayerState::Playing);
+        sonda.set_signals(LiveSignals {
             nominal_rate: Some(48_000.0),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         watch.record(Watched::NominalRate);
 
@@ -283,7 +283,7 @@ mod tests {
         assert!(engine.holds_device_for_test(), "o device continua retido");
         assert_eq!(
             engine.position_frames(&engine.lock()),
-            ORIGEM + ENTREGUES,
+            ORIGIN + DELIVERED,
             "a posição é a do que chegou ao device"
         );
         assert_eq!(engine.status().problem_seq(), 1);
@@ -291,18 +291,18 @@ mod tests {
 
     #[test]
     fn o_rate_trocado_avisa_uma_vez_so() {
-        let (engine, sonda, watch) = engine_compartilhado(PlayerState::Playing);
-        sonda.mudar(LiveSignals {
+        let (engine, sonda, watch) = shared_engine(PlayerState::Playing);
+        sonda.set_signals(LiveSignals {
             nominal_rate: Some(48_000.0),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         watch.record(Watched::NominalRate);
         engine.poll_finished();
         engine.recover();
 
-        sonda.mudar(LiveSignals {
+        sonda.set_signals(LiveSignals {
             nominal_rate: Some(88_200.0),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         watch.record(Watched::NominalRate);
         engine.poll_finished();
@@ -314,9 +314,9 @@ mod tests {
 
     #[test]
     fn volume_por_fora_no_compartilhado_nao_faz_nada() {
-        let (engine, sonda, watch) = engine_compartilhado(PlayerState::Playing);
+        let (engine, sonda, watch) = shared_engine(PlayerState::Playing);
         engine.status().set_volume(0.5);
-        sonda.mudar_volume(Some(0.25), Some(true));
+        sonda.set_volume(Some(0.25), Some(true));
         watch.record(Watched::Volume);
         watch.record(Watched::Mute);
 
@@ -326,16 +326,16 @@ mod tests {
         assert!(engine.status().muted());
         assert_eq!(engine.requested_volume_for_test(), None, "não vira pedido");
         assert!(!engine.status().device_suspect());
-        assert_eq!(sonda.leituras(), 0, "volume não é suspeita de perda");
+        assert_eq!(sonda.signal_reads(), 0, "volume não é suspeita de perda");
         assert_eq!(engine.state(), PlayerState::Playing);
     }
 
     #[test]
     fn hog_de_outro_processo_e_perda_com_a_posicao_mantida() {
-        let (engine, sonda, watch) = engine_compartilhado(PlayerState::Playing);
-        sonda.mudar(LiveSignals {
+        let (engine, sonda, watch) = shared_engine(PlayerState::Playing);
+        sonda.set_signals(LiveSignals {
             hog_owner: Some(99),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         watch.record(Watched::HogMode);
 
@@ -347,17 +347,17 @@ mod tests {
         assert_eq!(engine.state(), PlayerState::Paused);
         assert_eq!(engine.status().state(), PlayerState::Paused);
         assert!(!engine.holds_device_for_test(), "o que restou foi solto");
-        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
-        assert!((posicao_publicada(&engine) - (ORIGEM + ENTREGUES) as f64).abs() < 0.5);
+        assert_eq!(engine.lock().start_frame, ORIGIN + DELIVERED);
+        assert!((published_position(&engine) - (ORIGIN + DELIVERED) as f64).abs() < 0.5);
         assert_eq!(engine.current_device_id_for_test(), None);
     }
 
     #[test]
     fn device_que_sumiu_no_compartilhado_pausa_na_mesma_posicao() {
-        let (engine, sonda, watch) = engine_compartilhado(PlayerState::Playing);
-        sonda.mudar(LiveSignals {
+        let (engine, sonda, watch) = shared_engine(PlayerState::Playing);
+        sonda.set_signals(LiveSignals {
             alive: Some(false),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         watch.record(Watched::Alive);
         engine.poll_finished();
@@ -367,23 +367,23 @@ mod tests {
         assert!(aviso.contains("desconectado"), "{aviso}");
         assert_eq!(engine.state(), PlayerState::Paused);
         assert!(!engine.holds_device_for_test());
-        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
+        assert_eq!(engine.lock().start_frame, ORIGIN + DELIVERED);
     }
 
     #[test]
     fn depois_do_rate_trocado_o_device_que_some_ainda_e_perda() {
-        let (engine, sonda, watch) = engine_compartilhado(PlayerState::Playing);
-        sonda.mudar(LiveSignals {
+        let (engine, sonda, watch) = shared_engine(PlayerState::Playing);
+        sonda.set_signals(LiveSignals {
             nominal_rate: Some(48_000.0),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         watch.record(Watched::NominalRate);
         engine.poll_finished();
         engine.recover();
 
-        sonda.mudar(LiveSignals {
+        sonda.set_signals(LiveSignals {
             alive: Some(false),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         watch.record(Watched::Alive);
         engine.poll_finished();
@@ -392,15 +392,15 @@ mod tests {
         assert!(engine.recover().is_some());
         assert!(!engine.holds_device_for_test());
         assert_eq!(engine.state(), PlayerState::Paused);
-        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
+        assert_eq!(engine.lock().start_frame, ORIGIN + DELIVERED);
     }
 
     #[test]
     fn perder_o_device_no_fim_da_faixa_mantem_o_fim() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Finished);
-        sonda.mudar(LiveSignals {
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Finished);
+        sonda.set_signals(LiveSignals {
             alive: Some(false),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
 
         assert!(engine.recover().is_some());
@@ -412,10 +412,10 @@ mod tests {
 
     #[test]
     fn carregar_outra_faixa_com_o_rate_trocado_carrega_sem_device() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Finished);
-        sonda.mudar(LiveSignals {
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Finished);
+        sonda.set_signals(LiveSignals {
             nominal_rate: Some(48_000.0),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
 
         let resultado = engine.load_classified(&crate::fixtures::path("t96_24.flac"));
@@ -435,27 +435,24 @@ mod tests {
         );
     }
 
-    const OUTRA_SAIDA: u32 = 77;
+    const OTHER_OUTPUT: u32 = 77;
 
     /// Plugar o fone: a saída padrão muda para outro device, e o listener avisa.
-    fn mudar_para_outra_saida(sonda: &SondaFalsa) {
-        sonda.mudar_saida_padrao(Some(saida_de_teste(
-            OUTRA_SAIDA,
-            "Fones de Ouvido Externos",
-        )));
-        sonda.avisar_saida_padrao();
+    fn switch_to_other_output(probe: &FakeProbe) {
+        probe.set_default_output(Some(test_output(OTHER_OUTPUT, "Fones de Ouvido Externos")));
+        probe.notify_default_output();
     }
 
     #[test]
     fn a_saida_padrao_que_muda_no_compartilhado_e_suspeita() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
-        mudar_para_outra_saida(&sonda);
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Playing);
+        switch_to_other_output(&sonda);
 
         engine.poll_finished();
 
         assert!(engine.status().device_suspect());
         assert_eq!(
-            sonda.leituras_da_saida_padrao(),
+            sonda.default_output_reads(),
             0,
             "o poll não lê a saída padrão; quem lê é o recover"
         );
@@ -463,8 +460,8 @@ mod tests {
 
     #[test]
     fn no_exclusivo_a_saida_padrao_que_muda_e_ignorada() {
-        let (engine, sonda, _watch) = engine_retendo(PlayerState::Playing);
-        mudar_para_outra_saida(&sonda);
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Playing);
+        switch_to_other_output(&sonda);
 
         engine.poll_finished();
         assert!(!engine.status().device_suspect());
@@ -472,15 +469,15 @@ mod tests {
 
         assert!(engine.holds_device_for_test());
         assert_eq!(engine.state(), PlayerState::Playing);
-        assert_eq!(sonda.leituras_da_saida_padrao(), 0);
+        assert_eq!(sonda.default_output_reads(), 0);
     }
 
     /// Sem hardware, a saída nova recusa a faixa na negociação: é o que prova que o player
     /// soltou o device atual e tentou o novo, a partir da posição.
     #[test]
     fn tocando_a_saida_padrao_nova_que_recusa_a_faixa_pausa_na_posicao() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
-        mudar_para_outra_saida(&sonda);
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Playing);
+        switch_to_other_output(&sonda);
         engine.poll_finished();
 
         let aviso = engine
@@ -501,8 +498,8 @@ mod tests {
             !engine.holds_device_for_test(),
             "o device anterior foi solto"
         );
-        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
-        assert!((posicao_publicada(&engine) - (ORIGEM + ENTREGUES) as f64).abs() < 0.5);
+        assert_eq!(engine.lock().start_frame, ORIGIN + DELIVERED);
+        assert!((published_position(&engine) - (ORIGIN + DELIVERED) as f64).abs() < 0.5);
         assert_eq!(
             engine.current_device_id_for_test(),
             None,
@@ -513,23 +510,23 @@ mod tests {
 
     #[test]
     fn pausado_a_saida_padrao_nova_solta_o_device_na_posicao() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Paused);
-        mudar_para_outra_saida(&sonda);
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Paused);
+        switch_to_other_output(&sonda);
         engine.poll_finished();
 
         assert_eq!(engine.recover(), None, "seguir a saída não é problema");
 
         assert!(!engine.holds_device_for_test());
         assert_eq!(engine.state(), PlayerState::Paused);
-        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
+        assert_eq!(engine.lock().start_frame, ORIGIN + DELIVERED);
         assert_eq!(engine.current_device_id_for_test(), None);
         assert_eq!(engine.status().problem_seq(), 0);
     }
 
     #[test]
     fn no_fim_da_faixa_a_saida_padrao_nova_solta_o_device_e_fica_no_fim() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Finished);
-        mudar_para_outra_saida(&sonda);
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Finished);
+        switch_to_other_output(&sonda);
         engine.poll_finished();
 
         assert_eq!(engine.recover(), None);
@@ -540,11 +537,11 @@ mod tests {
 
     #[test]
     fn o_device_que_sumiu_vence_a_saida_padrao_que_mudou() {
-        let (engine, sonda, watch) = engine_compartilhado(PlayerState::Playing);
-        mudar_para_outra_saida(&sonda);
-        sonda.mudar(LiveSignals {
+        let (engine, sonda, watch) = shared_engine(PlayerState::Playing);
+        switch_to_other_output(&sonda);
+        sonda.set_signals(LiveSignals {
             alive: Some(false),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         watch.record(Watched::Alive);
         engine.poll_finished();
@@ -554,22 +551,18 @@ mod tests {
         assert!(aviso.contains("desconectado"), "{aviso}");
         assert_eq!(engine.state(), PlayerState::Paused);
         assert!(!engine.holds_device_for_test());
-        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
-        assert_eq!(
-            sonda.leituras_da_saida_padrao(),
-            0,
-            "nem chegou a ler a saída"
-        );
+        assert_eq!(engine.lock().start_frame, ORIGIN + DELIVERED);
+        assert_eq!(sonda.default_output_reads(), 0, "nem chegou a ler a saída");
     }
 
     /// Ao desplugar o fone, o aviso da saída padrão pode chegar antes do da perda.
     #[test]
     fn o_device_que_some_enquanto_a_saida_padrao_assenta_ainda_vence() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
-        mudar_para_outra_saida(&sonda);
-        sonda.sinais_ao_ler_a_saida(LiveSignals {
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Playing);
+        switch_to_other_output(&sonda);
+        sonda.signals_on_output_read(LiveSignals {
             alive: Some(false),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         engine.poll_finished();
 
@@ -581,57 +574,57 @@ mod tests {
         );
         assert_eq!(engine.state(), PlayerState::Paused);
         assert!(!engine.holds_device_for_test());
-        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
-        assert_eq!(sonda.leituras_da_saida_padrao(), 1);
+        assert_eq!(engine.lock().start_frame, ORIGIN + DELIVERED);
+        assert_eq!(sonda.default_output_reads(), 1);
     }
 
     #[test]
     fn a_saida_padrao_que_assenta_no_mesmo_device_nao_muda_nada() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
-        sonda.avisar_saida_padrao();
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Playing);
+        sonda.notify_default_output();
         engine.poll_finished();
 
         assert_eq!(engine.recover(), None);
 
         assert!(engine.holds_device_for_test());
         assert_eq!(engine.state(), PlayerState::Playing);
-        assert_eq!(sonda.leituras_da_saida_padrao(), 1);
+        assert_eq!(sonda.default_output_reads(), 1);
     }
 
     #[test]
     fn sem_aviso_da_saida_padrao_o_recover_nao_a_le() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Playing);
         engine.status().set_device_suspect(true);
 
         assert_eq!(engine.recover(), None);
 
         assert!(engine.holds_device_for_test());
-        assert_eq!(sonda.leituras_da_saida_padrao(), 0);
+        assert_eq!(sonda.default_output_reads(), 0);
     }
 
     /// Pausado pelo rate trocado, o player ainda segura o device: a saída nova o solta.
     #[test]
     fn pausado_pelo_rate_trocado_a_saida_padrao_nova_ainda_solta_o_device() {
-        let (engine, sonda, watch) = engine_compartilhado(PlayerState::Playing);
-        sonda.mudar(LiveSignals {
+        let (engine, sonda, watch) = shared_engine(PlayerState::Playing);
+        sonda.set_signals(LiveSignals {
             nominal_rate: Some(48_000.0),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         watch.record(Watched::NominalRate);
         engine.poll_finished();
         engine.recover().expect("o rate trocado pausa");
 
-        mudar_para_outra_saida(&sonda);
+        switch_to_other_output(&sonda);
         engine.poll_finished();
         assert!(engine.status().device_suspect());
         assert_eq!(engine.recover(), None);
 
         assert!(!engine.holds_device_for_test());
         assert_eq!(engine.state(), PlayerState::Paused);
-        assert_eq!(engine.lock().start_frame, ORIGEM + ENTREGUES);
+        assert_eq!(engine.lock().start_frame, ORIGIN + DELIVERED);
     }
 
-    fn device_de_volume_alto() -> crate::device::OutputDevice {
+    fn loud_device() -> crate::device::OutputDevice {
         crate::device::OutputDevice {
             id: coreaudio_sys::kAudioObjectUnknown,
             stream_id: coreaudio_sys::kAudioObjectUnknown,
@@ -649,7 +642,7 @@ mod tests {
     /// o teste vê se o compartilhado tentou escrever.
     #[test]
     fn sem_pedido_o_compartilhado_nao_escreve_volume_nem_aplica_o_teto() {
-        let device = device_de_volume_alto();
+        let device = loud_device();
         let mut held = crate::device::HoggedDevice::new();
 
         let inicio = super::begin_apply_shared_volume(&mut held, &device, None)
@@ -668,7 +661,7 @@ mod tests {
     }
 
     /// O rate do device agora, lido direto do HAL.
-    fn rate_do_device(device: u32) -> f64 {
+    fn device_rate(device: u32) -> f64 {
         crate::ffi::get_property::<f64>(
             device,
             &crate::ffi::property_address(
@@ -679,36 +672,36 @@ mod tests {
         .expect("ler o rate do device")
     }
 
-    fn mesmo_rate(a: f64, b: f64) -> bool {
+    fn same_rate(a: f64, b: f64) -> bool {
         (a - b).abs() < 0.5
     }
 
     /// Uma faixa cujo rate é diferente do atual, para a troca de rate acontecer de verdade.
-    fn faixa_noutro_rate(rate_atual: f64) -> (String, f64) {
-        if mesmo_rate(rate_atual, 44_100.0) {
+    fn track_at_other_rate(current_rate: f64) -> (String, f64) {
+        if same_rate(current_rate, 44_100.0) {
             (crate::fixtures::path("t96_24.flac"), 96_000.0)
         } else {
             (crate::fixtures::path("t44_16.flac"), 44_100.0)
         }
     }
 
-    fn tocando_no_compartilhado() -> (Engine, u32, f64, f64) {
+    fn playing_shared() -> (Engine, u32, f64, f64) {
         let device = crate::device::query_default_output_device().expect("device");
-        let (faixa, rate_da_faixa) = faixa_noutro_rate(device.nominal_rate);
+        let (track, track_rate) = track_at_other_rate(device.nominal_rate);
         let engine = Engine::new();
         engine
             .set_output_mode(crate::output_mode::OutputMode::Shared)
             .expect("sem device, só registra");
-        engine.load(&faixa).expect("deveria carregar");
+        engine.load(&track).expect("deveria carregar");
         engine.play().expect("deveria tocar no compartilhado");
-        (engine, device.id, device.nominal_rate, rate_da_faixa)
+        (engine, device.id, device.nominal_rate, track_rate)
     }
 
     #[test]
     #[ignore = "precisa de um device de saída real; troca o rate dele por alguns segundos"]
     fn no_compartilhado_o_hog_fica_sem_dono_e_o_rate_e_o_da_faixa() {
         crate::device::testing::wait_for_settled_output();
-        let (engine, device, rate_original, rate_da_faixa) = tocando_no_compartilhado();
+        let (engine, device, rate_original, rate_da_faixa) = playing_shared();
         std::thread::sleep(std::time::Duration::from_millis(300));
 
         assert_eq!(
@@ -716,16 +709,16 @@ mod tests {
             Some(-1),
             "ninguém tem o hog"
         );
-        let tocando = rate_do_device(device);
-        assert!(mesmo_rate(tocando, rate_da_faixa), "rate {tocando} tocando");
+        let tocando = device_rate(device);
+        assert!(same_rate(tocando, rate_da_faixa), "rate {tocando} tocando");
         assert!(engine.status().elapsed_seconds() > 0.0, "o IOProc anda");
 
         engine
             .shutdown()
             .expect("a soltura final deveria funcionar");
-        let depois = rate_do_device(device);
+        let depois = device_rate(device);
         assert!(
-            mesmo_rate(depois, rate_original),
+            same_rate(depois, rate_original),
             "a soltura final deveria devolver {rate_original} Hz, está em {depois} Hz"
         );
     }
@@ -734,10 +727,10 @@ mod tests {
     #[ignore = "precisa de um device de saída real; troca o rate dele por alguns segundos"]
     fn a_soltura_final_nao_devolve_o_rate_que_outro_app_trocou() {
         crate::device::testing::wait_for_settled_output();
-        let (engine, device, rate_original, rate_da_faixa) = tocando_no_compartilhado();
+        let (engine, device, rate_original, rate_da_faixa) = playing_shared();
         let rate_de_outro = [48_000.0, 88_200.0]
             .into_iter()
-            .find(|&rate| !mesmo_rate(rate, rate_original) && !mesmo_rate(rate, rate_da_faixa))
+            .find(|&rate| !same_rate(rate, rate_original) && !same_rate(rate, rate_da_faixa))
             .expect("um terceiro rate");
         let endereco = crate::ffi::property_address(
             coreaudio_sys::kAudioDevicePropertyNominalSampleRate,
@@ -749,22 +742,22 @@ mod tests {
         engine
             .shutdown()
             .expect("a soltura final não deveria falhar");
-        let depois = rate_do_device(device);
+        let depois = device_rate(device);
 
         crate::ffi::set_property(device, &endereco, &rate_original);
         std::thread::sleep(std::time::Duration::from_millis(500));
         assert!(
-            mesmo_rate(depois, rate_de_outro),
+            same_rate(depois, rate_de_outro),
             "o rate de quem trocou ({rate_de_outro} Hz) deveria ficar, está em {depois} Hz"
         );
     }
 
     #[test]
     fn sem_device_o_volume_pedido_fica_para_o_proximo_play() {
-        let (engine, sonda, _watch) = engine_compartilhado(PlayerState::Playing);
-        sonda.mudar(LiveSignals {
+        let (engine, sonda, _watch) = shared_engine(PlayerState::Playing);
+        sonda.set_signals(LiveSignals {
             alive: Some(false),
-            ..sinais_compartilhados()
+            ..shared_signals()
         });
         engine.recover();
 

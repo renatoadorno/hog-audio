@@ -20,7 +20,7 @@ import HogAudioBindings
     #expect(formatTime(.infinity) == "0:00")
 }
 
-private let faixa = TrackFormat(
+private let track = TrackFormat(
     sampleRate: 96000, bitDepth: 24, bitrateKbps: nil, channels: 2,
     codec: "flac", deviceName: "Fones de Ouvido Externos", totalSeconds: 208.7
 )
@@ -40,17 +40,17 @@ private func snap(
     mode: OutputMode = .exclusive,
     hogHeld: Bool? = nil
 ) -> Snapshot {
-    let retido = [.playing, .paused, .finished].contains(state)
+    let held = [.playing, .paused, .finished].contains(state)
     return Snapshot(state: state, elapsedSeconds: elapsed, totalSeconds: 208.7,
                     underruns: underruns, volumeScalar: 0.5, muted: false,
                     currentIndex: current, queueLen: queueLen, queueVersion: 0,
                     deviceSuspect: false, problemSeq: 0, outputMode: mode,
-                    hogHeld: hogHeld ?? (mode == .exclusive && retido))
+                    hogHeld: hogHeld ?? (mode == .exclusive && held))
 }
 
 @Test func noCompartilhadoOSeloDizCompartilhadoENuncaHogNemBitPerfect() {
     for estado in [PlayerState.playing, .paused, .finished] {
-        let d = displayState(snapshot: snap(estado, mode: .shared), metadata: tags, format: faixa)
+        let d = displayState(snapshot: snap(estado, mode: .shared), metadata: tags, format: track)
         #expect(d.technicalLine.contains("compartilhado"), "\(estado)")
         #expect(!d.technicalLine.contains("hog ativo"), "\(estado)")
         #expect(!d.technicalLine.contains("bit-perfect"), "\(estado)")
@@ -58,19 +58,19 @@ private func snap(
 }
 
 @Test func oSeloDoCompartilhadoSoApareceComAFaixaEmUso() {
-    let d = displayState(snapshot: snap(.loaded, mode: .shared), metadata: tags, format: faixa)
+    let d = displayState(snapshot: snap(.loaded, mode: .shared), metadata: tags, format: track)
     #expect(!d.technicalLine.contains("compartilhado"))
 }
 
 /// Pausado no compartilhado e trocado para o exclusivo: nada é tomado até o Play.
 @Test func semOHogSeguroOExclusivoNaoTemSelo() {
-    let d = displayState(snapshot: snap(.paused, hogHeld: false), metadata: tags, format: faixa)
+    let d = displayState(snapshot: snap(.paused, hogHeld: false), metadata: tags, format: track)
     #expect(!d.technicalLine.contains("hog ativo"))
     #expect(!d.technicalLine.contains("compartilhado"))
 }
 
 @Test func oBotaoMostraOModoEscolhido() {
-    let exclusivo = displayState(snapshot: snap(.playing), metadata: tags, format: faixa)
+    let exclusivo = displayState(snapshot: snap(.playing), metadata: tags, format: track)
     #expect(exclusivo.outputMode == .exclusive)
     #expect(exclusivo.outputModeLabel == "Modo exclusivo")
     #expect(exclusivo.outputModeHelp.contains("compartilhado"))
@@ -84,7 +84,7 @@ private func snap(
 }
 
 @Test func tocandoMostraPausar() {
-    let d = displayState(snapshot: snap(.playing, elapsed: 83), metadata: tags, format: faixa)
+    let d = displayState(snapshot: snap(.playing, elapsed: 83), metadata: tags, format: track)
     #expect(d.isPlaying)
     #expect(d.canPause)
     #expect(d.title == "House of Memories")
@@ -111,7 +111,7 @@ private func snap(
 }
 
 @Test func aLinhaTecnicaMostraOQueOProjetoFazDeDiferente() {
-    let d = displayState(snapshot: snap(.playing), metadata: tags, format: faixa)
+    let d = displayState(snapshot: snap(.playing), metadata: tags, format: track)
     #expect(d.technicalLine.contains("96 kHz"))
     #expect(d.technicalLine.contains("24 bit"))
     #expect(d.technicalLine.contains("flac"))
@@ -119,26 +119,26 @@ private func snap(
 }
 
 @Test func pausadoAindaSegurraODevice() {
-    let d = displayState(snapshot: snap(.paused, elapsed: 40), metadata: tags, format: faixa)
+    let d = displayState(snapshot: snap(.paused, elapsed: 40), metadata: tags, format: track)
     #expect(!d.isPlaying)
     #expect(d.canPlay)
     #expect(d.technicalLine.contains("hog ativo"))
 }
 
 @Test func carregadoAindaNaoSegurraODevice() {
-    let d = displayState(snapshot: snap(.loaded), metadata: tags, format: faixa)
+    let d = displayState(snapshot: snap(.loaded), metadata: tags, format: track)
     #expect(d.canPlay)
     #expect(!d.technicalLine.contains("hog ativo"))
 }
 
 @Test func underrunsAparecemNaLinhaTecnica() {
-    let d = displayState(snapshot: snap(.playing, underruns: 3), metadata: tags, format: faixa)
+    let d = displayState(snapshot: snap(.playing, underruns: 3), metadata: tags, format: track)
     #expect(d.technicalLine.contains("3 underruns"))
 }
 
 @Test func taxaDeAmostragemDerivadaDeCdMostraACasaDecimal() {
     // 44,1/88,2/176,4 kHz são a família derivada de CD e cobrem a maior parte dos FLAC reais.
-    // 96000 (a fixture `faixa`) é múltiplo redondo de 1000 e mascara truncamento — por isso
+    // 96000 (a fixture `track`) é múltiplo redondo de 1000 e mascara truncamento — por isso
     // este caso precisa de uma taxa própria.
     let cd = TrackFormat(
         sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, channels: 2,
@@ -149,7 +149,7 @@ private func snap(
 }
 
 @Test func aFaixaTerminadaPodeSerTocadaDeNovo() {
-    let d = displayState(snapshot: snap(.finished, elapsed: 208.7), metadata: tags, format: faixa)
+    let d = displayState(snapshot: snap(.finished, elapsed: 208.7), metadata: tags, format: track)
     #expect(d.canPlay)
     #expect(!d.canPause)
     // `poll_finished` do lado Rust só chama `AudioDeviceStop`: o device continua retido, e a
@@ -162,7 +162,7 @@ private func snap(
     let first = displayState(
         snapshot: snap(.playing, elapsed: 2.9, current: 0, queueLen: 3),
         metadata: tags,
-        format: faixa
+        format: track
     )
     #expect(!first.canGoPrevious)
     #expect(first.canGoNext)
@@ -170,14 +170,14 @@ private func snap(
     let rewind = displayState(
         snapshot: snap(.playing, elapsed: 3.0, current: 0, queueLen: 3),
         metadata: tags,
-        format: faixa
+        format: track
     )
     #expect(rewind.canGoPrevious)
 
     let last = displayState(
         snapshot: snap(.paused, current: 2, queueLen: 3),
         metadata: tags,
-        format: faixa
+        format: track
     )
     #expect(last.canGoPrevious)
     #expect(!last.canGoNext)

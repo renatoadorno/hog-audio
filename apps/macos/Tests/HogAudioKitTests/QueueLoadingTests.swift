@@ -5,31 +5,31 @@ import Testing
 
 /// Registra quem começou, em que ordem e quantos rodavam juntos — é o que prova o limite de
 /// cargas simultâneas sem depender de relógio.
-private actor RegistroDeCargas {
-    private(set) var emAndamento = 0
-    private(set) var pico = 0
-    private(set) var ordem: [String] = []
+private actor LoadRecorder {
+    private(set) var inFlight = 0
+    private(set) var peak = 0
+    private(set) var order: [String] = []
 
-    func comecou(_ path: String) {
-        emAndamento += 1
-        pico = max(pico, emAndamento)
-        ordem.append(path)
+    func started(_ path: String) {
+        inFlight += 1
+        peak = max(peak, inFlight)
+        order.append(path)
     }
 
-    func terminou() {
-        emAndamento -= 1
+    func finished() {
+        inFlight -= 1
     }
 }
 
 /// O atraso só existe para manter as cargas em voo ao mesmo tempo; o teste aguarda a task de
 /// carga, nunca o relógio.
-private func carregador(
-    _ registro: RegistroDeCargas
+private func makeLoader(
+    _ recorder: LoadRecorder
 ) -> @Sendable (String) async -> QueueEntryInfo {
     { path in
-        await registro.comecou(path)
+        await recorder.started(path)
         try? await Task.sleep(for: .milliseconds(20))
-        await registro.terminou()
+        await recorder.finished()
         return QueueEntryInfo(
             title: "tag de \(path)", artist: nil, album: nil, quality: "24/96",
             qualityDetail: nil, duration: "1:00", thumbnail: nil, problem: nil
@@ -38,24 +38,24 @@ private func carregador(
 }
 
 @MainActor
-private func modelo(
-    com paths: [String],
-    _ registro: RegistroDeCargas
+private func makeModel(
+    with paths: [String],
+    _ recorder: LoadRecorder
 ) -> (PlayerViewModel, FakePlayer) {
     let fake = FakePlayer()
-    let model = PlayerViewModel(player: fake, loadEntry: carregador(registro))
-    fake.itens = itens(paths)
-    fake.indiceAtual = 0
-    fake.estado = .loaded
-    fake.versaoFila += 1
+    let model = PlayerViewModel(player: fake, loadEntry: makeLoader(recorder))
+    fake.items = makeItems(paths)
+    fake.currentIndex = 0
+    fake.state = .loaded
+    fake.queueVersion += 1
     model.refresh()
     return (model, fake)
 }
 
 @Test @MainActor func cadaFaixaQueEntraNaFilaGanhaSuaLinha() async {
-    let registro = RegistroDeCargas()
+    let registro = LoadRecorder()
     let paths = ["/tmp/a.flac", "/tmp/b.flac", "/tmp/c.flac"]
-    let (model, _) = modelo(com: paths, registro)
+    let (model, _) = makeModel(with: paths, registro)
 
     await model.entryLoading?.value
 
@@ -65,58 +65,58 @@ private func modelo(
 }
 
 @Test @MainActor func nuncaPassaDeQuatroCargasAoMesmoTempo() async {
-    let registro = RegistroDeCargas()
+    let registro = LoadRecorder()
     let paths = (0..<12).map { "/tmp/faixa-\($0).flac" }
-    let (model, _) = modelo(com: paths, registro)
+    let (model, _) = makeModel(with: paths, registro)
 
     await model.entryLoading?.value
 
-    #expect(await registro.pico == 4)
+    #expect(await registro.peak == 4)
     #expect(model.entries.count == 12)
 }
 
 @Test @MainActor func oTopoDaFilaCarregaPrimeiro() async {
-    let registro = RegistroDeCargas()
+    let registro = LoadRecorder()
     let paths = (0..<8).map { "/tmp/faixa-\($0).flac" }
-    let (model, _) = modelo(com: paths, registro)
+    let (model, _) = makeModel(with: paths, registro)
 
     await model.entryLoading?.value
 
     // Dentro de um lote de quatro a ordem de partida não é determinística; entre lotes é.
-    let ordem = await registro.ordem
+    let ordem = await registro.order
     #expect(Set(ordem.prefix(4)) == Set(paths.prefix(4)))
     #expect(Set(ordem.suffix(4)) == Set(paths.suffix(4)))
 }
 
 @Test @MainActor func refreshSemMudancaNaFilaNaoRecarrega() async {
-    let registro = RegistroDeCargas()
-    let (model, _) = modelo(com: ["/tmp/a.flac", "/tmp/b.flac"], registro)
+    let registro = LoadRecorder()
+    let (model, _) = makeModel(with: ["/tmp/a.flac", "/tmp/b.flac"], registro)
     await model.entryLoading?.value
 
     model.refresh()
     model.refresh()
     await model.entryLoading?.value
 
-    #expect(await registro.ordem.count == 2)
+    #expect(await registro.order.count == 2)
 }
 
 @Test @MainActor func faixaNovaCarregaSoElaMesma() async {
-    let registro = RegistroDeCargas()
-    let (model, fake) = modelo(com: ["/tmp/a.flac"], registro)
+    let registro = LoadRecorder()
+    let (model, fake) = makeModel(with: ["/tmp/a.flac"], registro)
     await model.entryLoading?.value
 
-    fake.acrescentar("/tmp/b.flac")
-    fake.versaoFila += 1
+    fake.append("/tmp/b.flac")
+    fake.queueVersion += 1
     model.refresh()
     await model.entryLoading?.value
 
-    #expect(await registro.ordem == ["/tmp/a.flac", "/tmp/b.flac"])
+    #expect(await registro.order == ["/tmp/a.flac", "/tmp/b.flac"])
     #expect(model.entries.count == 2)
 }
 
 @Test @MainActor func limparAFilaDescartaAsLinhas() async {
-    let registro = RegistroDeCargas()
-    let (model, _) = modelo(com: ["/tmp/a.flac", "/tmp/b.flac"], registro)
+    let registro = LoadRecorder()
+    let (model, _) = makeModel(with: ["/tmp/a.flac", "/tmp/b.flac"], registro)
     await model.entryLoading?.value
     #expect(model.entries.count == 2)
 

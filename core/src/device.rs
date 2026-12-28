@@ -1208,7 +1208,7 @@ mod tests {
     /// output" para OUTRO hardware, e a leitura volta o rate do device errado. Foi assim que
     /// `toma_o_device_e_restaura` passou a reprovar sem que houvesse defeito — ele conferia o
     /// rate das caixas embutidas enquanto segurava o fone.
-    fn rate_do_hardware(id: AudioObjectID) -> f64 {
+    fn hardware_rate(id: AudioObjectID) -> f64 {
         get_property::<f64>(
             id,
             &property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL),
@@ -1216,8 +1216,8 @@ mod tests {
         .expect("ler o nominal rate do device")
     }
 
-    /// Mesmo motivo de `rate_do_hardware`, para o volume.
-    fn volume_do_hardware(id: AudioObjectID) -> f32 {
+    /// Mesmo motivo de `hardware_rate`, para o volume.
+    fn hardware_volume(id: AudioObjectID) -> f32 {
         get_property::<f32>(
             id,
             &property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT),
@@ -1225,19 +1225,19 @@ mod tests {
         .expect("ler o volume do device")
     }
 
-    /// Outra saída que o macOS aceita como padrão, além de `atual`.
-    fn outra_saida(atual: AudioObjectID) -> Option<AudioObjectID> {
+    /// Outra saída que o macOS aceita como padrão, além de `current`.
+    fn other_output(current: AudioObjectID) -> Option<AudioObjectID> {
         let devices: Vec<AudioObjectID> = get_property_array(
             kAudioObjectSystemObject,
             &property_address(kAudioHardwarePropertyDevices, SCOPE_GLOBAL),
         )
         .ok()?;
-        devices.into_iter().filter(|&id| id != atual).find(|&id| {
+        devices.into_iter().filter(|&id| id != current).find(|&id| {
             get_property::<u32>(
                 id,
                 &property_address(kAudioDevicePropertyDeviceCanBeDefaultDevice, SCOPE_OUTPUT),
             )
-            .is_ok_and(|pode| pode != 0)
+            .is_ok_and(|allowed| allowed != 0)
         })
     }
 
@@ -1263,7 +1263,7 @@ mod tests {
         crate::device::testing::wait_for_settled_output();
         let watch = crate::device_watch::default_output_watch().expect("deveria registrar");
         let original = settled_default_output(Some(&watch)).expect("a saída padrão");
-        let Some(outra) = outra_saida(original) else {
+        let Some(outra) = other_output(original) else {
             eprintln!("pulando: só há uma saída de áudio");
             return;
         };
@@ -1499,7 +1499,7 @@ mod tests {
                 .acquire(&device, alvo, &device.physical_formats[idx])
                 .expect("acquire deveria funcionar");
 
-            let agora = rate_do_hardware(device.id);
+            let agora = hardware_rate(device.id);
             assert!(
                 same_rate(agora, alvo),
                 "device deveria estar travado em {alvo}, está em {agora}"
@@ -1507,7 +1507,7 @@ mod tests {
         } // Drop restaura
 
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let depois = rate_do_hardware(device.id);
+        let depois = hardware_rate(device.id);
         assert!(
             same_rate(depois, rate_antes),
             "rate deveria voltar a {rate_antes}, está em {depois}"
@@ -1570,7 +1570,7 @@ mod tests {
         } // Drop restaura
 
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let depois_de_a = rate_do_hardware(device.id);
+        let depois_de_a = hardware_rate(device.id);
         assert!(
             same_rate(depois_de_a, rate_original),
             "pré-condição do teste falhou: deveria estar em {rate_original} depois da sessão \
@@ -1607,7 +1607,7 @@ mod tests {
 
         drop(hog_b); // Drop restaura
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let rate_final = rate_do_hardware(device.id);
+        let rate_final = hardware_rate(device.id);
         assert!(
             same_rate(rate_final, rate_original),
             "o device deveria voltar a {rate_original} Hz (o original de antes de qualquer \
@@ -1701,8 +1701,8 @@ mod tests {
         compartilhado.finish().expect("a soltura não escreve nada");
         drop(compartilhado);
         std::thread::sleep(std::time::Duration::from_millis(300));
-        let rate_depois = rate_do_hardware(device.id);
-        let volume_depois = volume_do_hardware(device.id);
+        let rate_depois = hardware_rate(device.id);
+        let volume_depois = hardware_volume(device.id);
 
         let rate_address = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
         let volume_address = property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT);
@@ -1749,7 +1749,7 @@ mod tests {
         }
 
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let depois = volume_do_hardware(device.id);
+        let depois = hardware_volume(device.id);
         assert!(
             (depois - original).abs() < 0.01,
             "volume deveria voltar a {original}, está em {depois}"
@@ -1787,7 +1787,7 @@ mod tests {
         }
 
         std::thread::sleep(std::time::Duration::from_millis(500));
-        let depois = volume_do_hardware(device.id);
+        let depois = hardware_volume(device.id);
         let endereco = property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT);
         set_property(device.id, &endereco, &original);
         assert!(

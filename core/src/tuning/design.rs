@@ -164,14 +164,14 @@ mod tests {
         Curve::from_points(points).expect("curva do teste deveria ser válida")
     }
 
-    fn dourada() -> Curve {
+    fn golden() -> Curve {
         let text =
             std::fs::read_to_string("../assets/curves/golden.curve").expect("curva versionada");
         parse(&text).expect("deveria parsear")
     }
 
     /// Terços de oitava de 25 Hz a 16 kHz: a grade em que se lê uma resposta de fone.
-    fn tercos_de_oitava() -> Vec<f64> {
+    fn third_octaves() -> Vec<f64> {
         let mut out = Vec::new();
         let mut hz = 25.0;
         while hz <= 16000.0 {
@@ -181,17 +181,17 @@ mod tests {
         out
     }
 
-    fn pior_erro(fir: &Fir, curve: &Curve, freqs: &[f64]) -> (f64, f64) {
+    fn worst_error(fir: &Fir, curve: &Curve, freqs: &[f64]) -> (f64, f64) {
         let mut worst = 0.0;
-        let mut onde = 0.0;
+        let mut worst_hz = 0.0;
         for &hz in freqs {
-            let erro = (fir.response_db(hz) - curve.gain_at(hz)).abs();
-            if erro > worst {
-                worst = erro;
-                onde = hz;
+            let error = (fir.response_db(hz) - curve.gain_at(hz)).abs();
+            if error > worst {
+                worst = error;
+                worst_hz = hz;
             }
         }
-        (worst, onde)
+        (worst, worst_hz)
     }
 
     // O caso em que a resposta se sabe de cabeça: curva plana em 0 dB tem de virar um impulso
@@ -222,11 +222,11 @@ mod tests {
     /// O teste que importa: o filtro realmente tem a resposta que a curva pede.
     #[test]
     fn a_dourada_e_realizada_dentro_de_meio_db() {
-        let curva = dourada().normalized();
+        let curva = golden().normalized();
 
         for rate in [44100.0, 48000.0, 96000.0] {
             let fir = design(&curva, rate, DEFAULT_TAPS).expect("desenho");
-            let (erro, onde) = pior_erro(&fir, &curva, &tercos_de_oitava());
+            let (erro, onde) = worst_error(&fir, &curva, &third_octaves());
 
             assert!(
                 erro < 0.1,
@@ -239,7 +239,7 @@ mod tests {
     /// grave e o médio é outro timbre.
     #[test]
     fn o_relevo_do_grave_e_da_presenca_sobrevive_ao_desenho() {
-        let curva = dourada().normalized();
+        let curva = golden().normalized();
         let fir = design(&curva, 96000.0, DEFAULT_TAPS).expect("desenho");
 
         let grave = fir.response_db(30.0) - fir.response_db(1000.0);
@@ -253,7 +253,7 @@ mod tests {
     /// se ignora o cepstro e se faz a IFFT da magnitude direto. Existe aqui como oráculo — sem
     /// ele, "a energia está na frente" passa até com a fase destruída, porque o truncamento
     /// sozinho já concentra o que sobrou.
-    fn fir_de_fase_linear(curve: &Curve, sample_rate: f64, taps: usize) -> Vec<f64> {
+    fn linear_phase_fir(curve: &Curve, sample_rate: f64, taps: usize) -> Vec<f64> {
         let n = (taps * 8).max(8192);
         let mut spectrum = vec![Complex::ZERO; n];
         for (k, slot) in spectrum.iter_mut().enumerate() {
@@ -273,10 +273,10 @@ mod tests {
         out
     }
 
-    fn energia_na_frente(taps: &[f64]) -> f64 {
+    fn front_energy(taps: &[f64]) -> f64 {
         let total: f64 = taps.iter().map(|t| t * t).sum();
-        let inicio: f64 = taps[..taps.len() / 10].iter().map(|t| t * t).sum();
-        inicio / total
+        let front: f64 = taps[..taps.len() / 10].iter().map(|t| t * t).sum();
+        front / total
     }
 
     /// A razão de ser da fase mínima: a energia do impulso fica toda na frente, sem pré-eco.
@@ -284,12 +284,12 @@ mod tests {
     /// nele o pico fica no meio do impulso, e o transiente ganha um sopro antes da batida.
     #[test]
     fn a_fase_minima_concentra_a_energia_que_a_fase_linear_espalha() {
-        let curva = dourada().normalized();
+        let curva = golden().normalized();
         let minima = design(&curva, 96000.0, DEFAULT_TAPS).expect("desenho");
-        let linear = fir_de_fase_linear(&curva, 96000.0, DEFAULT_TAPS);
+        let linear = linear_phase_fir(&curva, 96000.0, DEFAULT_TAPS);
 
-        let frente_minima = energia_na_frente(minima.taps());
-        let frente_linear = energia_na_frente(&linear);
+        let frente_minima = front_energy(minima.taps());
+        let frente_linear = front_energy(&linear);
 
         assert!(
             frente_minima > 0.95,
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn o_impulso_nao_tem_nan_nem_infinito() {
-        let fir = design(&dourada().normalized(), 44100.0, DEFAULT_TAPS).expect("desenho");
+        let fir = design(&golden().normalized(), 44100.0, DEFAULT_TAPS).expect("desenho");
 
         for (n, &tap) in fir.taps().iter().enumerate() {
             assert!(tap.is_finite(), "h[{n}] = {tap}");

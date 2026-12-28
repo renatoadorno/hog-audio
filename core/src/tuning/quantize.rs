@@ -163,7 +163,7 @@ impl Quantizer {
 mod tests {
     use super::*;
 
-    fn formato(sample_type: SampleType, bits: u32, bytes: u32) -> OutputFormat {
+    fn format(sample_type: SampleType, bits: u32, bytes: u32) -> OutputFormat {
         OutputFormat {
             sample_type,
             bits_per_channel: bits,
@@ -172,7 +172,7 @@ mod tests {
     }
 
     /// Lê de volta um inteiro com sinal, na largura e no alinhamento em que foi escrito.
-    fn ler_inteiro(bytes: &[u8], bits: u32) -> i64 {
+    fn read_integer(bytes: &[u8], bits: u32) -> i64 {
         let width = (bits / 8) as usize;
         let mut value: i64 = 0;
         for b in (0..width).rev() {
@@ -187,7 +187,7 @@ mod tests {
 
     #[test]
     fn float32_atravessa_sem_alteracao() {
-        let mut q = Quantizer::new(formato(SampleType::Float, 32, 4), 1).expect("quantizador");
+        let mut q = Quantizer::new(format(SampleType::Float, 32, 4), 1).expect("quantizador");
         let samples = [0.0f32, 0.5, -0.5, 0.999_999];
         let mut dst = vec![0u8; 16];
 
@@ -204,14 +204,14 @@ mod tests {
     // ele que este teste fixa.
     #[test]
     fn int16_fica_a_um_lsb_do_valor_exato() {
-        let mut q = Quantizer::new(formato(SampleType::Integer, 16, 2), 7).expect("quantizador");
+        let mut q = Quantizer::new(format(SampleType::Integer, 16, 2), 7).expect("quantizador");
         let samples = [0.5f32; 64];
         let mut dst = vec![0u8; 128];
 
         q.write(&samples, &mut dst).expect("deveria escrever");
 
         for i in 0..64 {
-            let value = ler_inteiro(&dst[i * 2..], 16);
+            let value = read_integer(&dst[i * 2..], 16);
             assert!(
                 (value - 16384).abs() <= 1,
                 "amostra {i}: {value} longe de 16384"
@@ -223,7 +223,7 @@ mod tests {
     /// no teste de proximidade acima e falharia aqui — que é o ponto.
     #[test]
     fn o_dither_espalha_o_valor_quantizado() {
-        let mut q = Quantizer::new(formato(SampleType::Integer, 16, 2), 7).expect("quantizador");
+        let mut q = Quantizer::new(format(SampleType::Integer, 16, 2), 7).expect("quantizador");
         let samples = [0.5f32; 512];
         let mut dst = vec![0u8; 1024];
 
@@ -231,7 +231,7 @@ mod tests {
 
         let mut distintos = std::collections::BTreeSet::new();
         for i in 0..512 {
-            distintos.insert(ler_inteiro(&dst[i * 2..], 16));
+            distintos.insert(read_integer(&dst[i * 2..], 16));
         }
 
         assert!(
@@ -244,7 +244,7 @@ mod tests {
     /// sobreviver à quantização em vez de sumir.
     #[test]
     fn o_erro_medio_do_dither_tende_a_zero() {
-        let mut q = Quantizer::new(formato(SampleType::Integer, 16, 2), 11).expect("quantizador");
+        let mut q = Quantizer::new(format(SampleType::Integer, 16, 2), 11).expect("quantizador");
         // Entre dois inteiros de propósito: em cima de um deles, arredondar sem dither
         // também daria viés zero, e o teste não teria o que reprovar.
         let alvo = 0.2501f32;
@@ -256,7 +256,7 @@ mod tests {
         let exato = alvo as f64 * 32768.0;
         let mut soma = 0.0;
         for i in 0..4096 {
-            soma += ler_inteiro(&dst[i * 2..], 16) as f64 - exato;
+            soma += read_integer(&dst[i * 2..], 16) as f64 - exato;
         }
 
         assert!((soma / 4096.0).abs() < 0.05, "viés de {}", soma / 4096.0);
@@ -264,55 +264,55 @@ mod tests {
 
     #[test]
     fn int24_empacotado_em_tres_bytes() {
-        let mut q = Quantizer::new(formato(SampleType::Integer, 24, 3), 3).expect("quantizador");
+        let mut q = Quantizer::new(format(SampleType::Integer, 24, 3), 3).expect("quantizador");
         let mut dst = vec![0u8; 6];
 
         q.write(&[0.5f32, -0.5], &mut dst)
             .expect("deveria escrever");
 
-        assert!((ler_inteiro(&dst[0..], 24) - 4_194_304).abs() <= 1);
-        assert!((ler_inteiro(&dst[3..], 24) + 4_194_304).abs() <= 1);
+        assert!((read_integer(&dst[0..], 24) - 4_194_304).abs() <= 1);
+        assert!((read_integer(&dst[3..], 24) + 4_194_304).abs() <= 1);
     }
 
     /// int24 em container de 32 bits: os bits vão nos bytes baixos e o byte que sobra fica
     /// zerado. Escrever no lugar errado desloca a amostra em 8 bits — 48 dB de erro.
     #[test]
     fn int24_em_container_de_quatro_bytes_alinha_embaixo() {
-        let mut q = Quantizer::new(formato(SampleType::Integer, 24, 4), 3).expect("quantizador");
+        let mut q = Quantizer::new(format(SampleType::Integer, 24, 4), 3).expect("quantizador");
         let mut dst = vec![0xAAu8; 8];
 
         q.write(&[0.5f32, 0.0], &mut dst).expect("deveria escrever");
 
-        assert!((ler_inteiro(&dst[0..], 24) - 4_194_304).abs() <= 1);
+        assert!((read_integer(&dst[0..], 24) - 4_194_304).abs() <= 1);
         assert_eq!(dst[3], 0, "byte de padding sujo");
         assert_eq!(dst[7], 0, "byte de padding sujo");
     }
 
     #[test]
     fn valor_fora_da_escala_e_ceifado_e_contado() {
-        let mut q = Quantizer::new(formato(SampleType::Integer, 16, 2), 5).expect("quantizador");
+        let mut q = Quantizer::new(format(SampleType::Integer, 16, 2), 5).expect("quantizador");
         let mut dst = vec![0u8; 8];
 
         q.write(&[2.0f32, -2.0, 1.0, -1.0], &mut dst)
             .expect("deveria escrever");
 
-        assert_eq!(ler_inteiro(&dst[0..], 16), 32767);
-        assert_eq!(ler_inteiro(&dst[2..], 16), -32768);
+        assert_eq!(read_integer(&dst[0..], 16), 32767);
+        assert_eq!(read_integer(&dst[2..], 16), -32768);
         assert!(q.clipped() >= 2, "ceifas contadas: {}", q.clipped());
     }
 
     #[test]
     fn buffer_pequeno_demais_e_recusado() {
-        let mut q = Quantizer::new(formato(SampleType::Integer, 16, 2), 1).expect("quantizador");
+        let mut q = Quantizer::new(format(SampleType::Integer, 16, 2), 1).expect("quantizador");
 
         assert!(q.write(&[0.0f32; 8], &mut [0u8; 8]).is_err());
     }
 
     #[test]
     fn formatos_impossiveis_sao_recusados() {
-        assert!(Quantizer::new(formato(SampleType::Integer, 20, 4), 1).is_err()); // fora do byte
-        assert!(Quantizer::new(formato(SampleType::Integer, 32, 2), 1).is_err()); // não cabe
-        assert!(Quantizer::new(formato(SampleType::Float, 64, 8), 1).is_err()); // float64
-        assert!(Quantizer::new(formato(SampleType::Integer, 0, 4), 1).is_err());
+        assert!(Quantizer::new(format(SampleType::Integer, 20, 4), 1).is_err()); // fora do byte
+        assert!(Quantizer::new(format(SampleType::Integer, 32, 2), 1).is_err()); // não cabe
+        assert!(Quantizer::new(format(SampleType::Float, 64, 8), 1).is_err()); // float64
+        assert!(Quantizer::new(format(SampleType::Integer, 0, 4), 1).is_err());
     }
 }

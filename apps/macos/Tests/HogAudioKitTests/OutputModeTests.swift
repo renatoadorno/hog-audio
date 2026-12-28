@@ -8,7 +8,7 @@ import HogAudioBindings
 
     let model = PlayerViewModel(player: fake, outputModePreference: .inMemory(.shared))
 
-    #expect(fake.modo == .shared)
+    #expect(fake.currentMode == .shared)
     #expect(model.display.outputMode == .shared)
 }
 
@@ -17,7 +17,7 @@ import HogAudioBindings
 
     let model = PlayerViewModel(player: fake)
 
-    #expect(fake.modo == .exclusive)
+    #expect(fake.currentMode == .exclusive)
     #expect(model.display.outputMode == .exclusive)
 }
 
@@ -29,7 +29,7 @@ import HogAudioBindings
     model.toggleOutputMode()
     await model.pendingCommand?.value
 
-    #expect(fake.chamadas.contains("modo compartilhado"))
+    #expect(fake.calls.contains("modo compartilhado"))
     #expect(preferencia.load() == .shared)
     #expect(model.display.outputMode == .shared)
 }
@@ -45,7 +45,7 @@ import HogAudioBindings
     model.toggleOutputMode()
     await model.pendingCommand?.value
 
-    #expect(fake.chamadas.filter { $0.hasPrefix("modo") } == [
+    #expect(fake.calls.filter { $0.hasPrefix("modo") } == [
         "modo compartilhado", "modo exclusivo",
     ])
     #expect(preferencia.load() == .exclusive)
@@ -55,7 +55,7 @@ import HogAudioBindings
 /// a do core, e a recusa aparece.
 @Test @MainActor func aRecusaDoModoNovoApareceEAEscolhaFicaADoCore() async {
     let fake = FakePlayer()
-    fake.falhaAoTrocarDeModo = PlayerError.Device(
+    fake.modeFailure = PlayerError.Device(
         message: "não consegui trocar para o modo compartilhado: recusado; a reprodução pausou"
     )
     let preferencia = OutputModePreference.inMemory()
