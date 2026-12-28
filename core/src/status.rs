@@ -11,6 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use crate::output_mode::OutputMode;
 use crate::transitions::PlayerState;
 
+#[derive(Debug)]
 pub struct SharedStatus {
     state: AtomicU8,
     /// O frame do arquivo em que a reprodução atual começou. Fica fora de `frames_rendered`,

@@ -4,6 +4,11 @@
 use coreaudio_sys::*;
 use std::mem::{MaybeUninit, size_of};
 
+/// O tamanho de `T` no tipo que o Core Audio usa.
+pub(crate) const fn size_of_u32<T>() -> u32 {
+    size_of::<T>() as u32
+}
+
 pub fn property_address(selector: u32, scope: u32) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress {
         mSelector: selector,
@@ -17,18 +22,24 @@ pub fn get_property<T>(
     address: &AudioObjectPropertyAddress,
 ) -> Result<T, OSStatus> {
     let mut value = MaybeUninit::<T>::uninit();
-    let mut size = size_of::<T>() as u32;
+    let mut size = size_of_u32::<T>();
+    // SAFETY: `address`, `size` e `value` vivem até a chamada voltar, e o HAL escreve no máximo
+    // `size` bytes, que é o tamanho de `value`.
     let status = unsafe {
         AudioObjectGetPropertyData(
             object,
             address,
             0,
             std::ptr::null(),
-            &mut size,
-            value.as_mut_ptr() as *mut _,
+            &raw mut size,
+            value.as_mut_ptr().cast(),
         )
     };
     if status == 0 {
+        // SAFETY: com status 0 o HAL preencheu o valor, desde que `T` seja o tipo que o cabeçalho
+        // da Apple dá para o seletor: quem chama responde por isso, e o tamanho devolvido não é
+        // conferido aqui. Os tipos usados são números, ponteiros e structs de números, em que
+        // qualquer combinação de bits é um valor válido.
         Ok(unsafe { value.assume_init() })
     } else {
         Err(status)
@@ -40,14 +51,16 @@ pub fn set_property<T>(
     address: &AudioObjectPropertyAddress,
     value: &T,
 ) -> OSStatus {
+    // SAFETY: `address` e `value` são referências vivas, que o HAL só lê, e o tamanho passado é o
+    // de `value`.
     unsafe {
         AudioObjectSetPropertyData(
             object,
             address,
             0,
             std::ptr::null(),
-            size_of::<T>() as u32,
-            value as *const T as *const _,
+            size_of_u32::<T>(),
+            std::ptr::from_ref::<T>(value).cast(),
         )
     }
 }
@@ -57,8 +70,10 @@ pub fn get_property_array<T: Clone + Default>(
     address: &AudioObjectPropertyAddress,
 ) -> Result<Vec<T>, OSStatus> {
     let mut size: u32 = 0;
-    let status =
-        unsafe { AudioObjectGetPropertyDataSize(object, address, 0, std::ptr::null(), &mut size) };
+    // SAFETY: `address` e `size` vivem até a chamada voltar, e o HAL só escreve em `size`.
+    let status = unsafe {
+        AudioObjectGetPropertyDataSize(object, address, 0, std::ptr::null(), &raw mut size)
+    };
     if status != 0 {
         return Err(status);
     }
@@ -69,14 +84,17 @@ pub fn get_property_array<T: Clone + Default>(
         return Ok(out);
     }
 
+    // SAFETY: o HAL escreve no máximo `size` bytes. Quando `T` é o tipo do elemento da
+    // propriedade, `size` é um número inteiro de elementos e `out` tem exatamente esse tamanho;
+    // quem chama responde pelo `T`.
     let status = unsafe {
         AudioObjectGetPropertyData(
             object,
             address,
             0,
             std::ptr::null(),
-            &mut size,
-            out.as_mut_ptr() as *mut _,
+            &raw mut size,
+            out.as_mut_ptr().cast(),
         )
     };
     if status == 0 { Ok(out) } else { Err(status) }
@@ -105,37 +123,42 @@ pub unsafe fn add_property_listener(
     listener: AudioObjectPropertyListenerProc,
     context: *mut std::ffi::c_void,
 ) -> Result<(), OSStatus> {
+    // SAFETY: `address` é uma referência viva, e quem chama garante que `context` vale enquanto o
+    // listener estiver registrado.
     let status = unsafe { AudioObjectAddPropertyListener(object, address, listener, context) };
     if status == 0 { Ok(()) } else { Err(status) }
 }
 
 pub fn has_property(object: AudioObjectID, address: &AudioObjectPropertyAddress) -> bool {
+    // SAFETY: `address` é uma referência viva, que o HAL só lê, e `object` é um número.
     unsafe { AudioObjectHasProperty(object, address) != 0 }
 }
 
 pub fn is_property_settable(object: AudioObjectID, address: &AudioObjectPropertyAddress) -> bool {
     let mut settable: Boolean = 0;
-    let status = unsafe { AudioObjectIsPropertySettable(object, address, &mut settable) };
+    // SAFETY: `address` e `settable` vivem até a chamada voltar.
+    let status = unsafe { AudioObjectIsPropertySettable(object, address, &raw mut settable) };
     status == 0 && settable != 0
 }
 
-/// Formata um OSStatus como fourcc legível quando possível, senão como número.
+/// Formata um `OSStatus` como fourcc legível quando possível, senão como número.
 pub fn os_status_text(status: OSStatus) -> String {
-    let value = status as u32;
+    let value = status.cast_unsigned();
     let chars = [
         ((value >> 24) & 0xFF) as u8,
         ((value >> 16) & 0xFF) as u8,
         ((value >> 8) & 0xFF) as u8,
         (value & 0xFF) as u8,
     ];
-    if chars.iter().all(|c| c.is_ascii_graphic()) {
+    let legible = chars.iter().all(|c| c.is_ascii_graphic());
+    if legible {
         format!("{} ({})", String::from_utf8_lossy(&chars), status)
     } else {
         format!("{status}")
     }
 }
 
-/// Converte uma CFStringRef para String e a libera.
+/// Converte uma `CFStringRef` para `String` e a libera.
 ///
 /// # Safety
 ///
@@ -147,22 +170,25 @@ pub unsafe fn cf_string_into_owned(reference: CFStringRef) -> String {
         return String::new();
     }
     let mut buffer = [0i8; 512];
+    // SAFETY: `reference` não é nula e, pelo contrato desta função, é válida; o tamanho passado é
+    // o do buffer.
     let ok = unsafe {
         CFStringGetCString(
             reference,
             buffer.as_mut_ptr(),
-            buffer.len() as CFIndex,
+            buffer.len().cast_signed() as CFIndex,
             kCFStringEncodingUTF8,
         )
     };
-    unsafe { CFRelease(reference as *const _) };
+    // SAFETY: a posse veio de quem chamou, e nada usa `reference` depois daqui.
+    unsafe { CFRelease(reference.cast()) };
     if ok == 0 {
         return String::new();
     }
     let bytes: Vec<u8> = buffer
         .iter()
         .take_while(|c| **c != 0)
-        .map(|c| *c as u8)
+        .map(|c| c.cast_unsigned())
         .collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }

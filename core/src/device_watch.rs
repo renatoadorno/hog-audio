@@ -60,7 +60,10 @@ impl Watched {
     }
 
     fn from_selector(selector: u32) -> Option<Watched> {
-        #[allow(non_upper_case_globals)]
+        #[expect(
+            non_upper_case_globals,
+            reason = "os nomes são os do cabeçalho da Apple"
+        )]
         match selector {
             kAudioDevicePropertyDeviceIsAlive => Some(Watched::Alive),
             kAudioDevicePropertyHogMode => Some(Watched::HogMode),
@@ -122,6 +125,7 @@ const DEVICE_PROPERTIES: [(Watched, bool); 6] = [
 
 /// As gerações de um device. Compartilhado entre o callback do HAL, o poll da interface e
 /// quem espera uma mudança.
+#[derive(Debug)]
 pub struct WatchState {
     generations: [AtomicU64; WATCHED_COUNT],
     total: AtomicU64,
@@ -228,9 +232,11 @@ unsafe extern "C" fn on_property_change(
         if context.is_null() || addresses.is_null() {
             return;
         }
-        // SAFETY: o contexto é o `Arc<WatchState>` vazado em `register_device`, que nunca é
-        // devolvido; os endereços vêm do HAL, `count` deles, contíguos.
+        // SAFETY: o contexto não é nulo e é um `Arc<WatchState>` vazado em `register_device` ou em
+        // `default_output_watch`, que nunca é devolvido.
         let state = unsafe { &*(context as *const WatchState) };
+        // SAFETY: o ponteiro não é nulo, e o HAL entrega `count` endereços contíguos, vivos até o
+        // callback voltar.
         let addresses = unsafe { std::slice::from_raw_parts(addresses, count as usize) };
         let mut recorded = false;
         for what in addresses
@@ -350,8 +356,8 @@ fn register_device(
 }
 
 fn listen(object: AudioObjectID, what: Watched, context: *const WatchState) -> Result<(), String> {
-    // SAFETY: `context` aponta para um `WatchState` com uma referência vazada em
-    // `register_device`, e o listener nunca é removido: o ponteiro vale para sempre.
+    // SAFETY: `context` aponta para um `WatchState` com uma referência vazada em `register_device`
+    // ou em `default_output_watch`: o listener nunca é removido, e o ponteiro vale para sempre.
     unsafe {
         add_property_listener(
             object,
@@ -381,6 +387,7 @@ mod tests {
     fn notify(state: &Arc<WatchState>, selectors: &[u32]) {
         let addresses: Vec<AudioObjectPropertyAddress> =
             selectors.iter().map(|&s| global_address(s)).collect();
+        // SAFETY: `addresses` e `state` vivem até a chamada voltar, e `count` é o tamanho da lista.
         let status = unsafe {
             on_property_change(
                 0,
@@ -448,11 +455,15 @@ mod tests {
     #[test]
     fn o_callback_sem_contexto_ou_sem_enderecos_nao_faz_nada() {
         let endereco = global_address(kAudioDevicePropertyVolumeScalar);
-        let status = unsafe { on_property_change(0, 1, &endereco, std::ptr::null_mut()) };
+        // SAFETY: o contexto nulo é um dos casos que o callback aceita, e o endereço vive até a
+        // chamada voltar.
+        let status = unsafe { on_property_change(0, 1, &raw const endereco, std::ptr::null_mut()) };
         assert_eq!(status, 0);
 
         let state = Arc::new(WatchState::new());
         let contexto = Arc::as_ptr(&state) as *mut std::ffi::c_void;
+        // SAFETY: a lista nula é um dos casos que o callback aceita, e o contexto aponta para um
+        // `WatchState` vivo.
         let status = unsafe { on_property_change(0, 3, std::ptr::null(), contexto) };
         assert_eq!(status, 0);
         assert_eq!(state.total(), 0);

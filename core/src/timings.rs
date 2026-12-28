@@ -29,7 +29,7 @@ pub enum Phase {
     Start,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct TimingLog(Mutex<PhaseTimings>);
 
 impl TimingLog {
@@ -60,7 +60,9 @@ impl TimingLog {
     }
 
     fn lock(&self) -> MutexGuard<'_, PhaseTimings> {
-        self.0.lock().unwrap_or_else(|poison| poison.into_inner())
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

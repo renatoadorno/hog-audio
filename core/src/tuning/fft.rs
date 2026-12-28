@@ -47,6 +47,7 @@ impl Complex {
 
     /// `e^z`. O design do filtro precisa disto para sair do domínio do log de volta para a
     /// resposta complexa.
+    #[must_use]
     pub fn exp(self) -> Self {
         let scale = self.re.exp();
         Self::new(scale * self.im.cos(), scale * self.im.sin())
@@ -54,7 +55,7 @@ impl Complex {
 }
 
 pub fn is_power_of_two(n: usize) -> bool {
-    n > 0 && n & (n - 1) == 0
+    n > 0 && n.is_power_of_two()
 }
 
 /// DFT direta, in-place.
@@ -175,7 +176,7 @@ mod tests {
             let entrada = noise(n);
             let esperado = naive_dft(&entrada, -1.0);
 
-            let mut obtido = entrada.clone();
+            let mut obtido = entrada;
             forward(&mut obtido);
 
             assert!(
@@ -196,7 +197,7 @@ mod tests {
             value.im /= n as f64;
         }
 
-        let mut obtido = entrada.clone();
+        let mut obtido = entrada;
         inverse(&mut obtido);
 
         assert!(max_error(&obtido, &esperado) < 1e-12);

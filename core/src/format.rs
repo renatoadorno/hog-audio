@@ -8,7 +8,7 @@ pub enum SampleType {
 }
 
 /// Um formato físico oferecido pelo device. `index` aponta para a posição do
-/// AudioStreamBasicDescription correspondente na lista que a camada HAL enumerou: o núcleo
+/// `AudioStreamBasicDescription` correspondente na lista que a camada HAL enumerou: o núcleo
 /// decide qual usar, a camada HAL sabe como aplicá-lo.
 ///
 /// Interfaces profissionais publicam formatos com faixa contínua em vez de uma taxa fixa.

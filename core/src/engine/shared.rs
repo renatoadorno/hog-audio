@@ -25,7 +25,6 @@ pub(super) struct SharedSession {
 impl Engine {
     /// O rate original atravessa as faixas: só a primeira aquisição no device o grava.
     pub(super) fn record_shared_session(
-        &self,
         inner: &mut EngineInner,
         device: &OutputDevice,
         rate_before: f64,
@@ -37,7 +36,7 @@ impl Engine {
             .is_some_and(|session| session.device == device.id && session.uid == device.uid);
         if !same_device {
             // Outro device: o anterior recebe a soltura final antes de o novo ganhar sessão.
-            let _ = self.end_shared_session(inner);
+            let _ = Self::end_shared_session(inner);
             inner.shared_session = Some(SharedSession {
                 device: device.id,
                 uid: device.uid.clone(),
@@ -53,7 +52,7 @@ impl Engine {
 
     /// A soltura final do compartilhado: devolve o rate de antes do player se o device ainda
     /// estiver no rate que ele pôs. Sem sessão, não faz nada.
-    pub(super) fn end_shared_session(&self, inner: &mut EngineInner) -> Result<(), String> {
+    pub(super) fn end_shared_session(inner: &mut EngineInner) -> Result<(), String> {
         let Some(session) = inner.shared_session.take() else {
             return Ok(());
         };
@@ -105,7 +104,10 @@ impl Engine {
         self.drop_shared_device(inner);
         let app = match problem {
             Problem::HogLost { owner } if owner > 0 => process_name(owner),
-            _ => None,
+            Problem::Disconnected
+            | Problem::HogLost { .. }
+            | Problem::FormatChanged
+            | Problem::RateChanged => None,
         };
         let message = describe_shared(problem, app.as_deref());
         self.status.publish_problem(message.clone());
@@ -134,7 +136,7 @@ impl Engine {
         // Sem adotar o volume: no compartilhado ele nunca vira pedido, e a troca de modo o leva
         // por conta própria.
         let released = self.release_device(inner, false);
-        let ended = self.end_shared_session(inner);
+        let ended = Self::end_shared_session(inner);
         inner.client = None;
         inner.rate_changed_outside = false;
         inner.start_frame = position;

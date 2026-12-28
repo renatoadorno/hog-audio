@@ -23,6 +23,7 @@ pub struct OutputFormat {
 
 /// Gerador do dither. Xorshift porque precisa ser barato e reprodutível; a qualidade
 /// estatística exigida de um dither de áudio é baixa perto da de um gerador criptográfico.
+#[derive(Debug)]
 struct Noise {
     state: u64,
 }
@@ -54,6 +55,7 @@ impl Noise {
     }
 }
 
+#[derive(Debug)]
 pub struct Quantizer {
     format: OutputFormat,
     noise: Noise,
@@ -118,13 +120,13 @@ impl Quantizer {
         }
 
         match self.format.sample_type {
-            SampleType::Float => self.write_float(samples, dst, width),
+            SampleType::Float => Self::write_float(samples, dst, width),
             SampleType::Integer => self.write_integer(samples, dst, width),
         }
         Ok(needed)
     }
 
-    fn write_float(&mut self, samples: &[f32], dst: &mut [u8], width: usize) {
+    fn write_float(samples: &[f32], dst: &mut [u8], width: usize) {
         for (i, &sample) in samples.iter().enumerate() {
             let bytes = sample.to_le_bytes();
             dst[i * width..i * width + 4].copy_from_slice(&bytes);
@@ -139,7 +141,7 @@ impl Quantizer {
         let sample_bytes = (bits / 8) as usize;
 
         for (i, &sample) in samples.iter().enumerate() {
-            let scaled = sample as f64 * scale + self.noise.tpdf();
+            let scaled = f64::from(sample) * scale + self.noise.tpdf();
             let rounded = scaled.round();
             let limited = rounded.clamp(min, max);
             if limited != rounded {
@@ -176,7 +178,7 @@ mod tests {
         let width = (bits / 8) as usize;
         let mut value: i64 = 0;
         for b in (0..width).rev() {
-            value = (value << 8) | bytes[b] as i64;
+            value = (value << 8) | i64::from(bytes[b]);
         }
         let sign_bit = 1i64 << (bits - 1);
         if value & sign_bit != 0 {
@@ -253,7 +255,7 @@ mod tests {
 
         q.write(&samples, &mut dst).expect("deveria escrever");
 
-        let exato = alvo as f64 * 32768.0;
+        let exato = f64::from(alvo) * 32768.0;
         let mut soma = 0.0;
         for i in 0..4096 {
             soma += read_integer(&dst[i * 2..], 16) as f64 - exato;

@@ -15,6 +15,7 @@ use crate::tuning::fft::{Complex, forward, inverse};
 /// que passa não fica mais alto — vira distorção grosseira.
 const FULL_SCALE: f64 = 1.0;
 
+#[derive(Debug)]
 pub struct Processor {
     /// Espectro do filtro, já no tamanho da FFT de trabalho.
     kernel: Vec<Complex>,
@@ -109,7 +110,7 @@ impl Processor {
     fn process_channel(&mut self, samples: &mut [f32], channel: usize, frames: usize) {
         for (i, slot) in self.scratch.iter_mut().enumerate() {
             *slot = if i < frames {
-                Complex::real(samples[i * self.channels + channel] as f64)
+                Complex::real(f64::from(samples[i * self.channels + channel]))
             } else {
                 Complex::ZERO
             };
@@ -232,20 +233,20 @@ mod tests {
 
     #[test]
     fn bate_com_a_convolucao_direta() {
-        let taps: Vec<f64> = (0..16).map(|k| 1.0 / (1.0 + k as f64)).collect();
+        let taps: Vec<f64> = (0..16).map(|k| 1.0 / (1.0 + f64::from(k))).collect();
         let mut p = Processor::new(&fir(taps.clone()), 1, 256).expect("processador");
         let entrada = noise(256);
         let esperado = direct_convolution(
-            &entrada.iter().map(|&v| v as f64).collect::<Vec<_>>(),
+            &entrada.iter().map(|&v| f64::from(v)).collect::<Vec<_>>(),
             &taps,
         );
 
-        let mut samples = entrada.clone();
+        let mut samples = entrada;
         p.process(&mut samples).expect("deveria processar");
 
         for (i, (obtido, esperado)) in samples.iter().zip(esperado.iter()).enumerate() {
             assert!(
-                (*obtido as f64 - esperado).abs() < 1e-6,
+                (f64::from(*obtido) - esperado).abs() < 1e-6,
                 "amostra {i}: {obtido} != {esperado}"
             );
         }
@@ -256,7 +257,7 @@ mod tests {
     /// é audível e não aparece em nenhum teste de bloco único.
     #[test]
     fn processar_em_blocos_e_igual_a_processar_de_uma_vez() {
-        let taps: Vec<f64> = (0..64).map(|k| (-(k as f64) / 20.0).exp()).collect();
+        let taps: Vec<f64> = (0..64).map(|k| (-f64::from(k) / 20.0).exp()).collect();
         let entrada = noise(1000);
 
         let mut inteiro = entrada.clone();
@@ -265,7 +266,7 @@ mod tests {
             .process(&mut inteiro)
             .expect("deveria processar");
 
-        let mut em_blocos = entrada.clone();
+        let mut em_blocos = entrada;
         let mut p = Processor::new(&fir(taps), 1, 128).expect("processador");
         for bloco in em_blocos.chunks_mut(37) {
             p.process(bloco).expect("deveria processar");
@@ -280,7 +281,7 @@ mod tests {
     /// consumida inteira, e é preciso arrastá-la — esquecer isso corta o fim de cada bloco.
     #[test]
     fn blocos_menores_que_o_filtro_arrastam_a_cauda() {
-        let taps: Vec<f64> = (0..32).map(|k| (-(k as f64) / 8.0).exp()).collect();
+        let taps: Vec<f64> = (0..32).map(|k| (-f64::from(k) / 8.0).exp()).collect();
         let entrada = noise(200);
 
         let mut inteiro = entrada.clone();
@@ -289,7 +290,7 @@ mod tests {
             .process(&mut inteiro)
             .expect("deveria processar");
 
-        let mut picado = entrada.clone();
+        let mut picado = entrada;
         let mut p = Processor::new(&fir(taps), 1, 8).expect("processador");
         for bloco in picado.chunks_mut(5) {
             p.process(bloco).expect("deveria processar");
@@ -363,24 +364,24 @@ mod tests {
     /// A cauda é a resposta do filtro às últimas amostras. Descartá-la corta o fim da faixa.
     #[test]
     fn a_cauda_escoada_completa_a_convolucao() {
-        let taps: Vec<f64> = (0..16).map(|k| 1.0 / (1.0 + k as f64)).collect();
+        let taps: Vec<f64> = (0..16).map(|k| 1.0 / (1.0 + f64::from(k))).collect();
         let entrada = noise(64);
 
         // O oráculo: o mesmo sinal seguido de silêncio, convoluído de uma vez. O trecho de
         // silêncio é onde a cauda do filtro aparece.
-        let mut estendido: Vec<f64> = entrada.iter().map(|&v| v as f64).collect();
+        let mut estendido: Vec<f64> = entrada.iter().map(|&v| f64::from(v)).collect();
         estendido.extend(std::iter::repeat_n(0.0, taps.len() - 1));
         let esperado = direct_convolution(&estendido, &taps);
 
-        let mut p = Processor::new(&fir(taps.clone()), 1, 64).expect("processador");
-        let mut samples = entrada.clone();
+        let mut p = Processor::new(&fir(taps), 1, 64).expect("processador");
+        let mut samples = entrada;
         p.process(&mut samples).expect("deveria processar");
         let mut cauda = vec![0.0f32; p.tail_frames()];
         p.drain_tail(&mut cauda);
 
         let obtido: Vec<f32> = samples.iter().chain(cauda.iter()).copied().collect();
         for (i, (a, b)) in obtido.iter().zip(esperado.iter()).enumerate() {
-            assert!((*a as f64 - b).abs() < 1e-6, "amostra {i}: {a} != {b}");
+            assert!((f64::from(*a) - b).abs() < 1e-6, "amostra {i}: {a} != {b}");
         }
     }
 }
