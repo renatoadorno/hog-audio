@@ -13,8 +13,8 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 
 ## Device
 
-- **A ordem da aquisição é hog → rate → formato → volume.** O `make verify` compara bytes e não
-  percebe uma ordem trocada.
+- **A ordem da aquisição é hog → rate → formato → volume.** O `mise run verify` compara bytes e
+  não percebe uma ordem trocada.
 - **Com o hog tomado, a saída padrão do macOS aponta para outro device.** Use o device já retido; para
   ler a saída padrão depois de soltar, use `settled_default_output`.
 - **`noErr` não prova que a escrita valeu.** O HAL descarta em silêncio a primeira mudança de volume
@@ -30,11 +30,12 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 
 ## Provas
 
-- **Os `make verify*` rodam em `--dump`, que não executa o `io_proc`.** Mudança no callback precisa de
-  teste direto em `playback.rs`, com um `AudioBufferList` sintético.
+- **Os `mise run verify*` rodam em `--dump`, que não executa o `io_proc`.** Mudança no callback precisa
+  de teste direto em `playback.rs`, com um `AudioBufferList` sintético.
 - **O `coreaudiod` pode ficar lento,** e o teste do arrasto do slider passa do limite de 15 ms por
   pedido. Medido em 27/12/2026: 17,4 e 14,2 ms com o serviço no ar havia 5 dias, 4 ms depois de
   reiniciado; o que o deixou lento não foi isolado. Se o teste falhar, peça ao usuário para rodar
   `sudo killall coreaudiod` e meça de novo. Se continuar lento, procure a causa no player.
 - **Faixa sem perda tem o ffmpeg como oráculo; faixa com perda, o `afconvert`.** O decodificador de AAC
-  e MP3 do ffmpeg difere do da Apple nos últimos bits.
+  e MP3 do ffmpeg difere do da Apple nos últimos bits. No AAC, o da Apple dá uma de duas saídas, e o
+  dump inteiro tem de ser uma delas (`tools/apple_references.sh`).

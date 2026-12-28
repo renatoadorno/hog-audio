@@ -2,7 +2,7 @@ import Foundation
 import Testing
 
 // Caminhos relativos a apps/macos, que é de onde `swift test` roda. As fixtures não são
-// versionadas — `make fixtures` as gera, a partir da receita em `tools/make_fixtures.sh`.
+// versionadas — `mise run fixtures` as gera, a partir da receita em `tools/make_fixtures.sh`.
 //
 // Um arquivo ausente **reprova** o teste, mesma política do lado Rust (`core/src/fixtures.rs`).
 // Antes daqui saía um `.enabled(if:)`, que pulava calado: a suíte relatava sucesso sem ter
@@ -14,7 +14,7 @@ func fixture(
     let path = "../../core/testdata/\(name)"
     try #require(
         FileManager.default.fileExists(atPath: path),
-        "fixture ausente: \(path) — rode `make fixtures` na raiz do repositório",
+        "fixture ausente: \(path) — rode `mise run fixtures` na raiz do repositório",
         sourceLocation: sourceLocation
     )
     return URL(fileURLWithPath: path)

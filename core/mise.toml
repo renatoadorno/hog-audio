@@ -1,0 +1,28 @@
+[tasks.build]
+description = "Compila o core e a CLI em release"
+run = "cargo build --release"
+
+# Formatação e clippy são gate, não sugestão. O `unsafe` do HAL e do IOProc é onde moram os
+# defeitos caros deste projeto, e o clippy é a única ferramenta que os lê antes do usuário
+# ouvir o resultado — `not_unsafe_ptr_arg_deref` existe exatamente para esta classe de código.
+[tasks.fmt]
+description = "Formata o Rust"
+run = "cargo fmt"
+
+[tasks.fmt-check]
+description = "Reprova Rust fora da formatação"
+run = "cargo fmt --check"
+
+[tasks.lint]
+description = "Clippy, com aviso como erro"
+run = "cargo clippy --all-targets -- -D warnings"
+
+[tasks.test]
+description = "Os testes que não pedem o device"
+run = "cargo test"
+
+# Os testes de hardware tomam o device de saída de verdade. Em paralelo eles disputam o mesmo
+# device e reprovam sem que haja defeito, então rodam em série.
+[tasks.hw-test]
+description = "Os testes que tomam o device de saída, em série (tocam tons)"
+run = "cargo test -- --ignored --test-threads=1"

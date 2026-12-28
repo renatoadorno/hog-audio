@@ -93,17 +93,21 @@ There is no prebuilt download yet: the app is built from source.
 
 Requirements:
 - macOS 14 or later, tested on a MacBook Air M1;
-- Rust 1.88 or later, tested with 1.100;
+- [mise](https://mise.jdx.dev) (`brew install mise`), which runs the project's commands and
+  installs the pinned Rust, 1.100.0;
 - the Swift 6 toolchain (Xcode or the Command Line Tools);
 - ffmpeg, only for the tests and the proofs (`brew install ffmpeg`).
 
+In the repository folder:
+
 ```
-make install-app
+mise run install-app
 ```
 
 This builds the app, installs it in `/Applications` (closing a running copy first) and opens it.
-`make install-app INSTALL_DIR="$HOME/Applications"` installs it for the current user only, and
-`OPEN_APP=0` skips opening it at the end.
+`INSTALL_DIR="$HOME/Applications" mise run install-app` installs it for the current user only,
+and `OPEN_APP=0` skips opening it at the end. The install is refused while there are uncommitted
+changes, so the installed app always comes from a commit.
 
 The app is not sandboxed, on purpose: hog mode does not work inside the sandbox. That rules out
 the App Store, which is not a goal of this project.
@@ -132,8 +136,8 @@ without taking the device, and macOS mixes its sound with the other apps'
 ([ADR 0005](docs/adr/0005-modo-compartilhado-ao-lado-do-exclusivo.md), in Portuguese).
 
 - **The same bytes as exclusive mode, up to the callback.** The decoder, the ring buffer and the
-  IOProc are the same, and `make verify-shared` proves the dumps of both modes are identical. That
-  the macOS mixer changes nothing after the callback is an assumption.
+  IOProc are the same, and `mise run verify-shared` proves the dumps of both modes are identical.
+  That the macOS mixer changes nothing after the callback is an assumption.
 - **Never bit-perfect on screen.** Another sound may come in at any moment.
 - **The file's sample rate.** The player switches the device to the track's rate, without
   touching the physical format, and refuses a rate the device does not support. When it finishes,
@@ -153,7 +157,7 @@ without taking the device, and macOS mixes its sound with the other apps'
 The same core also runs in the terminal, without a window:
 
 ```
-make
+mise run build
 ./core/target/release/hog-audio musicas/faixa.flac
 ./core/target/release/hog-audio --info musicas/faixa.flac
 ```
@@ -241,12 +245,12 @@ This is what sets the project apart from an ordinary player: any change to the a
 keep passing these proofs.
 
 ```
-make verify FILE=core/testdata/t96_24.flac BITS=24
-make verify-pause FILE=core/testdata/t96_24.flac
-make verify-volume FILE=core/testdata/t96_24.flac
-make verify-lossy FILE=core/testdata/t44_aac.m4a
-make verify-seek FILE=core/testdata/t96_24.flac BITS=24
-make verify-shared FILE=core/testdata/t96_24.flac
+mise run verify core/testdata/t96_24.flac --bits 24
+mise run verify-pause core/testdata/t96_24.flac
+mise run verify-volume core/testdata/t96_24.flac
+mise run verify-lossy core/testdata/t44_aac.m4a
+mise run verify-seek core/testdata/t96_24.flac --bits 24
+mise run verify-shared core/testdata/t96_24.flac
 ```
 
 - **`verify`:** compares, sample by sample, the bytes the player would send to the DAC with the
@@ -258,18 +262,19 @@ make verify-shared FILE=core/testdata/t96_24.flac
   volume changes on the device, never in the signal.
 - **`verify-lossy`:** for AAC and MP3, the player's output matches, byte for byte, the same file
   decoded by `afconvert`, which uses the same Apple decoder. It proves the app adds nothing after
-  the decoder. It applies to stereo files.
+  the decoder. For the same AAC, that decoder yields one of two results; the whole dump has to be
+  one of them. It applies to stereo files.
 - **`verify-seek`:** the dump that starts at a frame (`--start-at`) is identical to the whole
   reference cut at the same frame, with ffmpeg for FLAC and with `afconvert` for AAC and MP3
-  (without `BITS`).
+  (without `--bits`).
 - **`verify-shared`:** the dump in shared mode is identical to the one in exclusive mode.
 
 Their limit: all of them run in `--dump` mode, which goes through the decoder, the ring buffer and
 frame alignment, but does not run the real-time callback. That is why `io_proc` has its own tests,
 in `core/src/playback.rs`, which call it directly with a synthetic `AudioBufferList`.
 
-The test audio files are not in the repository: `make fixtures` generates them with ffmpeg and
-`afconvert`.
+The test audio files are not in the repository: `mise run fixtures` generates them with ffmpeg
+and `afconvert`.
 
 ## Protection against noise
 
@@ -323,7 +328,7 @@ Two languages, each with one role
 ```
 core/      the whole core: HAL, format, ring buffer, IOProc, decoding and the CLI
 apps/      the SwiftUI app (apps/macos), which talks to the core through uniffi
-tools/     bit-perfect verifier, test file generator, icon and install scripts
+tools/     the scripts behind the commands: proofs, test files, bindings, app and install
 assets/    the logo and icon as SVG (brand/) and the reference tuning curve (curves/)
 docs/      ROADMAP, decisions (ADRs) and the approved screen design
 ```
@@ -336,15 +341,17 @@ the rule that matters most and the only one that can be checked without plugging
 In a fresh clone, generate the test files first; audio is not stored in the repository:
 
 ```
-make fixtures    # generates core/testdata/ with ffmpeg and afconvert
-make test        # fmt, clippy and the core and app tests
-make hw-test     # the tests that take the real device, one at a time (they play tones)
-make app         # builds apps/macos/HogAudio.app without installing it
+mise run fixtures    # generates core/testdata/ with ffmpeg and afconvert
+mise run check       # fmt, clippy and the core and app tests
+mise run hw-test     # the tests that take the real device, one at a time (they play tones)
+mise run app         # builds apps/macos/HogAudio.app without installing it
 ```
 
-`make test` treats `clippy -D warnings` as a hard rule, not a suggestion: the `unsafe` code in the
-HAL and the IOProc is where this project's most expensive bugs live. A test that depends on a
-missing test file fails and says which command to run.
+`mise tasks --all` lists every command.
+
+`mise run check` treats `clippy -D warnings` as a hard rule, not a suggestion: the `unsafe` code
+in the HAL and the IOProc is where this project's most expensive bugs live. A test that depends
+on a missing test file fails and says which command to run.
 
 The IOProc runs on a real-time thread: inside it there is only memory copying and atomic
 operations, never allocation, locking or printing. Anyone changing that path should start with

@@ -1,0 +1,9 @@
+[tasks.bindings]
+description = "Gera o módulo Swift da API do core"
+depends = ["//core:build"]
+run = "../../tools/make_bindings.sh"
+
+[tasks.test]
+description = "Os testes Swift, com o core e os bindings em dia"
+depends = [":bindings"]
+run = "swift test"

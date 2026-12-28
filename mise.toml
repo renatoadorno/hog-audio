@@ -1,0 +1,126 @@
+# Os comandos que valem para o repositório inteiro. Os de cada stack ficam em core/mise.toml e
+# apps/macos/mise.toml, e rodam de qualquer pasta pelo caminho: `mise run //core:test`.
+# `mise tasks --all` lista todos.
+monorepo_root = true
+
+[monorepo]
+config_roots = ["core", "apps/macos"]
+
+[tools]
+rust = "1.100.0"
+
+[settings]
+# Sem prefixo nem captura: a saída do cargo, do swift e do player vai direto ao terminal.
+task.output = "interleave"
+
+[tasks.build]
+description = "Compila o core e a CLI em release"
+depends = ["//core:build"]
+
+# Uma etapa por vez, e a primeira que falha encerra o gate.
+[tasks.check]
+description = "O gate de toda mudança: fmt, clippy, testes Rust e testes Swift"
+run = [
+  { task = "//core:fmt-check" },
+  { task = "//core:lint" },
+  { task = "//core:test" },
+  { task = "//apps/macos:test" },
+]
+
+[tasks.hw-test]
+description = "Os testes que tomam o device de saída, em série (tocam tons)"
+depends = ["//core:hw-test"]
+
+# Áudio não é versionado neste repo, então um clone limpo precisa rodar isto uma vez antes do
+# `check` — sem as fixtures os testes que dependem delas falham, de propósito, em vez de passar
+# sem exercitar nada.
+[tasks.fixtures]
+description = "Gera os áudios de teste em core/testdata/ (FORCE=1 mise run fixtures regera)"
+run = "tools/make_fixtures.sh"
+
+# As provas de bit-perfect. O porquê de cada uma está no topo do script dela.
+
+[tasks.verify]
+description = "Prova: o dump é o PCM que o ffmpeg extrai do arquivo sem perda"
+depends = ["//core:build"]
+usage = '''
+arg "<file>" help="Arquivo sem perda, como core/testdata/t96_24.flac"
+flag "--bits <bits>" required=#true help="Bits do arquivo: 16 ou 24"
+'''
+run = 'tools/verify.sh "$usage_file" "$usage_bits"'
+
+[tasks.verify-pause]
+description = "Prova: uma pausa no meio não perde nem repete bytes"
+depends = ["//core:build"]
+usage = 'arg "<file>" help="Arquivo de áudio, como core/testdata/t96_24.flac"'
+run = 'tools/verify_pause.sh "$usage_file"'
+
+[tasks.verify-volume]
+description = "Prova: o volume não altera as amostras"
+depends = ["//core:build"]
+usage = 'arg "<file>" help="Arquivo de áudio, como core/testdata/t96_24.flac"'
+run = 'tools/verify_volume.sh "$usage_file"'
+
+[tasks.verify-lossy]
+description = "Prova: o dump da faixa com perda é o que o decodificador da Apple entrega"
+depends = ["//core:build"]
+usage = 'arg "<file>" help="Arquivo AAC ou MP3, como core/testdata/t44_aac.m4a"'
+run = 'tools/verify_lossy.sh "$usage_file"'
+
+[tasks.verify-seek]
+description = "Prova: o dump que parte de um frame é a referência cortada no mesmo frame"
+depends = ["//core:build"]
+usage = '''
+arg "<file>" help="Arquivo de áudio, como core/testdata/t96_24.flac"
+flag "--bits <bits>" help="Bits do arquivo sem perda; sem isto, a faixa é com perda"
+flag "--start <start>" default="100003" help="O frame de onde o dump parte"
+'''
+run = 'tools/verify_seek.sh "$usage_file" "$usage_start" "${usage_bits:-}"'
+
+[tasks.verify-shared]
+description = "Prova: o modo compartilhado entrega os bytes do exclusivo"
+depends = ["//core:build"]
+usage = 'arg "<file>" help="Arquivo de áudio, como core/testdata/t96_24.flac"'
+run = 'tools/verify_shared.sh "$usage_file"'
+
+[tasks.info]
+description = "Mostra o que seria negociado, sem tomar o device"
+depends = ["//core:build"]
+usage = 'arg "<file>" help="Arquivo de áudio"'
+run = 'core/target/release/hog-audio --info "$usage_file"'
+
+[tasks.play]
+description = "Toca um arquivo pela CLI"
+depends = ["//core:build"]
+usage = 'arg "<file>" help="Arquivo de áudio"'
+raw = true
+run = 'core/target/release/hog-audio "$usage_file"'
+
+[tasks.app]
+description = "Monta apps/macos/HogAudio.app sem instalar"
+depends = ["//apps/macos:bindings"]
+run = "tools/make_app.sh"
+
+[tasks.run-app]
+description = "Monta o app e o abre preso ao terminal, com um arquivo"
+depends = [":app"]
+usage = 'arg "<file>" help="Arquivo de áudio"'
+raw = true
+run = 'apps/macos/HogAudio.app/Contents/MacOS/HogAudio "$usage_file"'
+
+# A mesma task serve para a primeira instalação e para atualizações.
+# INSTALL_DIR="$HOME/Applications" mise run install-app instala só para o usuário atual, e
+# OPEN_APP=0 mise run install-app não abre no fim.
+[tasks.install-app]
+description = "Compila e instala o app em /Applications"
+alias = "update-app"
+run = "tools/install_app.sh"
+
+# O .icns é versionado; só rode isto depois de mexer no SVG. Precisa de rsvg-convert.
+[tasks.icon]
+description = "Gera o AppIcon.icns a partir do SVG da logo"
+run = "tools/make_icon.sh"
+
+[tasks.clean]
+description = "Apaga o que foi compilado"
+run = "tools/clean.sh"

@@ -33,14 +33,17 @@ SwiftUI (`apps/macos/`) mostra e comanda. Os dois se falam por uniffi. Cada past
 
 ## Comandos
 
-- `make fixtures`: gera os áudios de teste. Rode uma vez num clone novo, antes dos testes.
-- `make test`: o gate de toda mudança. Junta fmt, clippy, testes Rust e testes Swift.
-- `make verify*`: as provas de bit-perfect. Rode todas quando a mudança toca o caminho do áudio; o uso
-  está no comentário de cada alvo no `Makefile`.
-- `make hw-test`: os testes no device de verdade. Leva uns 4 minutos.
-- `make app`: monta o `.app` sem instalar.
+As tasks são do `mise`, em `mise.toml`, `core/mise.toml` e `apps/macos/mise.toml`. `mise tasks --all`
+lista todas.
 
-**`make verify*`, `make hw-test` e a CLI tocando tomam a saída de áudio do Mac.** Peça ao usuário
+- `mise run fixtures`: gera os áudios de teste. Rode uma vez num clone novo, antes dos testes.
+- `mise run check`: o gate de toda mudança. Junta fmt, clippy, testes Rust e testes Swift.
+- `mise run verify*`: as provas de bit-perfect. Rode todas quando a mudança toca o caminho do áudio; o
+  uso e o porquê de cada uma estão no topo do script dela, em `tools/`.
+- `mise run hw-test`: os testes no device de verdade. Leva uns 4 minutos.
+- `mise run app`: monta o `.app` sem instalar.
+
+**`mise run verify*`, `mise run hw-test` e a CLI tocando tomam a saída de áudio do Mac.** Peça ao usuário
 antes de rodar, com o fone plugado, o volume baixo e o app fechado. O `--info` da CLI não toma nada.
 
 ## Testes

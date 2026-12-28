@@ -19,7 +19,7 @@ pub fn path(name: &str) -> String {
     let path = format!("testdata/{name}");
     assert!(
         std::path::Path::new(&path).exists(),
-        "fixture ausente: {path}\nrode `make fixtures` na raiz do repositório para gerá-la"
+        "fixture ausente: {path}\nrode `mise run fixtures` na raiz do repositório para gerá-la"
     );
     path
 }
