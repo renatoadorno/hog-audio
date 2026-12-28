@@ -2,7 +2,8 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-print-in-tests = true
-max-fn-params-bools = 0
+# Dois `bool` lado a lado trocam de ordem sem o compilador notar; um só, não.
+max-fn-params-bools = 1
 too-many-lines-threshold = 60
 too-many-arguments-threshold = 5
 # Os nomes da API da Apple já dizem de onde vêm (`kAudio…`, `ExtAudioFile…`).
@@ -10,10 +11,10 @@ allowed-wildcard-imports = ["coreaudio_sys"]
 # Nomes próprios, não código: não pedem crase na documentação.
 doc-valid-idents = ["IOProc", "SwiftUI", "MacBook", ".."]
 disallowed-macros = [
-    { path = "std::matches", reason = "use match completo, para a variante nova não passar calada" },
+  { path = "std::matches", reason = "use match completo, para a variante nova não passar calada" },
 ]
 disallowed-methods = [
-    { path = "std::env::var", reason = "o ambiente só é lido na borda" },
-    { path = "std::env::var_os", reason = "o ambiente só é lido na borda" },
-    { path = "std::time::SystemTime::now", reason = "o relógio só é lido na borda" },
+  { path = "std::env::var", reason = "o ambiente só é lido na borda" },
+  { path = "std::env::var_os", reason = "o ambiente só é lido na borda" },
+  { path = "std::time::SystemTime::now", reason = "o relógio só é lido na borda" },
 ]

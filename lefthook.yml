@@ -1,0 +1,55 @@
+# Os hooks do git. `mise run setup` os instala no clone, e eles valem em todas as branches dele.
+#
+# Tudo passa pelo mise, para valerem as versões fixadas no repositório: sem ele, um RUSTUP_TOOLCHAIN
+# do ambiente venceria o Rust do projeto. O PATH acrescenta onde o mise costuma ficar, porque um app
+# que chama o git não herda o PATH do terminal. A versão do lefthook repete a do mise.toml: numa branch
+# que não a tem lá, todo commit seria recusado.
+lefthook: PATH=$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin mise exec lefthook@2.3.3 -- lefthook
+glob_matcher: doublestar
+source_dir: tools/hooks
+
+# Num arquivo que só foi em parte para o index, o lefthook esconde o resto e o devolve no fim. Se o
+# processo for morto antes disso, o arquivo inteiro está no stash "lefthook auto backup":
+# `git restore --source=stash@{0} <arquivo>`.
+#
+# O git não chama este hook em cherry-pick, rebase nem merge sem conflito. O pre-push confere a
+# formatação e o lint do que veio por eles.
+pre-commit:
+  piped: true
+  jobs:
+    # Antes dos outros, que imprimem a linha errada e, com ela, um segredo que esteja ali.
+    - name: segredos
+      run: mise exec -- gitleaks git --staged --redact --no-banner --verbose
+
+    - name: formatação e lint
+      group:
+        parallel: true
+        jobs:
+          - name: toml
+            glob: "**/*.toml"
+            run: mise exec -- taplo fmt --check {staged_files}
+
+          # O cargo confere a crate inteira, como está no disco: um arquivo esquecido fora do commit
+          # passa, e um quebrado fora dele recusa.
+          - name: rust
+            glob: "core/**/*.{rs,toml,lock}"
+            run: mise run //core:fmt-check && mise run //core:lint
+
+          - name: swift
+            root: apps/macos/
+            glob: "**/*.swift"
+            run: mise exec -- swift format lint --strict {staged_files} && mise exec -- swiftlint lint --strict --quiet {staged_files}
+
+commit-msg:
+  jobs:
+    - name: sem crédito a IA
+      script: no_ai_credit.sh
+      runner: bash
+
+# É `script`, e não `run`, porque o lefthook pula o `run` quando o push não traz arquivo novo, como o
+# que só apaga um.
+pre-push:
+  jobs:
+    - name: gate e dependências
+      script: gate.sh
+      runner: bash

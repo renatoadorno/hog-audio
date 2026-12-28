@@ -334,13 +334,21 @@ mais importa e a única que dá para verificar sem plugar um fone.
 
 ## Desenvolvimento
 
-Num clone novo, gere primeiro os arquivos de teste; o áudio não fica no repositório:
+Num clone novo, rode nesta ordem; o áudio não fica no repositório, então os arquivos de teste são
+gerados:
 
 ```
-mise run fixtures    # gera core/testdata/ com o ffmpeg e o afconvert
-mise run check       # formatação, lint e testes, do núcleo e do app
-mise run hw-test     # os testes que ocupam o dispositivo de verdade, em série (tocam tons)
-mise run app         # monta apps/macos/HogAudio.app sem instalar
+mise install --monorepo    # o Rust e as ferramentas de teste, de lint e dos hooks do git
+mise run setup             # instala os hooks do git neste clone
+mise run fixtures          # gera core/testdata/ com o ffmpeg e o afconvert
+mise run check             # formatação, lint e testes, do núcleo e do app
+```
+
+E quando precisar:
+
+```
+mise run hw-test    # os testes que ocupam o dispositivo de verdade, em série (tocam tons)
+mise run app        # monta apps/macos/HogAudio.app sem instalar
 ```
 
 O `mise tasks --all` lista todos os comandos.
@@ -348,6 +356,10 @@ O `mise tasks --all` lista todos os comandos.
 O `mise run check` trata o `clippy -D warnings` como regra obrigatória, não como sugestão: o
 `unsafe` do HAL e do IOProc é onde moram os defeitos mais caros deste projeto. Um teste que
 depende de um arquivo de teste ausente falha e diz qual comando rodar.
+
+Os hooks recusam commit com segredo, formatação errada, aviso de lint ou mensagem que credite uma IA,
+e push que não passe no `mise run check` ou tenha problema numa dependência. Nenhum deles usa o
+dispositivo de áudio.
 
 O IOProc roda numa thread de tempo real: dentro dele só há cópia de memória e operações atômicas,
 nada de alocar, travar ou imprimir. Quem for mexer nesse caminho deve começar pelo comentário no

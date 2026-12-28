@@ -154,11 +154,7 @@ pub fn os_status_text(status: OSStatus) -> String {
         ((value >> 8) & 0xFF) as u8,
         (value & 0xFF) as u8,
     ];
-    #[expect(
-        clippy::redundant_closure_for_method_calls,
-        reason = "passar o método direto muda o código de máquina do player"
-    )]
-    let legible = chars.iter().all(|c| c.is_ascii_graphic());
+    let legible = chars.iter().all(u8::is_ascii_graphic);
     if legible {
         format!("{} ({})", String::from_utf8_lossy(&chars), status)
     } else {

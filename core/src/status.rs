@@ -96,10 +96,6 @@ impl SharedStatus {
         }
     }
 
-    #[expect(
-        clippy::fn_params_excessive_bools,
-        reason = "é o próprio valor que o atômico guarda"
-    )]
     pub fn set_hog_held(&self, held: bool) {
         self.hog_held.store(held, Ordering::Release);
     }
@@ -221,10 +217,6 @@ impl SharedStatus {
         (scalar >= 0.0).then_some(scalar)
     }
 
-    #[expect(
-        clippy::fn_params_excessive_bools,
-        reason = "é o próprio valor que o atômico guarda"
-    )]
     pub fn set_muted(&self, muted: bool) {
         self.muted.store(muted, Ordering::Release);
     }
@@ -273,10 +265,6 @@ impl SharedStatus {
     }
 
     /// Marcada pelo poll quando o device parece perdido; quem confirma e age é o `recover`.
-    #[expect(
-        clippy::fn_params_excessive_bools,
-        reason = "é o próprio valor que o atômico guarda"
-    )]
     pub fn set_device_suspect(&self, suspect: bool) {
         self.device_suspect.store(suspect, Ordering::Release);
     }

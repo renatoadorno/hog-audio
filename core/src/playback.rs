@@ -155,10 +155,6 @@ pub unsafe extern "C" fn io_proc(
 }
 
 impl Playback {
-    #[expect(
-        clippy::fn_params_excessive_bools,
-        reason = "`non_interleaved` é um fato lido do formato do device, não uma opção"
-    )]
     pub fn new(
         capacity_bytes: usize,
         client: &AudioStreamBasicDescription,
