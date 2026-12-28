@@ -63,6 +63,10 @@ fn resolution_text(track: &LoadedTrack) -> String {
     }
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "um rate tem no máximo seis dígitos"
+)]
 fn describe_format(f: &AudioStreamBasicDescription) -> String {
     let kind = if f.mFormatFlags & kAudioFormatFlagIsFloat != 0 {
         "float"
@@ -134,6 +138,10 @@ fn ceiling_notice(mode: OutputMode, ceiling_given: bool) -> Option<String> {
         .then(|| "aviso    : --max-volume não tem efeito no compartilhado".to_string())
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "um rate tem no máximo seis dígitos"
+)]
 fn print_device_report(report: &DeviceReport) {
     println!("rate atual: {} Hz", report.nominal_rate as i64);
 

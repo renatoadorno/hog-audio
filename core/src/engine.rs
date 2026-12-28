@@ -1168,6 +1168,10 @@ impl Engine {
             .as_ref()
             .map(|watch| (watch.device_generation(), volume_generation(watch)));
         let mut hogged = HoggedDevice::with_watch(watch.clone());
+        #[expect(
+            clippy::cast_sign_loss,
+            reason = "só é negativo numa decisão recusada, que `negotiate_on` já devolveu como erro"
+        )]
         let physical = device.physical_formats[decision.physical_format_index as usize];
         let acquired = match mode {
             OutputMode::Exclusive => hogged.acquire(&device, decision.sample_rate, &physical),
@@ -1265,6 +1269,11 @@ impl Engine {
             return Err(PlayFailure::Track(finish_with_error(hogged, error)));
         }
 
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "o rate que o device publica é positivo e tem no máximo seis dígitos"
+        )]
         let ring_bytes = client.mSampleRate as usize * client.mBytesPerFrame as usize * 2;
         self.status
             .set_track_from(source.total_frames(), file_format.sample_rate, from_frame);
@@ -1640,6 +1649,10 @@ fn build_tuning(
         reason = "a semente do dither tem de mudar a cada execução, e só o relógio dá isso aqui"
     )]
     #[expect(
+        clippy::cast_possible_truncation,
+        reason = "os 64 bits baixos dos nanossegundos bastam para uma semente"
+    )]
+    #[expect(
         clippy::map_unwrap_or,
         reason = "a forma com `map_or` muda o código de máquina do player"
     )]
@@ -1675,6 +1688,7 @@ fn produce_direct(
     bytes_per_frame: usize,
 ) {
     let mut chunk = vec![0u8; 64 * 1024];
+    #[expect(clippy::cast_possible_truncation, reason = "o bloco tem 64 KiB")]
     let frames_per_chunk = (chunk.len() / bytes_per_frame) as u32;
     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
         let got = source.read(&mut chunk, frames_per_chunk);
@@ -1706,6 +1720,7 @@ fn produce_tuned(
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
+        #[expect(clippy::cast_possible_truncation, reason = "a constante vale 8192")]
         let got = source.read(&mut raw, TUNED_BLOCK_FRAMES as u32);
         if got == 0 {
             break;
@@ -1879,6 +1894,10 @@ pub(crate) fn begin_apply_volume(
         }));
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "o HAL recebe o volume em `f32`"
+    )]
     match hogged.begin_volume(decision.scalar as f32) {
         Ok(pending) => Ok(VolumeStart::Pending {
             pending,
@@ -1898,6 +1917,10 @@ fn begin_explicit_volume(
     device: &OutputDevice,
     request: &VolumeRequest,
 ) -> Result<VolumeStart, String> {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "o HAL recebe o volume em `f32`"
+    )]
     let scalar = match request.unit {
         VolumeUnit::Percent => request.value as f32,
         VolumeUnit::Decibels => hogged
@@ -1964,6 +1987,11 @@ fn ceiling_not_applied(hogged: &HoggedDevice, current: f32, error: &str) -> Volu
 /// Apoio aos testes que simulam a perda do device sem hardware.
 #[cfg(test)]
 pub(crate) mod testing {
+    #![expect(
+        clippy::cast_possible_truncation,
+        reason = "as contagens destes testes são pequenas"
+    )]
+
     use super::*;
 
     /// Sinais ao vivo que o teste controla, contando as leituras.
@@ -2992,6 +3020,11 @@ mod tests {
 
 #[cfg(test)]
 mod tuning_tests {
+    #![expect(
+        clippy::cast_possible_truncation,
+        reason = "a senoide sai em `f32` de propósito"
+    )]
+
     use super::*;
     use crate::tuning::curve::CurvePoint;
 

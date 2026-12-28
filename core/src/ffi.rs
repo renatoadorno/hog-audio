@@ -5,6 +5,10 @@ use coreaudio_sys::*;
 use std::mem::{MaybeUninit, size_of};
 
 /// O tamanho de `T` no tipo que o Core Audio usa.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "os valores trocados com o Core Audio têm dezenas de bytes"
+)]
 pub(crate) const fn size_of_u32<T>() -> u32 {
     size_of::<T>() as u32
 }

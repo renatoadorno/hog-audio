@@ -107,6 +107,10 @@ impl Processor {
         Ok(())
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a entrega do modo afinado é em `f32`, e o arredondamento faz parte dela"
+    )]
     fn process_channel(&mut self, samples: &mut [f32], channel: usize, frames: usize) {
         for (i, slot) in self.scratch.iter_mut().enumerate() {
             *slot = if i < frames {
@@ -162,6 +166,10 @@ impl Processor {
 
     /// Escoa a cauda para `samples`, que é preenchido inteiro. Depois disto o processador está
     /// zerado e pronto para outra faixa.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a entrega do modo afinado é em `f32`, e o arredondamento faz parte dela"
+    )]
     pub fn drain_tail(&mut self, samples: &mut [f32]) {
         let frames = samples.len() / self.channels;
         for channel in 0..self.channels {
@@ -180,6 +188,7 @@ impl Processor {
 #[cfg(test)]
 mod tests {
     #![expect(
+        clippy::cast_possible_truncation,
         clippy::unreadable_literal,
         reason = "o ruído sai em `f32` de propósito, e as constantes são as do gerador, como publicadas"
     )]

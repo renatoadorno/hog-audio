@@ -130,6 +130,10 @@ impl AudioPlayer {
             return 0;
         }
         let was_empty = self.engine.queue_position().1 == 0;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a fila não chega perto de 2^32 faixas"
+        )]
         let count = self.engine.append_tracks(paths) as u32;
         if was_empty && count > 0 {
             #[expect(
@@ -579,6 +583,10 @@ pub fn probe_track(path: String) -> Result<TrackProbe, PlayerError> {
 #[expect(
     clippy::needless_pass_by_value,
     reason = "o uniffi entrega a `String` por valor"
+)]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a tela recebe o volume em `f32`"
 )]
 pub fn parse_volume_text(text: String) -> Option<f32> {
     let parsed: VolumeRequest = parse_volume(&text);

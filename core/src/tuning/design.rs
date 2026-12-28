@@ -144,6 +144,11 @@ pub fn design(curve: &Curve, sample_rate: f64, taps: usize) -> Result<Fir, Strin
 )]
 fn apply_tail_window(impulse: &mut [f64]) {
     let n = impulse.len();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "é uma fração positiva do tamanho do impulso, e truncar é a intenção"
+    )]
     let tail = (n as f64 * TAIL_WINDOW_FRACTION) as usize;
     if tail < 2 {
         return;

@@ -342,6 +342,10 @@ impl AudioSource {
         // `mDataByteSize` é `UInt32`: um pedido grande demais transbordaria e descreveria um
         // buffer menor do que o que seria escrito.
         let max_frames = u32::MAX / self.client_bytes_per_frame;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "truncar só diminuiria o pedido, que nunca passa do que cabe em `dst`"
+        )]
         let capacity_frames = (dst.len() / self.client_bytes_per_frame as usize) as u32;
         let frames = frames.min(max_frames).min(capacity_frames);
         if frames == 0 {
@@ -381,6 +385,7 @@ impl Drop for AudioSource {
 mod tests {
     #![expect(
         clippy::assert_is_empty,
+        clippy::cast_possible_truncation,
         reason = "as contagens são pequenas, e o `assert!` confere só que há dados"
     )]
 

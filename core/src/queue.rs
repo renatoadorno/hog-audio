@@ -37,6 +37,7 @@ pub fn on_navigate(
         // O primeiro passo decide se há para onde ir; os demais só somam até a última.
         on_next(Some(current), len)?;
         let last = len - 1;
+        #[expect(clippy::cast_sign_loss, reason = "`steps` é positivo neste ramo")]
         return Some(QueueAction::Load(
             current.saturating_add(steps as usize).min(last),
         ));

@@ -155,9 +155,17 @@ impl Quantizer {
             // Complemento de dois na largura da amostra, little-endian. Os bytes do container
             // que sobram ficam nos mais significativos e recebem zero: é o alinhamento baixo,
             // que é o que o Core Audio publica quando não marca `kAudioFormatFlagIsAlignedHigh`.
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "o valor já está arredondado e limitado à faixa da amostra"
+            )]
             let value = limited as i64;
             let slot = &mut dst[i * width..(i + 1) * width];
             slot.fill(0);
+            #[expect(
+                clippy::cast_sign_loss,
+                reason = "a máscara deixa um byte só, sem sinal"
+            )]
             for (b, byte) in slot.iter_mut().take(sample_bytes).enumerate() {
                 *byte = ((value >> (8 * b)) & 0xFF) as u8;
             }

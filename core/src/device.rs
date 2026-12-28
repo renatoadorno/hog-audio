@@ -336,6 +336,11 @@ pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
             continue; // ignora passthrough tipo AC-3
         }
         caps.physical_formats.push(PhysicalFormatDesc {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_possible_wrap,
+                reason = "um device publica dezenas de formatos"
+            )]
             index: physical_formats.len() as i32,
             sample_rate: if f.mSampleRate > 0.0 {
                 f.mSampleRate
@@ -888,6 +893,10 @@ impl HoggedDevice {
     /// inversa publicada pelo HAL não corresponde ao que o device de fato aplica.
     pub fn decibels_to_scalar(&self, decibels: f64) -> Option<f32> {
         let address = property_address(kAudioDevicePropertyVolumeDecibelsToScalar, SCOPE_OUTPUT);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "o HAL recebe e devolve volume em `f32`"
+        )]
         let mut value = decibels as f32;
         let mut size = size_of_u32::<f32>();
         // SAFETY: `address`, `size` e `value` vivem até a chamada voltar, e `size` é o tamanho de

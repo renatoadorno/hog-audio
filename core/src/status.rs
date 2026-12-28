@@ -230,9 +230,17 @@ impl SharedStatus {
             current.map_or(u64::MAX, |index| index as u64),
             Ordering::Release,
         );
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a fila não chega perto de 2^32 faixas"
+        )]
         self.queue_len.store(len as u32, Ordering::Release);
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a fila não chega perto de 2^32 faixas"
+    )]
     pub fn current_index(&self) -> Option<u32> {
         let index = self.current_index.load(Ordering::Acquire);
         (index != u64::MAX).then_some(index as u32)

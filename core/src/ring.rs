@@ -131,6 +131,11 @@ fn round_up_to_power_of_two(n: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::cast_possible_truncation,
+        reason = "a sequência de bytes dá a volta em 256 de propósito"
+    )]
+
     use super::*;
     use std::sync::Arc;
 

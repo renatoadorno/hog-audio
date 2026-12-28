@@ -126,6 +126,10 @@ pub unsafe extern "C" fn io_proc(
         for ch in 0..buffer_count {
             let b = &mut *buffers.add(ch);
             let dst = b.mData.cast::<u8>();
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "o limite de `ch` já veio de um `u32`, o `mNumberBuffers`"
+            )]
             if ch as u32 >= p.channels {
                 std::ptr::write_bytes(dst, 0, b.mDataByteSize as usize);
                 continue;
@@ -174,6 +178,11 @@ impl Playback {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::cast_possible_truncation,
+        reason = "as contagens destes testes são pequenas"
+    )]
+
     use super::*;
 
     /// `AudioBufferList` é de tamanho variável: a struct gerada declara só

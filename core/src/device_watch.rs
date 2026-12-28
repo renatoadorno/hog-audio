@@ -380,6 +380,11 @@ fn listen(object: AudioObjectID, what: Watched, context: *const WatchState) -> R
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::cast_possible_truncation,
+        reason = "as contagens destes testes são pequenas"
+    )]
+
     use super::*;
     use crate::ffi::property_address;
 

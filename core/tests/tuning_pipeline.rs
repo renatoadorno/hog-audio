@@ -5,6 +5,11 @@
 //! sai, compara-se a amplitude — em vez de reusar a FFT que desenhou o filtro. Um erro dentro
 //! dela se esconderia atrás de si mesmo.
 
+#![expect(
+    clippy::cast_possible_truncation,
+    reason = "os índices são pequenos, e a senoide sai em `f32` de propósito"
+)]
+
 use hog_audio::format::SampleType;
 use hog_audio::tuning::curve::{Curve, parse};
 use hog_audio::tuning::design::{DEFAULT_TAPS, design};
