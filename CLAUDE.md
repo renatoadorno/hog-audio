@@ -37,7 +37,7 @@ As tasks são do `mise`, em `mise.toml`, `core/mise.toml` e `apps/macos/mise.tom
 lista todas.
 
 - `mise run fixtures`: gera os áudios de teste. Rode uma vez num clone novo, antes dos testes.
-- `mise run check`: o gate de toda mudança. Junta fmt, clippy, testes Rust e testes Swift.
+- `mise run check`: o gate de toda mudança. Junta formatação, lint e testes, no Rust e no Swift.
 - `mise run verify*`: as provas de bit-perfect. Rode todas quando a mudança toca o caminho do áudio; o
   uso e o porquê de cada uma estão no topo do script dela, em `tools/`.
 - `mise run hw-test`: os testes no device de verdade. Leva uns 4 minutos.
