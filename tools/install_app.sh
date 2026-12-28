@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="$ROOT/apps/macos/HogAudio.app"
-INSTALL_DIR="${HOG_AUDIO_INSTALL_DIR:-/Applications}"
+INSTALL_DIR="${INSTALL_DIR:-/Applications}"
 DEST="$INSTALL_DIR/HogAudio.app"
 OPEN_APP="${OPEN_APP:-1}"
 
@@ -21,7 +21,7 @@ command -v ditto >/dev/null || { echo "falta ditto (incluído no macOS)" >&2; ex
 command -v open >/dev/null || { echo "falta open (incluído no macOS)" >&2; exit 1; }
 
 printf '==> Buildando HogAudio\n'
-make -C "$ROOT" app
+mise -C "$ROOT" run app
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hog-audio-install.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
