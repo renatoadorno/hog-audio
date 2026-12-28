@@ -246,6 +246,7 @@ keep passing these proofs.
 
 ```
 mise run verify core/testdata/t96_24.flac --bits 24
+mise run verify core/testdata/t96_24_ruido.flac --bits 24
 mise run verify-pause core/testdata/t96_24.flac
 mise run verify-volume core/testdata/t96_24.flac
 mise run verify-lossy core/testdata/t44_aac.m4a
@@ -255,7 +256,8 @@ mise run verify-shared core/testdata/t96_24.flac
 
 - **`verify`:** compares, sample by sample, the bytes the player would send to the DAC with the
   PCM that ffmpeg extracts from the same file. ffmpeg is the oracle, an independent
-  implementation. It applies to stereo files at a rate the device supports.
+  implementation. It applies to stereo files at a rate the device supports. `t96_24_ruido.flac` is
+  noise over the whole 24-bit range; the proof is silent, but playing it is playing full-scale noise.
 - **`verify-pause`:** the stream with a pause in the middle comes out identical to the stream
   without one; no byte is lost or repeated.
 - **`verify-volume`:** the recorded samples are identical with the volume at 20% and at 90%; the
