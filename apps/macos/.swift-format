@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "lineLength": 100,
+  "indentation": { "spaces": 4 },
+  "maximumBlankLines": 1,
+  "multiElementCollectionTrailingCommas": true,
+  "respectsExistingLineBreaks": true,
+  "fileScopedDeclarationPrivacy": { "accessLevel": "private" },
+  "orderedImports": { "shouldGroupImports": true, "includeConditionalImports": false },
+  "rules": {
+    "AvoidRetroactiveConformances": true,
+    "DoNotUseSemicolons": true,
+    "FileScopedDeclarationPrivacy": true,
+    "NeverForceUnwrap": true,
+    "NeverUseForceTry": true,
+    "NeverUseImplicitlyUnwrappedOptionals": true,
+    "NoAssignmentInExpressions": true,
+    "NoCasesWithOnlyFallthrough": true,
+    "NoVoidReturnOnFunctionSignature": true,
+    "OneCasePerLine": true,
+    "OneVariableDeclarationPerLine": true,
+    "OrderedImports": true,
+    "ReplaceForEachWithForLoop": true,
+    "UseEarlyExits": true,
+    "UseExplicitNilCheckInConditions": true,
+    "UseShorthandTypeNames": true
+  }
+}

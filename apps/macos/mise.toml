@@ -3,6 +3,15 @@ description = "Gera o módulo Swift da API do core"
 depends = ["//core:build"]
 run = "../../tools/make_bindings.sh"
 
+# As pastas vão por nome para o código gerado, em Sources/HogAudioBindings, ficar de fora.
+[tasks.fmt]
+description = "Formata o Swift"
+run = "swift format --in-place --recursive --parallel Package.swift Sources/HogAudio Sources/HogAudioKit Tests"
+
+[tasks.fmt-check]
+description = "Reprova Swift fora da formatação"
+run = "swift format lint --strict --recursive --parallel Package.swift Sources/HogAudio Sources/HogAudioKit Tests"
+
 [tasks.test]
 description = "Os testes Swift, com o core e os bindings em dia"
 depends = [":bindings"]
