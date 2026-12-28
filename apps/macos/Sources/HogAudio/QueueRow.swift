@@ -18,7 +18,9 @@ struct QueueRow: View {
             thumbnail
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry?.title ?? fallbackName)
-                    .font(.system(.body, design: .rounded, weight: isCurrent ? .semibold : .regular))
+                    .font(
+                        .system(.body, design: .rounded, weight: isCurrent ? .semibold : .regular)
+                    )
                     .lineLimit(1)
                 if let subtitle = entry?.subtitle, !subtitle.isEmpty {
                     Text(subtitle)

@@ -1,7 +1,8 @@
-import Testing
 import Foundation
-@testable import HogAudioKit
 import HogAudioBindings
+import Testing
+
+@testable import HogAudioKit
 
 @Test @MainActor func aEscolhaGuardadaVaiAoCoreAoAbrir() {
     let fake = FakePlayer()
@@ -45,9 +46,10 @@ import HogAudioBindings
     model.toggleOutputMode()
     await model.pendingCommand?.value
 
-    #expect(fake.calls.filter { $0.hasPrefix("modo") } == [
-        "modo compartilhado", "modo exclusivo",
-    ])
+    #expect(
+        fake.calls.filter { $0.hasPrefix("modo") } == [
+            "modo compartilhado", "modo exclusivo",
+        ])
     #expect(preferencia.load() == .exclusive)
 }
 

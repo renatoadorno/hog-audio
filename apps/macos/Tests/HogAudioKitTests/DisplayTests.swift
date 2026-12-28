@@ -1,7 +1,8 @@
-import Testing
 import Foundation
-@testable import HogAudioKit
 import HogAudioBindings
+import Testing
+
+@testable import HogAudioKit
 
 @Test func formataSegundosComoRelogio() {
     #expect(formatTime(0) == "0:00")
@@ -41,11 +42,12 @@ private func snap(
     hogHeld: Bool? = nil
 ) -> Snapshot {
     let held = [.playing, .paused, .finished].contains(state)
-    return Snapshot(state: state, elapsedSeconds: elapsed, totalSeconds: 208.7,
-                    underruns: underruns, volumeScalar: 0.5, muted: false,
-                    currentIndex: current, queueLen: queueLen, queueVersion: 0,
-                    deviceSuspect: false, problemSeq: 0, outputMode: mode,
-                    hogHeld: hogHeld ?? (mode == .exclusive && held))
+    return Snapshot(
+        state: state, elapsedSeconds: elapsed, totalSeconds: 208.7,
+        underruns: underruns, volumeScalar: 0.5, muted: false,
+        currentIndex: current, queueLen: queueLen, queueVersion: 0,
+        deviceSuspect: false, problemSeq: 0, outputMode: mode,
+        hogHeld: hogHeld ?? (mode == .exclusive && held))
 }
 
 @Test func noCompartilhadoOSeloDizCompartilhadoENuncaHogNemBitPerfect() {
@@ -98,11 +100,12 @@ private func snap(
 }
 
 @Test func semFaixaCarregadaNaoDaParaTocar() {
-    let vazio = Snapshot(state: .idle, elapsedSeconds: 0, totalSeconds: 0,
-                         underruns: 0, volumeScalar: 0.5, muted: false,
-                         currentIndex: nil, queueLen: 0, queueVersion: 0,
-                         deviceSuspect: false, problemSeq: 0, outputMode: .exclusive,
-                         hogHeld: false)
+    let vazio = Snapshot(
+        state: .idle, elapsedSeconds: 0, totalSeconds: 0,
+        underruns: 0, volumeScalar: 0.5, muted: false,
+        currentIndex: nil, queueLen: 0, queueVersion: 0,
+        deviceSuspect: false, problemSeq: 0, outputMode: .exclusive,
+        hogHeld: false)
     let d = displayState(snapshot: vazio, metadata: nil, format: nil)
     #expect(!d.canPlay)
     #expect(!d.canPause)

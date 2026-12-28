@@ -189,12 +189,13 @@ public final class PlayerViewModel {
             advancedFinishedIndex = nil
         }
         if !shuttingDown,
-           snapshot.state == .finished,
-           let current = snapshot.currentIndex,
-           current + 1 < snapshot.queueLen,
-           !advancing,
-           transportCommandsInFlight == 0,
-           advancedFinishedIndex != current {
+            snapshot.state == .finished,
+            let current = snapshot.currentIndex,
+            current + 1 < snapshot.queueLen,
+            !advancing,
+            transportCommandsInFlight == 0,
+            advancedFinishedIndex != current
+        {
             advanceFromFinished(index: current)
         }
     }
@@ -712,11 +713,11 @@ public final class PlayerViewModel {
     /// uma escrita ou um comando o hardware ainda tem o valor de antes.
     private func followDeviceVolume(_ snapshot: Snapshot) {
         guard let scalar = snapshot.volumeScalar,
-              snapshot.state == .playing || snapshot.state == .paused,
-              !volumeEditing,
-              !writingVolume,
-              pendingVolume == nil,
-              transportCommandsInFlight == 0
+            snapshot.state == .playing || snapshot.state == .paused,
+            !volumeEditing,
+            !writingVolume,
+            pendingVolume == nil,
+            transportCommandsInFlight == 0
         else { return }
         // A mesma tolerância da confirmação de escrita do engine: abaixo dela é o volume que
         // nós mesmos pedimos, só que ida e volta por `Float`.
@@ -741,7 +742,8 @@ public final class PlayerViewModel {
             try player.shutdown()
         } catch {
             errorMessage = "\(error)"
-            logger.error("falha ao encerrar o player: \(String(describing: error), privacy: .public)")
+            logger.error(
+                "falha ao encerrar o player: \(String(describing: error), privacy: .public)")
         }
     }
 }

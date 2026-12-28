@@ -13,7 +13,8 @@ private final class DropCollector: @unchecked Sendable {
     init(count: Int) { remaining = count }
 
     func finish(url: URL?, failure: String?) -> (urls: [URL], failure: String?)? {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         if let url { urls.append(url) }
         if let failure { failures.append(failure) }
         remaining -= 1
@@ -360,15 +361,18 @@ private struct VolumeControl: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: model.muted || model.volume < 0.01
-                ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .foregroundStyle(Color.hogAccent)
-                .frame(width: 20)
-                .help(model.muted ? "O device está no mudo" : "")
-            Slider(value: Binding(
-                get: { model.volume },
-                set: { model.applyVolume($0) }
-            ), in: 0...1, onEditingChanged: model.setVolumeEditing)
+            Image(
+                systemName: model.muted || model.volume < 0.01
+                    ? "speaker.slash.fill" : "speaker.wave.2.fill"
+            )
+            .foregroundStyle(Color.hogAccent)
+            .frame(width: 20)
+            .help(model.muted ? "O device está no mudo" : "")
+            Slider(
+                value: Binding(
+                    get: { model.volume },
+                    set: { model.applyVolume($0) }
+                ), in: 0...1, onEditingChanged: model.setVolumeEditing)
             Text("\(Int(model.volume * 100))%")
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .foregroundStyle(.secondary)

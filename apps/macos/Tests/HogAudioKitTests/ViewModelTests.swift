@@ -1,7 +1,8 @@
-import Testing
 import Foundation
-@testable import HogAudioKit
 import HogAudioBindings
+import Testing
+
+@testable import HogAudioKit
 
 /// Dublê que registra o que foi chamado. Permite testar a lógica de comando sem tomar o
 /// device de áudio da máquina onde os testes rodam.
@@ -60,8 +61,9 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     var modeFailure: Error?
 
     private func track() -> TrackFormat {
-        TrackFormat(sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, channels: 2,
-                    codec: "flac", deviceName: "Fake", totalSeconds: 10)
+        TrackFormat(
+            sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, channels: 2,
+            codec: "flac", deviceName: "Fake", totalSeconds: 10)
     }
     /// Como no engine, cada entrada nova ganha um id acima de todos os que já existem.
     private func newItem(_ path: String) -> QueueItem {
@@ -69,31 +71,40 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     }
     /// Acrescenta sem mexer na versão da fila: o teste decide quando o model deve reler.
     func append(_ path: String) {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         items.append(newItem(path))
     }
     func appendTracks(paths: [String]) -> UInt32 {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         for path in paths { items.append(newItem(path)) }
-        if currentIndex == nil, !items.isEmpty { currentIndex = 0; state = .loaded }
+        if currentIndex == nil, !items.isEmpty {
+            currentIndex = 0
+            state = .loaded
+        }
         if !paths.isEmpty { queueVersion += 1 }
         return UInt32(paths.count)
     }
     func queueItems() -> [QueueItem] {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         queueReads += 1
         return items
     }
     func selectTrack(index: UInt32) throws -> TrackFormat {
         if selectionDelay > 0 { Thread.sleep(forTimeInterval: selectionDelay) }
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         guard Int(index) < items.count else { throw PlayerError.State(message: "índice inválido") }
-        calls.append("select"); currentIndex = index
+        calls.append("select")
+        currentIndex = index
         if state != .playing { state = .loaded }
         return track()
     }
     func nextTrack() throws -> TrackFormat {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         guard let current = currentIndex, Int(current + 1) < items.count else {
             throw PlayerError.State(message: "fim")
         }
@@ -101,7 +112,8 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         return track()
     }
     func previousTrack() throws -> TrackFormat {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         guard let current = currentIndex, current > 0 else {
             throw PlayerError.State(message: "início")
         }
@@ -110,15 +122,18 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     }
     func advance() throws -> TrackFormat? {
         if advanceDelay > 0 { Thread.sleep(forTimeInterval: advanceDelay) }
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         advances += 1
         guard let current = currentIndex, Int(current + 1) < items.count else { return nil }
-        currentIndex = current + 1; state = .playing
+        currentIndex = current + 1
+        state = .playing
         return track()
     }
     func selectTrackId(id: UInt64) throws -> TrackFormat {
         let index: Int? = {
-            lock.lock(); defer { lock.unlock() }
+            lock.lock()
+            defer { lock.unlock() }
             return items.firstIndex { $0.id == id }
         }()
         guard let index else { throw PlayerError.State(message: "a faixa não está mais na fila") }
@@ -127,16 +142,19 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     /// Como o engine: removida a faixa atual, quem assume a posição é carregado aqui mesmo e
     /// o formato dela volta na resposta.
     func removeTrackId(id: UInt64) throws -> TrackFormat? {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         guard let index = items.firstIndex(where: { $0.id == id }) else {
             throw PlayerError.State(message: "a faixa não está mais na fila")
         }
         calls.append("remove")
         let currentBefore = currentIndex.map(Int.init)
-        items.remove(at: index); queueVersion += 1
+        items.remove(at: index)
+        queueVersion += 1
         if currentBefore == index {
             guard index < items.count else {
-                currentIndex = nil; state = .idle
+                currentIndex = nil
+                state = .idle
                 return nil
             }
             currentIndex = UInt32(index)
@@ -148,12 +166,17 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         return nil
     }
     func clearQueue() {
-        lock.lock(); defer { lock.unlock() }
-        items.removeAll(); currentIndex = nil; state = .idle; queueVersion += 1
+        lock.lock()
+        defer { lock.unlock() }
+        items.removeAll()
+        currentIndex = nil
+        state = .idle
+        queueVersion += 1
     }
     func play() throws {
         lock.lock()
-        calls.append("play"); state = .playing
+        calls.append("play")
+        state = .playing
         if let warning = warningOnPlay {
             problem = warning
             problemSeq += 1
@@ -163,37 +186,44 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         gate?.wait()
     }
     func pause() throws {
-        lock.lock(); defer { lock.unlock() }
-        calls.append("pause"); state = .paused
+        lock.lock()
+        defer { lock.unlock() }
+        calls.append("pause")
+        state = .paused
     }
     func setVolume(scalar: Float) throws {
         if scalar == delayedScalar, volumeDelay > 0 {
             Thread.sleep(forTimeInterval: volumeDelay)
         }
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         volumeWrites += 1
         if let failure = volumeFailure { throw failure }
         appliedVolume = scalar
         actualVolume = scalar
     }
     func snapshot() -> Snapshot {
-        lock.lock(); defer { lock.unlock() }
-        return Snapshot(state: state, elapsedSeconds: elapsed, totalSeconds: 10,
-                         underruns: 0, volumeScalar: actualVolume, muted: muted,
-                         currentIndex: currentIndex, queueLen: UInt32(items.count),
-                         queueVersion: queueVersion, deviceSuspect: deviceSuspect,
-                         problemSeq: problemSeq, outputMode: currentMode,
-                         hogHeld: currentMode == .exclusive
-                             && [.playing, .paused, .finished].contains(state))
+        lock.lock()
+        defer { lock.unlock() }
+        return Snapshot(
+            state: state, elapsedSeconds: elapsed, totalSeconds: 10,
+            underruns: 0, volumeScalar: actualVolume, muted: muted,
+            currentIndex: currentIndex, queueLen: UInt32(items.count),
+            queueVersion: queueVersion, deviceSuspect: deviceSuspect,
+            problemSeq: problemSeq, outputMode: currentMode,
+            hogHeld: currentMode == .exclusive
+                && [.playing, .paused, .finished].contains(state))
     }
     func setOutputMode(mode: OutputMode) throws {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         calls.append("modo \(mode == .shared ? "compartilhado" : "exclusivo")")
         currentMode = mode
         if let failure = modeFailure { throw failure }
     }
     func recover() throws -> Bool {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         calls.append("recover")
         recoveries += 1
         guard deviceSuspect else { return false }
@@ -204,11 +234,13 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         return true
     }
     func lastProblem() -> String? {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         return problem
     }
     func shutdown() {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         calls.append("shutdown")
     }
     // Simula o engine ocupado numa troca de device: `tryQueueItems` desiste em vez de esperar.
@@ -216,13 +248,15 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     var navigations: [Int32] = []
 
     func tryQueueItems() -> [QueueItem]? {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         guard !queueBusy else { return nil }
         queueReads += 1
         return items
     }
     func navigate(steps: Int32) throws -> TrackFormat {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        defer { lock.unlock() }
         navigations.append(steps)
         guard let current = currentIndex, !items.isEmpty else {
             throw PlayerError.State(message: "sem faixa")
@@ -233,8 +267,9 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         return track()
     }
     func lastTimings() -> TransitionTimings {
-        TransitionTimings(openMs: 0, releaseMs: 0, reopenMs: 0, acquireMs: 0,
-                          volumeMs: 0, prefillMs: 0, startMs: 0)
+        TransitionTimings(
+            openMs: 0, releaseMs: 0, reopenMs: 0, acquireMs: 0,
+            volumeMs: 0, prefillMs: 0, startMs: 0)
     }
 }
 

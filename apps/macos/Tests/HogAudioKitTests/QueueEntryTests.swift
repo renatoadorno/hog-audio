@@ -1,8 +1,9 @@
 import CoreGraphics
 import Foundation
 import HogAudioBindings
-@testable import HogAudioKit
 import Testing
+
+@testable import HogAudioKit
 
 private let tags = TrackMetadata(
     title: "Life in Technicolor", artist: "Coldplay",
@@ -15,20 +16,34 @@ private let probe = TrackProbe(
 )
 
 @Test func seloCompactoUsaBitsBarraKilohertz() {
-    #expect(compactQuality(sampleRate: 44100, bitDepth: 24, bitrateKbps: nil, codec: "flac") == "24/44.1")
-    #expect(compactQuality(sampleRate: 96000, bitDepth: 24, bitrateKbps: nil, codec: "flac") == "24/96")
-    #expect(compactQuality(sampleRate: 192_000, bitDepth: 24, bitrateKbps: nil, codec: "flac") == "24/192")
-    #expect(compactQuality(sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, codec: "flac") == "16/44.1")
+    #expect(
+        compactQuality(sampleRate: 44100, bitDepth: 24, bitrateKbps: nil, codec: "flac")
+            == "24/44.1")
+    #expect(
+        compactQuality(sampleRate: 96000, bitDepth: 24, bitrateKbps: nil, codec: "flac") == "24/96")
+    #expect(
+        compactQuality(sampleRate: 192_000, bitDepth: 24, bitrateKbps: nil, codec: "flac")
+            == "24/192")
+    #expect(
+        compactQuality(sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, codec: "flac")
+            == "16/44.1")
 }
 
 @Test func faixaComPerdaMostraCodecEBitrateNoLugarDosBits() {
-    #expect(compactQuality(sampleRate: 48000, bitDepth: nil, bitrateKbps: 339, codec: "aac") == "AAC 339")
-    #expect(qualityDetail(sampleRate: 48000, bitDepth: nil, bitrateKbps: 339, codec: "aac") == "48 kHz · AAC 339 kbps")
+    #expect(
+        compactQuality(sampleRate: 48000, bitDepth: nil, bitrateKbps: 339, codec: "aac")
+            == "AAC 339")
+    #expect(
+        qualityDetail(sampleRate: 48000, bitDepth: nil, bitrateKbps: 339, codec: "aac")
+            == "48 kHz · AAC 339 kbps")
 }
 
 @Test func faixaComPerdaSemBitrateMostraSoOCodec() {
-    #expect(compactQuality(sampleRate: 44100, bitDepth: nil, bitrateKbps: nil, codec: "mp3") == "MP3")
-    #expect(qualityDetail(sampleRate: 44100, bitDepth: nil, bitrateKbps: nil, codec: "mp3") == "44.1 kHz · MP3")
+    #expect(
+        compactQuality(sampleRate: 44100, bitDepth: nil, bitrateKbps: nil, codec: "mp3") == "MP3")
+    #expect(
+        qualityDetail(sampleRate: 44100, bitDepth: nil, bitrateKbps: nil, codec: "mp3")
+            == "44.1 kHz · MP3")
 }
 
 @Test func subtituloJuntaArtistaEAlbumSoQuandoExistem() {

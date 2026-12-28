@@ -12,11 +12,13 @@ public func audioFiles(from urls: [URL]) -> [URL] {
             continue
         }
         if isDirectory.boolValue {
-            guard let enumerator = fileManager.enumerator(
-                at: url,
-                includingPropertiesForKeys: [.isRegularFileKey, .contentTypeKey],
-                options: [.skipsHiddenFiles]
-            ) else { continue }
+            guard
+                let enumerator = fileManager.enumerator(
+                    at: url,
+                    includingPropertiesForKeys: [.isRegularFileKey, .contentTypeKey],
+                    options: [.skipsHiddenFiles]
+                )
+            else { continue }
             for case let child as URL in enumerator {
                 if isAudioFile(child) { result.append(child) }
             }
@@ -30,8 +32,9 @@ public func audioFiles(from urls: [URL]) -> [URL] {
 
 private func isAudioFile(_ url: URL) -> Bool {
     guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .contentTypeKey]),
-          values.isRegularFile == true,
-          let type = values.contentType else {
+        values.isRegularFile == true,
+        let type = values.contentType
+    else {
         return false
     }
     return type.conforms(to: .audio)
