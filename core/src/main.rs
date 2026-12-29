@@ -546,6 +546,8 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
     let mut already_paused = false;
 
     loop {
+        // Antes de ler o ring, como no `io_proc`: depois, o último bloco poderia se perder.
+        let producer_done = playback.producer_done.load(Ordering::Acquire);
         let take = aligned_read_size(
             block_bytes,
             playback.ring.available_to_read(),
@@ -571,7 +573,7 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
             }
             continue;
         }
-        if playback.producer_done.load(Ordering::Acquire) || interrupted() {
+        if producer_done || interrupted() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(2));

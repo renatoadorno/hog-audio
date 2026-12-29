@@ -81,6 +81,10 @@ pub unsafe extern "C" fn io_proc(
         let buffer_count = (*output_data).mNumberBuffers as usize;
         let buffers = (*output_data).mBuffers.as_mut_ptr();
 
+        // Antes de ler o ring, e não depois: a produtora pode gravar o último bloco e terminar entre
+        // as duas coisas, e ele se perderia. Se ela já tinha terminado, a leitura abaixo vê tudo.
+        let producer_done = p.producer_done.load(Ordering::Acquire);
+
         if !p.non_interleaved {
             let b = &mut *buffers;
             let need = b.mDataByteSize as usize;
@@ -93,7 +97,7 @@ pub unsafe extern "C" fn io_proc(
                 // Silêncio é o único preenchimento seguro: lixo de memória enviado ao DAC vira
                 // ruído branco em volume total.
                 std::ptr::write_bytes(dst.as_mut_ptr().add(got), 0, need - got);
-                if p.producer_done.load(Ordering::Acquire) {
+                if producer_done {
                     p.finished.store(true, Ordering::Release);
                 } else {
                     p.status.add_underrun();
@@ -144,7 +148,7 @@ pub unsafe extern "C" fn io_proc(
         }
 
         if got < need {
-            if p.producer_done.load(Ordering::Acquire) {
+            if producer_done {
                 p.finished.store(true, Ordering::Release);
             } else {
                 p.status.add_underrun();
@@ -401,6 +405,53 @@ mod tests {
         assert!(out.iter().all(|&b| b == 0));
         assert!(playback.finished.load(Ordering::Acquire));
         assert_eq!(status.underruns(), 0);
+    }
+
+    /// A produtora grava o último bloco e termina enquanto o callback corre. O fim só pode aparecer
+    /// depois que esse bloco saiu: marcado antes, o player pararia o device com ele ainda no ring.
+    ///
+    /// O pedido grande é o que faz o teste reprovar: o silêncio que o completa ocupa quase todo o
+    /// callback, e é entre a leitura do ring e o fim dele que a produtora tem de cair.
+    #[test]
+    fn o_fim_nao_aparece_com_musica_ainda_no_ring() {
+        const ROUNDS: usize = 60;
+        const LAST_BLOCK: usize = 64;
+        const ASKED: usize = 64 << 10;
+        for non_interleaved in [false, true] {
+            for round in 0..ROUNDS {
+                let status = Arc::new(SharedStatus::new());
+                let client = client_format(4, 2);
+                let playback = Playback::new(ASKED, &client, non_interleaved, status);
+                let started = AtomicBool::new(false);
+                std::thread::scope(|threads| {
+                    threads.spawn(|| {
+                        while !started.load(Ordering::Acquire) {
+                            std::hint::spin_loop();
+                        }
+                        playback.ring.write(&[7u8; LAST_BLOCK]);
+                        playback.producer_done.store(true, Ordering::Release);
+                    });
+                    let mut left = vec![0u8; ASKED / 2];
+                    let mut right = vec![0u8; ASKED / 2];
+                    let mut whole = vec![0u8; ASKED];
+                    while !playback.finished.load(Ordering::Acquire) {
+                        let mut list = if non_interleaved {
+                            SyntheticBufferList::new(&[buffer(&mut left), buffer(&mut right)])
+                        } else {
+                            SyntheticBufferList::new(&[buffer(&mut whole)])
+                        };
+                        call_io_proc(&playback, list.as_mut_ptr());
+                        started.store(true, Ordering::Release);
+                    }
+                });
+
+                assert_eq!(
+                    playback.ring.consumed(),
+                    LAST_BLOCK,
+                    "o último bloco ficou no ring (não intercalado: {non_interleaved}, {round})"
+                );
+            }
+        }
     }
 
     #[test]
