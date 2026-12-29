@@ -29,7 +29,9 @@ pub fn aligned_read_size(requested: usize, available: usize, bytes_per_frame: u3
 /// de duas threads, ou `read` de duas threads, é uso incorreto.
 #[derive(Debug)]
 pub struct RingBuffer {
-    data: UnsafeCell<Box<[u8]>>,
+    /// Uma célula por byte, para nenhuma referência cobrir o buffer inteiro: as duas threads o
+    /// acessam ao mesmo tempo, cada uma na sua região e só por ponteiro.
+    data: Box<[UnsafeCell<u8>]>,
     capacity: usize,
     write_index: AtomicUsize,
     read_index: AtomicUsize,
@@ -45,8 +47,10 @@ unsafe impl Send for RingBuffer {}
 impl RingBuffer {
     pub fn new(capacity_bytes: usize) -> Self {
         let capacity = round_up_to_power_of_two(capacity_bytes);
+        let mut data = Vec::new();
+        data.resize_with(capacity, || UnsafeCell::new(0));
         Self {
-            data: UnsafeCell::new(vec![0u8; capacity].into_boxed_slice()),
+            data: data.into_boxed_slice(),
             capacity,
             write_index: AtomicUsize::new(0),
             read_index: AtomicUsize::new(0),
@@ -83,16 +87,14 @@ impl RingBuffer {
 
         let offset = w & (self.capacity - 1);
         let until_edge = n.min(self.capacity - offset);
-        // SAFETY: só o produtor chama `write`, e os bytes escritos estão além de `write_index`: o
-        // consumidor não os lê até o store abaixo publicá-los. É o que o contrato SPSC garante.
-        //
-        // Limite conhecido: esta referência cobre o buffer inteiro e pode coexistir com a de `read`.
-        // O Rust não permite isso nem quando os bytes acessados são outros. O que resolve é copiar
-        // por ponteiro cru, só na região de cada lado.
-        let data = unsafe { &mut *self.data.get() };
-        data[offset..offset + until_edge].copy_from_slice(&src[..until_edge]);
-        if n > until_edge {
-            data[..n - until_edge].copy_from_slice(&src[until_edge..n]);
+        let (until_end, from_start) = src[..n].split_at(until_edge);
+        // SAFETY: as duas cópias cabem no buffer, porque a primeira para na borda e a segunda leva o
+        // resto de `n`, que não passa do espaço livre. Só o produtor chama `write`, e esses bytes
+        // estão além de `write_index`: o consumidor não os lê até o store abaixo publicá-los. `src`
+        // não se sobrepõe a eles, porque o ring nunca empresta a própria memória.
+        unsafe {
+            std::ptr::copy_nonoverlapping(until_end.as_ptr(), self.byte(offset), until_end.len());
+            std::ptr::copy_nonoverlapping(from_start.as_ptr(), self.byte(0), from_start.len());
         }
 
         self.write_index.store(w + n, Ordering::Release);
@@ -110,17 +112,28 @@ impl RingBuffer {
 
         let offset = r & (self.capacity - 1);
         let until_edge = n.min(self.capacity - offset);
-        // SAFETY: só o consumidor chama `read`, e os bytes lidos já foram publicados pelo produtor,
-        // que não os sobrescreve enquanto `read_index` não avançar. Vale aqui o mesmo limite de
-        // `write`: a referência cobre o buffer inteiro.
-        let data = unsafe { &*self.data.get() };
-        dst[..until_edge].copy_from_slice(&data[offset..offset + until_edge]);
-        if n > until_edge {
-            dst[until_edge..n].copy_from_slice(&data[..n - until_edge]);
+        let (until_end, from_start) = dst[..n].split_at_mut(until_edge);
+        // SAFETY: as duas cópias cabem no buffer pelo mesmo motivo de `write`. Só o consumidor chama
+        // `read`, e esses bytes já foram publicados pelo produtor, que não os sobrescreve enquanto
+        // `read_index` não avançar. `dst` não se sobrepõe a eles, porque o ring nunca empresta a
+        // própria memória.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                self.byte(offset),
+                until_end.as_mut_ptr(),
+                until_end.len(),
+            );
+            std::ptr::copy_nonoverlapping(self.byte(0), from_start.as_mut_ptr(), from_start.len());
         }
 
         self.read_index.store(r + n, Ordering::Release);
         n
+    }
+
+    /// O endereço do byte `offset`, válido até o fim do buffer. Só o endereço: quem o usa responde
+    /// por ficar na região do seu lado.
+    fn byte(&self, offset: usize) -> *mut u8 {
+        UnsafeCell::raw_get(self.data[offset..].as_ptr())
     }
 }
 
@@ -327,15 +340,23 @@ mod tests {
     // As duas threads só copiam, e a conferência fica para o fim: quem lê precisa estar esperando
     // quando o índice é publicado. Blocos pequenos dão muitas publicações, e cada tamanho aqui
     // reprovou o ring com `Relaxed` no lugar do `Release` de `write`. Sem qualquer uma das outras três
-    // barreiras ele passou, no M4 Pro: esta prova não vale para elas.
+    // barreiras ele passou, no M4 Pro: quem as prova é o Miri, em `mise run //core:miri`.
     #[test]
     fn produtor_e_consumidor_concorrentes_preservam_a_sequencia() {
         // Com 25 rodadas, 5 de 100 execuções aprovavam o ring sem a barreira; com 60, nenhuma.
-        const ROUNDS: usize = 60;
+        const ROUNDS: usize = if cfg!(miri) { 1 } else { 60 };
+        // O Miri interpreta cada instrução, e 1 MiB não termina em minutos. O que ele precisa ver é o
+        // ring dando a volta, que é quando a produtora escreve onde o consumidor já leu.
+        const BYTES: usize = if cfg!(miri) { 2 << 10 } else { 1 << 20 };
+        const CASES: &[(usize, usize)] = if cfg!(miri) {
+            &[(256, 16), (256, 100)]
+        } else {
+            &[(4096, 64), (4096, 200), (1 << 16, 128)]
+        };
         const LARGEST_READ: usize = 4096;
-        let enviado = Arc::new(noise(1 << 20));
+        let enviado = Arc::new(noise(BYTES));
 
-        for (capacidade, bloco) in [(4096, 64), (4096, 200), (1 << 16, 128)] {
+        for &(capacidade, bloco) in CASES {
             for _ in 0..ROUNDS {
                 let rb = Arc::new(RingBuffer::new(capacidade));
                 let produtor = {
