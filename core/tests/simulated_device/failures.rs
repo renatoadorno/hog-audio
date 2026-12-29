@@ -336,7 +336,7 @@ fn retomada_que_o_device_recusa_continua_pausada() {
             .expect("parado, a troca só escolhe");
         rig.play(&track);
         rig.mac.listen(1);
-        rig.engine.pause().expect("deveria pausar");
+        rig.pause();
 
         let error = rig.engine.play().expect_err("a retomada deveria falhar");
 

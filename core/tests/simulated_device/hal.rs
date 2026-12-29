@@ -4,11 +4,12 @@
 //! O que o simulador copia do HAL de verdade:
 //! - escrever o hog mode ignora o valor e alterna a posse (`AudioHardware.h`);
 //! - com o hog tomado, a saída padrão do sistema aponta para outro device;
-//! - o volume só existe no escopo de saída;
-//! - ligar o device com um callback nulo dá certo e não chama ninguém (`AudioHardware.h`).
+//! - o volume, a latência e a margem de segurança do device só existem no escopo de saída;
+//! - ligar o device com um callback nulo dá certo e não chama ninguém (`AudioHardware.h`);
+//! - parar o device espera o callback que estiver correndo.
 //!
-//! O que ele não imita: o callback nunca corre ao mesmo tempo que um comando, e parar ou destruir o
-//! callback sempre dá certo.
+//! O que ele não imita: o callback só corre ao mesmo tempo que um comando em `listen_during`, e parar
+//! ou destruir o callback sempre dá certo.
 
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -85,6 +86,13 @@ static WORLD: Mutex<Option<World>> = Mutex::new(None);
 /// todos os testes que o dividirem.
 static LISTENERS: Mutex<Vec<Listener>> = Mutex::new(Vec::new());
 
+/// Segurado enquanto o callback corre.
+static CYCLE: Mutex<()> = Mutex::new(());
+
+pub(crate) fn cycle() -> MutexGuard<'static, ()> {
+    CYCLE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn world() -> MutexGuard<'static, Option<World>> {
     WORLD.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -122,6 +130,17 @@ pub(crate) fn settings() -> Settings {
 
 pub(crate) fn writes() -> Vec<Write> {
     inspect(|world| world.writes.clone())
+}
+
+/// Quantas vezes o device já parou.
+pub(crate) fn stops() -> usize {
+    let mut stops = 0;
+    for write in writes() {
+        if write == Write::Stop {
+            stops += 1;
+        }
+    }
+    stops
 }
 
 pub(crate) fn registered_callbacks() -> usize {
@@ -284,12 +303,21 @@ fn registered(
         .ok_or(ILLEGAL_OPERATION)
 }
 
-/// O seletor pedido, se o HAL o conhecer naquele escopo.
+fn is_device(object: AudioObjectID) -> bool {
+    let guard = world();
+    let devices = guard.as_ref().map_or(&[][..], |world| &world.devices);
+    devices.iter().any(|device| device.id == object)
+}
+
+/// O seletor pedido, se o HAL o conhecer em `object` naquele escopo.
 ///
 /// # Safety
 ///
 /// `address` tem de ser válido até a chamada voltar.
-unsafe fn selector_at(address: *const AudioObjectPropertyAddress) -> Result<u32, OSStatus> {
+unsafe fn selector_at(
+    object: AudioObjectID,
+    address: *const AudioObjectPropertyAddress,
+) -> Result<u32, OSStatus> {
     // SAFETY: é o contrato desta função.
     let AudioObjectPropertyAddress {
         mSelector: selector,
@@ -300,8 +328,14 @@ unsafe fn selector_at(address: *const AudioObjectPropertyAddress) -> Result<u32,
         kAudioDevicePropertyVolumeScalar,
         kAudioDevicePropertyVolumeDecibels,
         kAudioDevicePropertyMute,
+        kAudioDevicePropertySafetyOffset,
+        kAudioDevicePropertyLatency,
     ];
-    if output_only.contains(&selector) && scope != kAudioObjectPropertyScopeOutput {
+    // O stream tem a própria latência, com o mesmo seletor e em qualquer escopo.
+    if output_only.contains(&selector)
+        && scope != kAudioObjectPropertyScopeOutput
+        && is_device(object)
+    {
         return Err(UNKNOWN_PROPERTY);
     }
     Ok(selector)
@@ -329,7 +363,7 @@ unsafe extern "C" fn AudioObjectHasProperty(
     address: *const AudioObjectPropertyAddress,
 ) -> Boolean {
     // SAFETY: `address` é válido até a chamada voltar.
-    match unsafe { selector_at(address) } {
+    match unsafe { selector_at(object, address) } {
         Ok(selector) => Boolean::from(publishes(object, selector)),
         Err(_) => 0,
     }
@@ -342,7 +376,7 @@ unsafe extern "C" fn AudioObjectIsPropertySettable(
     settable: *mut Boolean,
 ) -> OSStatus {
     // SAFETY: `address` é válido até a chamada voltar.
-    let selector = match unsafe { selector_at(address) } {
+    let selector = match unsafe { selector_at(object, address) } {
         Ok(selector) if publishes(object, selector) => selector,
         Ok(_) => return UNKNOWN_PROPERTY,
         Err(status) => return status,
@@ -365,7 +399,7 @@ unsafe extern "C" fn AudioObjectGetPropertyDataSize(
     size: *mut UInt32,
 ) -> OSStatus {
     // SAFETY: `address` é válido até a chamada voltar.
-    let selector = unsafe { selector_at(address) };
+    let selector = unsafe { selector_at(object, address) };
     match selector.and_then(|selector| read(object, selector)) {
         Ok(bytes) => {
             let length = u32::try_from(bytes.len()).expect("uma propriedade tem poucos bytes");
@@ -387,7 +421,7 @@ unsafe extern "C" fn AudioObjectGetPropertyData(
     data: *mut c_void,
 ) -> OSStatus {
     // SAFETY: `address` é válido até a chamada voltar.
-    let selector = unsafe { selector_at(address) };
+    let selector = unsafe { selector_at(object, address) };
     match selector.and_then(|selector| read(object, selector)) {
         Ok(bytes) => {
             let length = u32::try_from(bytes.len()).expect("uma propriedade tem poucos bytes");
@@ -418,7 +452,7 @@ unsafe extern "C" fn AudioObjectSetPropertyData(
     // SAFETY: `address` é válido até a chamada voltar, e `data` aponta para `size` bytes do tipo que o
     // cabeçalho da Apple dá a cada seletor.
     let request = unsafe {
-        selector_at(address).and_then(|selector| match selector {
+        selector_at(object, address).and_then(|selector| match selector {
             kAudioDevicePropertyHogMode => written::<pid_t>(data, size).map(|_| Request::Hog),
             kAudioDevicePropertyNominalSampleRate => written(data, size).map(Request::Rate),
             kAudioStreamPropertyPhysicalFormat => written(data, size).map(Request::PhysicalFormat),
@@ -447,7 +481,7 @@ unsafe extern "C" fn AudioObjectAddPropertyListener(
     context: *mut c_void,
 ) -> OSStatus {
     // SAFETY: `address` é válido até a chamada voltar.
-    let selector = match unsafe { selector_at(address) } {
+    let selector = match unsafe { selector_at(object, address) } {
         Ok(selector) => selector,
         Err(status) => return status,
     };
@@ -526,6 +560,7 @@ extern "C" fn AudioDeviceStart(device: AudioObjectID, id: AudioDeviceIOProcID) -
 
 #[unsafe(no_mangle)]
 extern "C" fn AudioDeviceStop(device: AudioObjectID, id: AudioDeviceIOProcID) -> OSStatus {
+    let _cycle = cycle();
     change_callbacks(device, Write::Stop, |target, callbacks| {
         if id.is_none() {
             return Ok(());

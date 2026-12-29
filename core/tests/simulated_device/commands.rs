@@ -1,15 +1,20 @@
 //! Os comandos do ouvinte no meio da música. O que sai do callback não pode perder nem repetir nada:
 //! juntando os pedaços de antes e de depois do comando, tem de dar a faixa.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
 use hog_audio::api::AudioPlayer;
 use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, CurvePoint};
 use hog_audio::tuning::design::DEFAULT_TAPS;
 
-use crate::device::{CallbackFormat, Device, Sample};
+use crate::device::{CallbackFormat, Device, Fault, Sample};
 use crate::hal;
-use crate::mac::{BLOCK, Pace, Rig, SimulatedMac, assert_same, assert_whole, wait_for_full_ring};
+use crate::mac::{
+    BLOCK, Pace, Rig, SimulatedMac, assert_same, assert_whole, wait_for_full_ring, without_silence,
+};
 use crate::track::{Spec, Track};
 
 const FLOAT_FRAME: usize = 8;
@@ -28,18 +33,111 @@ fn pausar_e_retomar_nao_perde_nem_repete_nada() {
         for blocks in [1, 1, 60, 150] {
             rig.mac.listen(blocks);
             wait_for_full_ring();
-            rig.engine.pause().expect("deveria pausar");
+            rig.pause();
             assert_eq!(rig.engine.state(), PlayerState::Paused);
             assert!(hal::running_callback().is_none(), "o device para de pedir");
             assert_eq!(hal::settings().hogged, mode == OutputMode::Exclusive);
             assert_eq!(hal::registered_callbacks(), 1, "a pausa não solta nada");
+            let delivered = without_silence(&rig.mac.heard(), Sample::Float32);
+            let counted = rig.engine.status().frames_rendered();
+            assert_eq!(
+                delivered.len() as u64 / FLOAT_FRAME as u64,
+                counted,
+                "o silêncio da pausa não move o relógio da tela"
+            );
             rig.engine.play().expect("deveria retomar");
         }
         rig.listen_to_end();
 
-        assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+        let music = track.in_stereo(Sample::Float32);
+        assert_same(&without_silence(&rig.mac.heard(), Sample::Float32), &music);
+        assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
         assert_eq!(rig.engine.status().underruns(), 0);
     }
+}
+
+/// Pausar na última música do ring: o fim já não tem o que tocar, e a faixa acaba ao retomar.
+#[test]
+fn pausar_no_fim_da_faixa_nao_perde_o_ultimo_trecho() {
+    let spec = Spec {
+        frames: BLOCK * 3 + 100,
+        ..Spec::stereo24(48_000, 0)
+    };
+    let track = Track::noise(spec);
+    let rig = Rig::with(Device::headphones());
+    rig.play(&track);
+    rig.mac.listen(4);
+
+    rig.pause();
+    assert_eq!(rig.engine.state(), PlayerState::Paused);
+    let music = track.in_stereo(Sample::Float32);
+    assert_whole(&rig.mac.played(), &music);
+    rig.engine.play().expect("deveria retomar");
+    rig.listen_to_end();
+
+    assert_same(&without_silence(&rig.mac.heard(), Sample::Float32), &music);
+}
+
+/// Um device que sumiu, ou que guarda música demais, não pode travar a pausa. E a tela lê o player dez
+/// vezes por segundo na thread dela: enquanto a pausa espera, essa leitura não pode esperar junto.
+#[test]
+fn a_pausa_tem_teto_e_nao_segura_a_tela() {
+    const LONGER_THAN_ANY_LIMIT: Duration = Duration::from_secs(10);
+    let track = Track::noise(Spec::stereo24(96_000, 10));
+    let mac = SimulatedMac::with(Device::headphones().with_faults(&[Fault::LatencyAbsurd]));
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    player.play().expect("deveria tocar");
+    mac.listen(5);
+
+    let started = Instant::now();
+    let paused = AtomicBool::new(false);
+    std::thread::scope(|threads| {
+        // Daqui em diante ninguém chama o callback: é o device que parou de pedir.
+        threads.spawn(|| {
+            player.pause().expect("deveria pausar");
+            paused.store(true, Ordering::Release);
+        });
+        while player.try_queue_items().is_some() && !paused.load(Ordering::Acquire) {
+            std::thread::yield_now();
+        }
+        let shown = player.snapshot();
+        assert!(!paused.load(Ordering::Acquire), "a leitura esperou a pausa");
+        assert_eq!(shown.state, PlayerState::Playing);
+        while !paused.load(Ordering::Acquire) && started.elapsed() < LONGER_THAN_ANY_LIMIT {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        if !paused.load(Ordering::Acquire) {
+            // Solta a pausa sem teto, para o teste reprovar em vez de travar.
+            mac.listen_during(|| {
+                while !paused.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
+            });
+        }
+    });
+
+    assert!(started.elapsed() < LONGER_THAN_ANY_LIMIT, "sem teto");
+    assert_eq!(player.snapshot().state, PlayerState::Paused);
+    assert!(
+        hal::running_callback().is_none(),
+        "o device para mesmo assim"
+    );
+}
+
+/// O device que não diz quanto guarda recebe uma folga fixa.
+#[test]
+fn sem_ler_a_latencia_o_player_espera_com_folga() {
+    let track = Track::noise(Spec::stereo24(96_000, 3));
+    let rig = Rig::with(Device::headphones().with_faults(&[Fault::LatencyUnreadable]));
+    rig.play(&track);
+    rig.mac.listen(20);
+    rig.pause();
+    rig.engine.play().expect("deveria retomar");
+    rig.listen_to_end();
+
+    let music = track.in_stereo(Sample::Float32);
+    assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
 }
 
 #[test]
@@ -96,7 +194,7 @@ fn trocar_de_modo_na_pausa_retoma_do_frame_seguinte_no_mesmo_volume() {
     let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
     rig.play(&track);
     rig.mac.listen(30);
-    rig.engine.pause().expect("deveria pausar");
+    rig.pause();
 
     rig.engine
         .set_output_mode(OutputMode::Shared)
@@ -107,7 +205,9 @@ fn trocar_de_modo_na_pausa_retoma_do_frame_seguinte_no_mesmo_volume() {
     assert_eq!(hal::settings().volume, Some(0.5));
     rig.listen_to_end();
 
-    assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+    let music = track.in_stereo(Sample::Float32);
+    assert_same(&without_silence(&rig.mac.heard(), Sample::Float32), &music);
+    assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
 }
 
 /// Com o hog tomado, a saída padrão do sistema já é outra: a faixa nova tem de continuar no mesmo
@@ -259,13 +359,12 @@ fn no_modo_afinado_a_cauda_do_filtro_sai_depois_da_faixa() {
 
     let heard = rig.mac.heard();
     let tail = &heard[spec.frames as usize * FLOAT_FRAME..];
-    assert!(
-        tail.iter().any(|&byte| byte != 0),
-        "o fim da faixa foi cortado"
-    );
-    assert!(
-        tail.len() / FLOAT_FRAME >= DEFAULT_TAPS - 1,
-        "a cauda saiu com {} frames",
-        tail.len() / FLOAT_FRAME
-    );
+    let mut sounding = 0;
+    for (at, frame) in tail.chunks(FLOAT_FRAME).enumerate() {
+        if frame.iter().any(|&byte| byte != 0) {
+            sounding = at + 1;
+        }
+    }
+    // Depois da cauda vem o silêncio que a empurra para fora do device, e ele não conta.
+    assert_eq!(sounding, DEFAULT_TAPS - 1, "a cauda foi cortada");
 }

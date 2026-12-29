@@ -895,6 +895,9 @@ impl Engine {
             PlayerState::Paused if holding_shared(&inner) => self.resume_shared(&mut inner)?,
             PlayerState::Paused => match self.live_problem(&inner) {
                 None => {
+                    if let Some(playback) = inner.playback.as_ref() {
+                        playback.end_pause();
+                    }
                     // O device já deveria estar retido neste estado; sem ele, o problema não é o
                     // hardware ter recusado algo, é o player estar num estado que ele mesmo não
                     // sabe mais resolver — por isso `State`, não `Device`.
@@ -940,6 +943,12 @@ impl Engine {
     pub fn pause(&self) -> Result<(), String> {
         let mut inner = self.lock();
         let target = next_state(inner.state, Command::Pause).map_err(|e| e.message.to_string())?;
+        if inner.state == PlayerState::Playing
+            && let (Some(playback), Some(client)) = (inner.playback.as_ref(), inner.client)
+        {
+            playback.begin_pause();
+            wait_for_drain(playback, client.mSampleRate);
+        }
         if let Some(hogged) = inner.hogged.as_mut() {
             hogged.stop();
         }
@@ -1270,6 +1279,7 @@ impl Engine {
             ring_bytes,
             &client,
             non_interleaved,
+            hogged.frames_in_flight(),
             Arc::clone(&self.status),
         ));
 
@@ -1519,6 +1529,31 @@ impl Drop for Engine {
             reason = "o `Drop` não tem a quem devolver o erro"
         )]
         let _ = Self::end_shared_session(&mut inner);
+    }
+}
+
+/// Espera o device tocar o que já recebeu, com o callback mandando silêncio. Se ele sumiu ou parou de
+/// pedir, desiste no prazo: a pausa segura o engine, e não pode travá-lo.
+fn wait_for_drain(playback: &Playback, sample_rate: f64) {
+    use std::time::Duration;
+    /// O silêncio sai em blocos. Se o device guarda pouco mais que um, são três até a música sair.
+    const TIMES_IN_FLIGHT: u32 = 3;
+    const SLACK: Duration = Duration::from_millis(100);
+    const LONGEST: Duration = Duration::from_secs(1);
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "é meio segundo de frames, no máximo"
+    )]
+    let in_flight = playback.frames_in_flight as f64 / sample_rate;
+    let limit = Duration::try_from_secs_f64(in_flight).map_or(LONGEST, |in_flight| {
+        in_flight
+            .saturating_mul(TIMES_IN_FLIGHT)
+            .saturating_add(SLACK)
+            .min(LONGEST)
+    });
+    let started = Instant::now();
+    while !playback.has_drained() && started.elapsed() < limit {
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -2206,7 +2241,7 @@ pub(crate) mod testing {
                 mBitsPerChannel: 32,
                 mReserved: 0,
             };
-            let playback = Playback::new(1 << 20, &client, false, self.status());
+            let playback = Playback::new(1 << 20, &client, false, 0, self.status());
             playback.ring.write(&vec![0u8; WRITTEN as usize * 8]);
             playback.ring.read(&mut vec![0u8; DELIVERED as usize * 8]);
             inner.playback = Some(Arc::new(playback));

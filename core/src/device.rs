@@ -882,6 +882,45 @@ impl HoggedDevice {
         self.stream_format
     }
 
+    /// Dos frames que o callback entrega, quantos o device ainda não tocou, no pior caso: o buffer que
+    /// ele pede adiantado, a margem de segurança, e as latências dele e do stream, que se somam
+    /// (`AudioHardwareBase.h`).
+    pub fn frames_in_flight(&self) -> u64 {
+        /// O que se supõe quando uma das leituras falha. O fone do Mac guarda 15 ms, e as caixas, 28
+        /// (medido em 29/12/2026).
+        const UNKNOWN_SECONDS: f64 = 0.2;
+        /// Acima disto não se espera: o device que guardasse horas nunca deixaria a faixa acabar.
+        const MOST_SECONDS: f64 = 0.5;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "é meio segundo de frames; um rate negativo vira zero"
+        )]
+        let frames_in = |seconds: f64| (self.stream_format.mSampleRate * seconds) as u64;
+
+        let mut total = 0;
+        for (object, selector, scope) in [
+            (
+                self.device_id,
+                kAudioDevicePropertyBufferFrameSize,
+                SCOPE_GLOBAL,
+            ),
+            (
+                self.device_id,
+                kAudioDevicePropertySafetyOffset,
+                SCOPE_OUTPUT,
+            ),
+            (self.device_id, kAudioDevicePropertyLatency, SCOPE_OUTPUT),
+            (self.stream_id, kAudioStreamPropertyLatency, SCOPE_GLOBAL),
+        ] {
+            let Ok(frames) = get_property::<u32>(object, &property_address(selector, scope)) else {
+                return frames_in(UNKNOWN_SECONDS);
+            };
+            total += u64::from(frames);
+        }
+        total.min(frames_in(MOST_SECONDS))
+    }
+
     pub fn virtual_format_locked(&self) -> bool {
         self.virtual_format_locked
     }

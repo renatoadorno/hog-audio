@@ -1,6 +1,7 @@
 //! A faixa sem perda chega ao device byte a byte, do primeiro ao último frame.
 
-use crate::device::{Device, Sample};
+use crate::device::{CallbackFormat, Device, Fault, Sample};
+use crate::hal;
 use crate::mac::{BLOCK, Pace, Rig, assert_same, assert_whole, wait_for_full_ring};
 use crate::track::{Container, Spec, Track};
 
@@ -85,6 +86,51 @@ fn faixa_que_acaba_no_fim_de_um_bloco_chega_inteira() {
     rig.listen_to_end();
 
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+}
+
+/// Quando o callback entrega o último frame, o device ainda guarda uns blocos. Ele só pode parar depois
+/// de tocá-los, caia o fim da faixa onde cair no bloco.
+#[test]
+fn no_fim_o_device_so_para_depois_de_tocar_tudo() {
+    for (device, sample) in [
+        (Device::headphones(), Sample::Float32),
+        (
+            Device::headphones().with_callback_format(CallbackFormat::Float32PerChannel),
+            Sample::Float32,
+        ),
+        (
+            Device::dac().with_callback_format(CallbackFormat::SameAsPhysical),
+            Sample::Int24,
+        ),
+    ] {
+        for extra in [0, 1, 37, BLOCK / 2, BLOCK - 1] {
+            let spec = Spec {
+                frames: BLOCK * 10 + extra,
+                ..Spec::stereo24(96_000, 0)
+            };
+            let track = Track::noise(spec);
+            let rig = Rig::with(device.clone());
+
+            rig.play(&track);
+            rig.listen_to_end();
+
+            assert!(hal::running_callback().is_none(), "o device para no fim");
+            assert_whole(&rig.mac.played(), &track.in_stereo(sample));
+        }
+    }
+}
+
+/// Um device que diz guardar horas de música não segura a faixa seguinte.
+#[test]
+fn latencia_absurda_nao_impede_o_fim_da_faixa() {
+    let track = Track::noise(Spec::stereo24(44_100, 2));
+    let rig = Rig::with(Device::headphones().with_faults(&[Fault::LatencyAbsurd]));
+
+    rig.play(&track);
+    rig.listen_to_end();
+
+    let music = track.in_stereo(Sample::Float32);
+    assert_same(&rig.mac.heard()[..music.len()], &music);
 }
 
 /// A folga entre a produtora e o device: um segundo de música sai sem o device esperar ninguém.

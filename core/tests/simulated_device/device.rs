@@ -7,6 +7,18 @@ use coreaudio_sys::*;
 
 pub(crate) type Format = AudioStreamBasicDescription;
 
+/// Os frames que o device pede por vez: o padrão do macOS.
+pub(crate) const BLOCK: u32 = 512;
+
+// O resto do que o device guarda sem ter tocado, em frames. Cada parcela passa de um bloco: esquecer
+// qualquer uma faz o player parar o device pelo menos um bloco antes da hora.
+const SAFETY_OFFSET: u32 = 600;
+const DEVICE_LATENCY: u32 = 700;
+const STREAM_LATENCY: u32 = 800;
+
+/// Do que o callback entregou, quanto ainda não saiu do device.
+pub(crate) const IN_FLIGHT: u32 = BLOCK + SAFETY_OFFSET + DEVICE_LATENCY + STREAM_LATENCY;
+
 pub(crate) const UNKNOWN_PROPERTY: OSStatus = kAudioHardwareUnknownPropertyError.cast_signed();
 pub(crate) const BAD_OBJECT: OSStatus = kAudioHardwareBadObjectError.cast_signed();
 pub(crate) const ILLEGAL_OPERATION: OSStatus = kAudioHardwareIllegalOperationError.cast_signed();
@@ -125,6 +137,10 @@ pub(crate) enum Fault {
     StartRefused,
     /// O device começa a tocar, mas não volta de uma parada.
     RestartRefused,
+    /// O device não diz a própria latência.
+    LatencyUnreadable,
+    /// O device diz que guarda horas de música.
+    LatencyAbsurd,
 }
 
 /// O que a partida muda e a soltura tem de devolver.
@@ -308,6 +324,7 @@ impl Device {
                 Ok(format_bytes(&physical.format(rate)))
             }
             kAudioStreamPropertyVirtualFormat => Ok(format_bytes(&self.format_for_callback())),
+            kAudioStreamPropertyLatency => Ok(STREAM_LATENCY.to_ne_bytes().to_vec()),
             kAudioStreamPropertyAvailablePhysicalFormats => {
                 let mut out = Vec::new();
                 for &rate in &self.rates {
@@ -349,6 +366,15 @@ impl Device {
                 self.settle_a_little();
                 Ok(self.settings.rate.to_ne_bytes().to_vec())
             }
+            kAudioDevicePropertyBufferFrameSize => Ok(BLOCK.to_ne_bytes().to_vec()),
+            kAudioDevicePropertySafetyOffset => Ok(SAFETY_OFFSET.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyLatency if self.has(Fault::LatencyUnreadable) => {
+                Err(UNKNOWN_PROPERTY)
+            }
+            kAudioDevicePropertyLatency if self.has(Fault::LatencyAbsurd) => {
+                Ok(u32::MAX.to_ne_bytes().to_vec())
+            }
+            kAudioDevicePropertyLatency => Ok(DEVICE_LATENCY.to_ne_bytes().to_vec()),
             kAudioDevicePropertyDeviceIsAlive => Ok(1u32.to_ne_bytes().to_vec()),
             kAudioDevicePropertyHogMode => Ok(self.hog_owner().to_ne_bytes().to_vec()),
             kAudioDevicePropertyVolumeScalar => volume.map(|scalar| scalar.to_ne_bytes().to_vec()),

@@ -3,10 +3,10 @@
 //! O device de verdade chama o callback de tempos em tempos. Aqui quem chama é o teste, e só quando o
 //! ring já tem o bloco pedido ou a produtora acabou. Assim o resultado não depende de quanto a
 //! máquina está ocupada, e todo underrun que aparecer foi pedido. A exceção é quem pede com
-//! `Pace::Now`, que diz no próprio teste por que pode.
+//! `Pace::Now`, que diz no próprio teste por que pode. Na pausa quem gira é outra thread, porque o
+//! player espera o device tocar o que já recebeu.
 
-use std::cell::RefCell;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -15,13 +15,11 @@ use hog_audio::engine::Engine;
 use hog_audio::playback::Playback;
 use hog_audio::transitions::PlayerState;
 
-use crate::device::{Device, Format, Sample};
+pub(crate) use crate::device::BLOCK;
+use crate::device::{Device, Format, IN_FLIGHT, Sample};
 use crate::hal::{self, Callback};
 use crate::isolation::was_checked;
 use crate::track::Track;
-
-/// Os frames que o device pede por vez: o padrão do macOS.
-pub(crate) const BLOCK: u32 = 512;
 
 /// Se o device espera a produtora antes de pedir o bloco.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,9 +30,49 @@ pub(crate) enum Pace {
     Now,
 }
 
+/// O caminho do som depois do callback, sempre intercalado.
+#[derive(Default)]
+struct Sound {
+    /// Tudo o que o callback entregou.
+    heard: Vec<u8>,
+    /// O que saiu do device.
+    played: Vec<u8>,
+    /// O que o device recebeu e ainda não tocou. Quando ele para, isto se perde: é o pior caso, e o
+    /// cabeçalho da Apple não promete outro.
+    inside: Vec<u8>,
+    stops: usize,
+}
+
+impl Sound {
+    fn drop_what_a_stop_cut(&mut self) {
+        let stops = hal::stops();
+        if stops != self.stops {
+            self.inside.clear();
+            self.stops = stops;
+        }
+    }
+
+    /// O device pediu mais um bloco: do que tinha dentro, só o que ele sempre guarda ainda não tocou.
+    fn advance(&mut self, block: &[u8], frame: usize) {
+        self.drop_what_a_stop_cut();
+        let out = self.inside.len().saturating_sub(IN_FLIGHT as usize * frame);
+        self.played.extend(self.inside.drain(..out));
+        self.inside.extend(block);
+        self.heard.extend(block);
+    }
+}
+
+/// Dá o sinal ao cair, para um comando que entra em pânico não deixar o relógio girando.
+struct Done<'a>(&'a AtomicBool);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 pub(crate) struct SimulatedMac {
-    /// O que saiu do callback, sempre intercalado.
-    heard: RefCell<Vec<u8>>,
+    sound: Mutex<Sound>,
     /// O Mac simulado é um só no processo, e o `cargo test` roda vários testes juntos.
     _turn: MutexGuard<'static, ()>,
 }
@@ -49,13 +87,23 @@ impl SimulatedMac {
         let speakers = Device::new("Caixas simuladas", &[48_000.0], &[Sample::Float32]);
         hal::install(vec![device, speakers]);
         Self {
-            heard: RefCell::new(Vec::new()),
+            sound: Mutex::new(Sound::default()),
             _turn: turn,
         }
     }
 
+    fn sound(&self) -> MutexGuard<'_, Sound> {
+        self.sound.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// O que saiu do callback.
     pub(crate) fn heard(&self) -> Vec<u8> {
-        self.heard.borrow().clone()
+        self.sound().heard.clone()
+    }
+
+    /// O que saiu do device: sem o que ele ainda guardava quando parou.
+    pub(crate) fn played(&self) -> Vec<u8> {
+        self.sound().played.clone()
     }
 
     pub(crate) fn listen(&self, blocks: u32) {
@@ -66,22 +114,49 @@ impl SimulatedMac {
 
     /// Um pedido do device: `frames` por canal.
     pub(crate) fn request(&self, frames: u32, pace: Pace) {
-        let (callback, format) =
-            hal::running_callback().expect("o device está parado e não pede nada");
+        assert!(
+            self.request_if_running(frames, pace),
+            "o device está parado e não pede nada"
+        );
+    }
+
+    fn request_if_running(&self, frames: u32, pace: Pace) -> bool {
+        let _cycle = hal::cycle();
+        let Some((callback, format)) = hal::running_callback() else {
+            return false;
+        };
         if pace == Pace::Ready {
             wait_for_music(&callback, frames);
         }
         let buffers = call_io_proc(&callback, &format, frames);
-        let mut heard = self.heard.borrow_mut();
-        let [left, right] = &buffers[..] else {
-            heard.extend(&buffers[0]);
-            return;
-        };
         let sample = format.mBytesPerFrame as usize;
+        let [left, right] = &buffers[..] else {
+            self.sound().advance(&buffers[0], sample);
+            return true;
+        };
+        let mut block = Vec::with_capacity(left.len() * 2);
         for (left, right) in left.chunks(sample).zip(right.chunks(sample)) {
-            heard.extend(left);
-            heard.extend(right);
+            block.extend(left);
+            block.extend(right);
         }
+        self.sound().advance(&block, sample * 2);
+        true
+    }
+
+    /// Corre `command` com o device pedindo blocos noutra thread, como o de verdade faz.
+    pub(crate) fn listen_during<T>(&self, command: impl FnOnce() -> T) -> T {
+        /// Só para o silêncio de uma pausa não passar de uns poucos blocos.
+        const BETWEEN_BLOCKS: Duration = Duration::from_micros(200);
+        let done = AtomicBool::new(false);
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                while !done.load(Ordering::Acquire) && self.request_if_running(BLOCK, Pace::Ready) {
+                    std::thread::sleep(BETWEEN_BLOCKS);
+                }
+            });
+            let _done = Done(&done);
+            command()
+        })
     }
 
     /// Toca até `finished`, que é consultado a cada bloco, como a interface faz com o player.
@@ -213,6 +288,12 @@ impl Rig {
         self.engine.play().expect("a faixa deveria tocar");
     }
 
+    pub(crate) fn pause(&self) {
+        self.mac
+            .listen_during(|| self.engine.pause())
+            .expect("deveria pausar");
+    }
+
     pub(crate) fn listen_to_end(&self) {
         self.mac.listen_until(|| {
             self.engine.poll_finished();
@@ -234,14 +315,29 @@ pub(crate) fn assert_same(heard: &[u8], music: &[u8]) {
     );
 }
 
-/// A música inteira e, depois dela, só o silêncio que completa o último bloco.
+/// A música inteira e, depois dela, só silêncio: o que completa o último bloco e o que empurra a
+/// música para fora do device.
 pub(crate) fn assert_whole(heard: &[u8], music: &[u8]) {
-    const LARGEST_BLOCK: usize = BLOCK as usize * 8;
+    const LARGEST_FRAME: usize = 8;
+    const MOST_SILENCE: usize = (IN_FLIGHT + 2 * BLOCK) as usize * LARGEST_FRAME;
     let (sound, rest) = heard.split_at(music.len().min(heard.len()));
     assert_same(sound, music);
     assert!(
-        rest.len() <= LARGEST_BLOCK && rest.iter().all(|&byte| byte == 0),
+        rest.len() <= MOST_SILENCE && rest.iter().all(|&byte| byte == 0),
         "saíram {} bytes depois do fim da música",
         rest.len()
     );
+}
+
+/// `sound` sem os frames mudos, que é o que uma pausa põe no meio da música. Só serve para faixas de
+/// ruído, que não têm nenhum.
+pub(crate) fn without_silence(sound: &[u8], sample: Sample) -> Vec<u8> {
+    let frame = sample.bytes() as usize * 2;
+    let mut music = Vec::with_capacity(sound.len());
+    for frame in sound.chunks(frame) {
+        if frame.iter().any(|&byte| byte != 0) {
+            music.extend(frame);
+        }
+    }
+    music
 }
