@@ -491,6 +491,10 @@ fn run() -> i32 {
     }
 
     let by_user = interrupted();
+    let early_end = engine.early_end();
+    if let Some(problem) = &early_end {
+        eprintln!("erro: {problem}");
+    }
     let underruns = engine.status().underruns();
     if underruns > 0 {
         println!("aviso    : {underruns} falhas de alimentação do buffer");
@@ -512,6 +516,9 @@ fn run() -> i32 {
         OutputMode::Exclusive => println!("fim      : device restaurado"),
         // O rate só volta se o device ainda estiver no que o player pôs.
         OutputMode::Shared => println!("fim      : device solto"),
+    }
+    if early_end.is_some() {
+        return 1;
     }
     if by_user { 130 } else { 0 }
 }
@@ -580,12 +587,17 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
     }
 
     println!("dump     : {frames_written} frames em {path}");
+    // Interrompido, o dump é parcial de qualquer jeito, e a produtora pode ter lido adiante dele.
+    let early_end = playback.early_end.get().filter(|_| !interrupted());
+    if let Some(problem) = early_end {
+        eprintln!("erro: {problem}");
+    }
 
     if let Err(error) = engine.shutdown() {
         eprintln!("aviso    : {error}");
         return 1;
     }
-    0
+    i32::from(early_end.is_some())
 }
 
 #[cfg(test)]

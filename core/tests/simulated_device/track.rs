@@ -15,6 +15,8 @@ pub(crate) enum Container {
     Alac,
     Aiff,
     Caf,
+    /// Com perda: as amostras que saem não são as do teste.
+    Aac,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -83,6 +85,7 @@ impl Track {
             Container::Alac => ("m4a", "m4af", "alac".to_string()),
             Container::Aiff => ("aiff", "AIFF", format!("BEI{bits}")),
             Container::Caf => ("caf", "caff", format!("LEI{bits}")),
+            Container::Aac => ("m4a", "m4af", "aac".to_string()),
         };
         let path = new_path(extension);
         let converted = Command::new("/usr/bin/afconvert")
@@ -103,9 +106,28 @@ impl Track {
         self.path.to_str().expect("o caminho do teste é UTF-8")
     }
 
+    pub(crate) fn file_name(&self) -> &str {
+        let name = self.path.file_name().and_then(|name| name.to_str());
+        name.expect("o caminho do teste é UTF-8")
+    }
+
     /// Põe o arquivo de `other` no lugar do desta faixa, sem mudar o caminho.
     pub(crate) fn overwrite_file_with(&self, other: &Track) {
         std::fs::copy(&other.path, &self.path).expect("trocar o arquivo da faixa");
+    }
+
+    /// Estraga o arquivo a partir de `part`, de 0 a 1: um defeito de disco ou um download ruim.
+    pub(crate) fn damage_file(&self, part: f64, damage: impl FnOnce(&mut Vec<u8>, usize)) {
+        let mut bytes = std::fs::read(&self.path).expect("ler a faixa");
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_precision_loss,
+            clippy::cast_sign_loss,
+            reason = "o arquivo tem poucos MB, e o ponto não precisa ser exato"
+        )]
+        let at = (bytes.len() as f64 * part) as usize;
+        damage(&mut bytes, at);
+        std::fs::write(&self.path, bytes).expect("gravar a faixa danificada");
     }
 
     /// Os bytes que um device estéreo tem de receber, com cada amostra guardada como `sample`. Mono

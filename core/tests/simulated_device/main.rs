@@ -10,6 +10,7 @@ mod device;
 mod devices;
 mod failures;
 mod hal;
+mod incomplete;
 mod isolation;
 mod mac;
 mod track;

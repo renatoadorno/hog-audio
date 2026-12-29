@@ -220,6 +220,9 @@ struct EngineInner {
     /// O id da próxima entrada. Só cresce: um id nunca volta, nem depois de limpar a fila.
     next_queue_id: u64,
     current_index: Option<usize>,
+    /// A entrada da faixa carregada. O índice não serve para achá-la: numa remoção ele já aponta para
+    /// outra enquanto a antiga ainda toca. `None` fora da fila, como na CLI.
+    loaded_entry: Option<u64>,
     /// Os listeners do device retido e a geração do device já examinada pelo poll.
     watch: Option<Arc<WatchState>>,
     watch_seen: u64,
@@ -270,6 +273,7 @@ impl Engine {
                 queue: Vec::new(),
                 next_queue_id: 1,
                 current_index: None,
+                loaded_entry: None,
                 watch: None,
                 watch_seen: 0,
                 volume_seen: 0,
@@ -535,9 +539,13 @@ impl Engine {
         self.lock().queue.get(index).map(|entry| entry.path.clone())
     }
 
+    /// Depois de carregar a faixa de `index`.
     pub(crate) fn set_current_index(&self, index: Option<usize>) {
         let mut inner = self.lock();
         inner.current_index = index;
+        inner.loaded_entry = index
+            .and_then(|index| inner.queue.get(index))
+            .map(|entry| entry.id);
         self.status.set_queue_state(index, inner.queue.len());
     }
 
@@ -1021,9 +1029,29 @@ impl Engine {
             }
             inner.state = PlayerState::Finished;
             self.status.set_state(PlayerState::Finished);
+            self.report_early_end(&mut inner);
         }
         self.watch_device(&mut inner);
         self.watch_volume(&mut inner);
+    }
+
+    /// A faixa que acabou antes da hora fica marcada na fila, e a tela avisa.
+    fn report_early_end(&self, inner: &mut EngineInner) {
+        let Some(warning) = early_end(inner) else {
+            return;
+        };
+        for entry in &mut inner.queue {
+            if inner.loaded_entry == Some(entry.id) {
+                entry.failure = Some(warning.clone());
+                self.status.bump_queue_version();
+            }
+        }
+        self.status.publish_problem(warning);
+    }
+
+    /// O aviso da faixa que acabou de acabar antes da hora.
+    pub fn early_end(&self) -> Option<String> {
+        early_end(&self.lock())
     }
 
     pub fn shutdown(&self) -> Result<(), String> {
@@ -1305,7 +1333,7 @@ impl Engine {
             let device_bytes_per_frame = client.mBytesPerFrame as usize;
             let channels = client.mChannelsPerFrame as usize;
             std::thread::spawn(move || {
-                match tuned {
+                let produced = match tuned {
                     None => produce_direct(&mut source, &playback, &stop, device_bytes_per_frame),
                     Some((processor, quantizer)) => produce_tuned(
                         &mut source,
@@ -1319,6 +1347,11 @@ impl Engine {
                             device_bytes_per_frame,
                         },
                     ),
+                };
+                // Parada a pedido, a leitura também fica pela metade. Aí ninguém lê o aviso: ele só vale
+                // na faixa que tocou até o fim.
+                if let Some(warning) = source.early_end(produced.err().as_deref()) {
+                    playback.early_end.get_or_init(|| warning);
                 }
                 playback
                     .producer_done
@@ -1562,6 +1595,19 @@ fn holding_shared(inner: &EngineInner) -> bool {
     inner.hogged.as_ref().is_some_and(HoggedDevice::is_shared)
 }
 
+/// `None` também quando a faixa já saiu da fila: o aviso não interessa a mais ninguém.
+fn early_end(inner: &EngineInner) -> Option<String> {
+    if inner.state != PlayerState::Finished {
+        return None;
+    }
+    if let Some(id) = inner.loaded_entry
+        && !inner.queue.iter().any(|entry| entry.id == id)
+    {
+        return None;
+    }
+    inner.playback.as_ref()?.early_end.get().cloned()
+}
+
 /// Onde a próxima partida começa. Só a faixa carregada guarda posição: tocar de novo depois do
 /// fim recomeça do zero.
 fn start_position(inner: &EngineInner) -> u64 {
@@ -1697,51 +1743,60 @@ fn write_all_to_ring(playback: &Playback, stop: &AtomicBool, bytes: &[u8]) -> bo
     true
 }
 
-/// Modo bit-perfect: do decodificador para o ring, sem tocar em nenhum byte.
+/// Modo bit-perfect: do decodificador para o ring, sem tocar em nenhum byte. `Err` quando a leitura
+/// falha no meio.
 fn produce_direct(
     source: &mut AudioSource,
     playback: &Playback,
     stop: &AtomicBool,
     bytes_per_frame: usize,
-) {
+) -> Result<(), String> {
     let mut chunk = vec![0u8; 64 * 1024];
     #[expect(clippy::cast_possible_truncation, reason = "o bloco tem 64 KiB")]
     let frames_per_chunk = (chunk.len() / bytes_per_frame) as u32;
     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-        let got = source.read(&mut chunk, frames_per_chunk);
+        let got = source.read(&mut chunk, frames_per_chunk)?;
         if got == 0 {
             break;
         }
         let bytes = got as usize * bytes_per_frame;
         if !write_all_to_ring(playback, stop, &chunk[..bytes]) {
-            return;
+            break;
         }
     }
+    Ok(())
 }
 
-/// Modo afinado: decodificador em float32, filtro, volta ao formato do device, ring.
+/// Modo afinado: decodificador em float32, filtro, volta ao formato do device, ring. `Err` quando a
+/// leitura, o filtro ou a volta ao formato falha no meio.
 fn produce_tuned(
     source: &mut AudioSource,
     playback: &Playback,
     stop: &AtomicBool,
     status: &SharedStatus,
     mut production: TunedProduction,
-) {
+) -> Result<(), String> {
     let channels = production.channels;
     let mut raw = vec![0u8; TUNED_BLOCK_FRAMES * channels * 4];
     let mut samples = vec![0f32; TUNED_BLOCK_FRAMES * channels];
     let mut out = vec![0u8; TUNED_BLOCK_FRAMES * production.device_bytes_per_frame];
     let mut published_clips = 0u64;
+    let mut read = Ok(());
 
     loop {
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
-            return;
+            return Ok(());
         }
         #[expect(clippy::cast_possible_truncation, reason = "a constante vale 8192")]
-        let got = source.read(&mut raw, TUNED_BLOCK_FRAMES as u32);
-        if got == 0 {
-            break;
-        }
+        let got = match source.read(&mut raw, TUNED_BLOCK_FRAMES as u32) {
+            Ok(0) => break,
+            Ok(got) => got,
+            // O filtro ainda responde às últimas amostras que chegaram: a cauda sai antes do erro.
+            Err(error) => {
+                read = Err(error);
+                break;
+            }
+        };
         let count = got as usize * channels;
         decode_float32(&raw[..count * 4], &mut samples[..count]);
 
@@ -1751,8 +1806,8 @@ fn produce_tuned(
             &mut production,
             &mut samples[..count],
             &mut out,
-        ) {
-            return;
+        )? {
+            return Ok(());
         }
         published_clips = publish_clips(status, &production, published_clips);
     }
@@ -1765,15 +1820,14 @@ fn produce_tuned(
         let frames = (tail - drained).min(TUNED_BLOCK_FRAMES);
         let count = frames * channels;
         production.processor.drain_tail(&mut samples[..count]);
-        let Ok(bytes) = production.quantizer.write(&samples[..count], &mut out) else {
-            return;
-        };
+        let bytes = production.quantizer.write(&samples[..count], &mut out)?;
         if !write_all_to_ring(playback, stop, &out[..bytes]) {
-            return;
+            return Ok(());
         }
         drained += frames;
     }
     publish_clips(status, &production, published_clips);
+    read
 }
 
 fn decode_float32(raw: &[u8], samples: &mut [f32]) {
@@ -1783,20 +1837,17 @@ fn decode_float32(raw: &[u8], samples: &mut [f32]) {
     }
 }
 
+/// Devolve `false` se a parada foi pedida no meio, como `write_all_to_ring`.
 fn filter_and_write(
     playback: &Playback,
     stop: &AtomicBool,
     production: &mut TunedProduction,
     samples: &mut [f32],
     out: &mut [u8],
-) -> bool {
-    if production.processor.process(samples).is_err() {
-        return false;
-    }
-    let Ok(bytes) = production.quantizer.write(samples, out) else {
-        return false;
-    };
-    write_all_to_ring(playback, stop, &out[..bytes])
+) -> Result<bool, String> {
+    production.processor.process(samples)?;
+    let bytes = production.quantizer.write(samples, out)?;
+    Ok(write_all_to_ring(playback, stop, &out[..bytes]))
 }
 
 fn publish_clips(status: &SharedStatus, production: &TunedProduction, published: u64) -> u64 {
@@ -2432,6 +2483,45 @@ mod tests {
         assert!(engine.remove_queue_entry(7).is_err());
         assert_eq!(engine.queue_entries(), before);
         assert_eq!(engine.status().queue_version(), version);
+    }
+
+    /// Uma fila de duas faixas com a primeira tocando, e a produtora já sabendo que ela veio curta.
+    fn engine_with_a_short_track() -> Engine {
+        let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Playing);
+        engine.append_tracks(vec!["/tmp/a.flac".to_string(), "/tmp/b.flac".to_string()]);
+        engine.set_current_index(Some(0));
+        let playback = engine.lock().playback.clone().expect("playback de teste");
+        playback.early_end.get_or_init(|| "veio curta".to_string());
+        engine
+    }
+
+    #[test]
+    fn a_faixa_curta_so_e_marcada_quando_o_som_acaba() {
+        let engine = engine_with_a_short_track();
+        engine.poll_finished();
+        assert_eq!(engine.failed_tracks(), [false, false], "ainda toca");
+        assert_eq!(engine.early_end(), None);
+        let version = engine.status().queue_version();
+
+        engine.force_finished_for_test();
+
+        assert_eq!(engine.failed_tracks(), [true, false]);
+        assert_eq!(engine.status().problem().as_deref(), Some("veio curta"));
+        assert_ne!(engine.status().queue_version(), version, "a tela relê");
+    }
+
+    /// Entre a remoção e a carga da seguinte, o índice atual já é o da outra faixa.
+    #[test]
+    fn a_faixa_curta_que_saiu_da_fila_nao_marca_a_que_ficou_no_lugar() {
+        let engine = engine_with_a_short_track();
+        engine.remove_queue_entry(0).expect("a faixa está na fila");
+        assert_eq!(engine.queue_position(), (Some(0), 1));
+
+        engine.force_finished_for_test();
+
+        assert_eq!(engine.failed_tracks(), [false]);
+        assert_eq!(engine.status().problem(), None);
+        assert_eq!(engine.early_end(), None);
     }
 
     #[test]
@@ -3147,6 +3237,51 @@ mod tuning_tests {
         assert_eq!(processor.clipped(), 0, "a curva saturou o fundo de escala");
         let pico = samples.iter().fold(0.0f32, |max, &v| max.max(v.abs()));
         assert!(pico <= 0.55, "pico de {pico} acima do sinal de entrada");
+    }
+
+    /// Cada um devolve o motivo, que é o que vira aviso. Calados, a faixa acabaria no meio como se
+    /// tivesse chegado ao fim.
+    #[test]
+    fn filtro_ou_quantizador_que_para_no_meio_diz_por_que() {
+        let client = client_float32(2);
+        let flat = curve(&[(20.0, 0.0), (20000.0, 0.0)]);
+        let tune = || build_tuning(&flat, &client).expect("deveria montar");
+        let fir = design(&flat, 48000.0, DEFAULT_TAPS).expect("deveria desenhar");
+        let small_blocks = Processor::new(&fir, 2, 100).expect("deveria montar");
+
+        for (production, reason) in [
+            (
+                TunedProduction {
+                    processor: small_blocks,
+                    quantizer: tune().1,
+                    channels: 2,
+                    device_bytes_per_frame: 8,
+                },
+                "excede o máximo",
+            ),
+            (
+                TunedProduction {
+                    processor: tune().0,
+                    quantizer: tune().1,
+                    channels: 2,
+                    device_bytes_per_frame: 1,
+                },
+                "não comporta",
+            ),
+        ] {
+            let path = crate::fixtures::path("t44_16.flac");
+            let mut source = AudioSource::open(&path).expect("abrir");
+            source.set_client_format(&client).expect("formato");
+            let status = Arc::new(SharedStatus::new());
+            let playback = Playback::new(1 << 20, &client, false, 0, Arc::clone(&status));
+            let running = AtomicBool::new(false);
+
+            let produced = produce_tuned(&mut source, &playback, &running, &status, production);
+
+            let error = produced.expect_err("deveria parar com o motivo");
+            assert!(error.contains(reason), "{error}");
+            assert_eq!(playback.ring.available_to_read(), 0, "{reason}");
+        }
     }
 
     #[test]

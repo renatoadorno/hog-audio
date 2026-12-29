@@ -237,6 +237,9 @@ impl AudioPlayer {
         let _command = self.command_lock();
         self.ensure_running()?;
         self.engine.reset_timings();
+        // A partida da próxima faixa apaga o aviso da que acabou, e a tela só o mostraria por uns
+        // décimos de segundo. Por isso ele sai de novo depois dela.
+        let early_end = self.engine.early_end();
         let (current, len) = self.engine.queue_position();
         let Some(current) = current else {
             return Ok(None);
@@ -248,7 +251,12 @@ impl AudioPlayer {
                 return Ok(None);
             };
             match self.load_queue_index(index, true, false) {
-                Ok(track) => return Ok(Some(track)),
+                Ok(track) => {
+                    if let Some(warning) = early_end {
+                        self.engine.status().publish_problem(warning);
+                    }
+                    return Ok(Some(track));
+                }
                 Err(PlayerError::Load { .. }) => from = index.saturating_add(1),
                 Err(error) => return Err(error),
             }

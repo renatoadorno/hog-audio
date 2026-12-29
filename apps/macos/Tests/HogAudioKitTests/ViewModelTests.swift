@@ -57,6 +57,8 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     // voltar.
     var warningOnPlay: String?
     var playGate: DispatchSemaphore?
+    // O engine republica o aviso da faixa que acabou antes da hora depois de começar a seguinte.
+    var problemAgainOnAdvance = false
     // O modo escolhido, como o engine guarda: muda mesmo quando a troca falha.
     var currentMode: OutputMode = .exclusive
     var modeFailure: Error?
@@ -129,6 +131,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         guard let current = currentIndex, Int(current + 1) < items.count else { return nil }
         currentIndex = current + 1
         state = .playing
+        if problemAgainOnAdvance { problemSeq += 1 }
         return track()
     }
     func selectTrackId(id: UInt64) throws -> TrackFormat {
@@ -710,6 +713,26 @@ private func playingWithVolume(_ volume: Float?) -> (PlayerViewModel, FakePlayer
     portao.signal()
     await model.pendingCommand?.value
     #expect(model.errorMessage == "o volume voltou ao teto")
+}
+
+@Test @MainActor func avisoDaFaixaCurtaContinuaNaTelaDepoisDoAutoAvanco() async {
+    let fake = FakePlayer()
+    fake.items = makeItems(["/tmp/a.flac", "/tmp/b.flac"])
+    fake.currentIndex = 0
+    fake.state = .playing
+    let model = PlayerViewModel(player: fake)
+
+    fake.state = .finished
+    fake.problem = "a.flac veio curta"
+    fake.problemSeq = 1
+    fake.problemAgainOnAdvance = true
+    model.refresh()
+    #expect(model.errorMessage == "a.flac veio curta")
+    await model.pendingCommand?.value
+
+    #expect(fake.advances == 1)
+    #expect(model.currentIndex == 1)
+    #expect(model.errorMessage == "a.flac veio curta")
 }
 
 @Test @MainActor func problemaDeAntesDeAbrirNaoAparece() {

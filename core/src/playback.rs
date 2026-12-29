@@ -6,8 +6,8 @@
 //! intermitentes, que não aparecem em teste.
 
 use std::cell::UnsafeCell;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use coreaudio_sys::*;
 
@@ -19,6 +19,9 @@ use crate::status::SharedStatus;
 pub struct Playback {
     pub ring: RingBuffer,
     pub producer_done: AtomicBool,
+    /// O aviso da faixa que acabou antes da hora. A produtora o grava antes de `producer_done`, e o
+    /// callback nunca o toca.
+    pub early_end: OnceLock<String>,
     pub finished: AtomicBool,
     /// O player quer pausar: o callback manda silêncio e não toca no ring, para a música continuar do
     /// frame seguinte.
@@ -201,6 +204,7 @@ impl Playback {
         Self {
             ring: RingBuffer::new(capacity_bytes),
             producer_done: AtomicBool::new(false),
+            early_end: OnceLock::new(),
             finished: AtomicBool::new(false),
             pausing: AtomicBool::new(false),
             drained: AtomicBool::new(false),

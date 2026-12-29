@@ -10,10 +10,13 @@ use crate::format::{FileFormat, Resolution};
 #[derive(Debug)]
 pub struct AudioSource {
     file: ExtAudioFileRef,
+    file_name: String,
     format: FileFormat,
     total_frames: i64,
     codec_name: String,
     client_bytes_per_frame: u32,
+    /// O frame do arquivo que a próxima leitura entrega.
+    position: i64,
 }
 
 // SAFETY: o `ExtAudioFileRef` é um ponteiro opaco, que o Rust trata como não enviável por precaução.
@@ -103,6 +106,32 @@ fn classify(format_id: u32, flags: u32, bits_per_channel: u32) -> Result<Kind, S
         "{codec_name}: sem profundidade de bits e fora dos codecs com perda suportados \
          (AAC-LC e MP3)"
     ))
+}
+
+/// Quantos frames a leitura que parou em `reached` deixou de entregar. `None` quando nenhum, ou quando
+/// a duração declarada não serve de prova.
+fn missing_frames(resolution: Resolution, total: i64, reached: i64) -> Option<i64> {
+    match resolution {
+        Resolution::Lossless { .. } => (reached < total).then_some(total - reached),
+        Resolution::Lossy { .. } => None,
+    }
+}
+
+/// "0,02 s" ou "3:45". Um defeito pode tirar poucos milésimos, e por isso os centésimos.
+fn duration_text(seconds: f64) -> String {
+    if seconds < 0.01 {
+        return "menos de 0,01 s".to_string();
+    }
+    if seconds < 60.0 {
+        return format!("{seconds:.2} s").replace('.', ",");
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "é a duração de uma faixa, e já passou de zero"
+    )]
+    let seconds = seconds as u64;
+    format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
 /// Bit/s em kbps, arredondado. Zero vira `None`: a tela mostra só o codec, nunca "0 kbps".
@@ -235,8 +264,10 @@ impl AudioSource {
             ));
         }
 
+        let file_name = std::path::Path::new(path).file_name().unwrap_or_default();
         Ok(Self {
             file,
+            file_name: file_name.to_string_lossy().into_owned(),
             format: FileFormat {
                 sample_rate: asbd.mSampleRate,
                 resolution,
@@ -245,6 +276,7 @@ impl AudioSource {
             total_frames,
             codec_name,
             client_bytes_per_frame: 0,
+            position: 0,
         })
     }
 
@@ -331,13 +363,38 @@ impl AudioSource {
                 "o decodificador posicionou a faixa no frame {position}, e não em {frame}"
             ));
         }
+        self.position = frame;
         Ok(())
     }
 
+    /// O aviso de que a leitura acabou antes da hora, com o motivo quando ela falhou. `None` quando a
+    /// faixa saiu inteira ou quando não há com o que comparar: a duração da faixa com perda pode ser
+    /// estimada, e há arquivo que não declara nenhuma.
+    pub fn early_end(&self, failure: Option<&str>) -> Option<String> {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+        )]
+        let time = |frames: i64| duration_text(frames as f64 / self.format.sample_rate);
+        if let Some(failure) = failure {
+            return Some(format!(
+                "“{}” parou em {}: {failure}",
+                self.file_name,
+                time(self.position)
+            ));
+        }
+        let missing = missing_frames(self.format.resolution, self.total_frames, self.position)?;
+        Some(format!(
+            "“{}” tocou com {} a menos do que declara: o arquivo pode estar danificado",
+            self.file_name,
+            time(missing)
+        ))
+    }
+
     /// Lê até `frames` para dentro de `dst`. Devolve quantos frames leu; 0 significa fim.
-    pub fn read(&mut self, dst: &mut [u8], frames: u32) -> u32 {
+    pub fn read(&mut self, dst: &mut [u8], frames: u32) -> Result<u32, String> {
         if self.client_bytes_per_frame == 0 {
-            return 0; // set_client_format ainda não rodou
+            return Err("o formato de entrega ainda não foi escolhido".to_string());
         }
         // `mDataByteSize` é `UInt32`: um pedido grande demais transbordaria e descreveria um
         // buffer menor do que o que seria escrito.
@@ -349,7 +406,7 @@ impl AudioSource {
         let capacity_frames = (dst.len() / self.client_bytes_per_frame as usize) as u32;
         let frames = frames.min(max_frames).min(capacity_frames);
         if frames == 0 {
-            return 0;
+            return Ok(0);
         }
 
         let mut list = AudioBufferList {
@@ -366,9 +423,13 @@ impl AudioSource {
         // `set_client_format`. `self.file` fica aberto até o `Drop`.
         let status = unsafe { ExtAudioFileRead(self.file, &raw mut frames_read, &raw mut list) };
         if status != 0 {
-            return 0;
+            return Err(format!(
+                "o decodificador falhou: {}",
+                os_status_text(status)
+            ));
         }
-        frames_read
+        self.position += i64::from(frames_read);
+        Ok(frames_read)
     }
 }
 
@@ -435,7 +496,7 @@ mod tests {
         let mut all = Vec::new();
         let mut block = vec![0u8; 4096 * bytes_per_frame];
         loop {
-            let frames = source.read(&mut block, 4096) as usize;
+            let frames = source.read(&mut block, 4096).expect("ler") as usize;
             if frames == 0 {
                 return all;
             }
@@ -509,6 +570,56 @@ mod tests {
             source.seek(total).is_ok(),
             "o fim exato é uma posição válida"
         );
+    }
+
+    #[test]
+    fn so_falta_frame_na_faixa_sem_perda_que_declara_a_duracao() {
+        let lossless = Resolution::Lossless { bits: 16 };
+        let lossy = Resolution::Lossy { bitrate_kbps: None };
+
+        assert_eq!(missing_frames(lossless, 1_000, 1_000), None);
+        assert_eq!(missing_frames(lossless, 1_000, 999), Some(1));
+        assert_eq!(missing_frames(lossless, 1_000, 0), Some(1_000));
+        // Mais do que o declarado: nada faltou.
+        assert_eq!(missing_frames(lossless, 1_000, 1_001), None);
+        // Um FLAC pode não declarar a duração, e ela chega como 0.
+        assert_eq!(missing_frames(lossless, 0, 1_000), None);
+        assert_eq!(missing_frames(lossy, 1_000, 10), None);
+    }
+
+    #[test]
+    fn o_tempo_que_faltou_se_le_do_milesimo_ao_minuto() {
+        assert_eq!(duration_text(0.0001), "menos de 0,01 s");
+        assert_eq!(duration_text(0.023), "0,02 s");
+        assert_eq!(duration_text(4.1), "4,10 s");
+        assert_eq!(duration_text(65.9), "1:05");
+        assert_eq!(duration_text(3_600.0), "60:00");
+    }
+
+    /// Nenhuma fixture íntegra pode ser dada como incompleta, do início ou do meio.
+    #[test]
+    fn arquivo_integro_nao_tem_o_que_avisar() {
+        for name in [
+            "t44_16.flac",
+            "t48_16_mono.flac",
+            "t44_alac.m4a",
+            "t44_aac.m4a",
+            "t44_mp3.mp3",
+        ] {
+            for start in [None, Some(100_003)] {
+                let (mut source, bytes_per_frame) = opened_at(name, start);
+                read_to_end(&mut source, bytes_per_frame);
+
+                assert_eq!(source.early_end(None), None, "{name}, de {start:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ler_antes_de_escolher_o_formato_e_erro_e_nao_fim() {
+        let mut source = AudioSource::open(&crate::fixtures::path("t44_16.flac")).expect("abrir");
+
+        assert!(source.read(&mut [0; 64], 8).is_err());
     }
 
     #[test]
