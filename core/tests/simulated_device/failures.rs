@@ -1,0 +1,349 @@
+//! Os pontos em que a partida pode falhar depois de mexer no device. Ele volta a ser como era, e o
+//! erro chega a quem apertou o Play.
+//!
+//! Fora do alcance daqui ficam as falhas do decodificador de verdade: ele não aceita um formato para
+//! entregar outro, nem posiciona no frame errado.
+
+use hog_audio::engine::Engine;
+use hog_audio::output_mode::OutputMode;
+use hog_audio::transitions::PlayerState;
+use hog_audio::tuning::curve::{Curve, CurvePoint};
+use hog_audio::volume::{VolumeRequest, VolumeUnit};
+
+use crate::device::{Device, Fault, Format, Sample};
+use crate::hal::{self, Write};
+use crate::mac::{Rig, playback_leftovers};
+use crate::track::{Spec, Track};
+
+const BOTH_MODES: [OutputMode; 2] = [OutputMode::Exclusive, OutputMode::Shared];
+
+/// Um device que a faixa de 96 kHz e 24 bits obriga a mudar. O exclusivo mexe em tudo: rate, formato
+/// e volume, que começa acima do teto. O compartilhado só negocia o formato em uso, e por isso fica
+/// com o fone, em que muda só o rate.
+fn device_for(mode: OutputMode) -> Device {
+    let device = match mode {
+        OutputMode::Exclusive => Device::dac(),
+        OutputMode::Shared => Device::headphones(),
+    };
+    device.with_volume(Some(0.9))
+}
+
+/// Maior que o ring: a produtora ainda está trabalhando quando a partida falha.
+fn track_96_24() -> Track {
+    Track::noise(Spec::stereo24(96_000, 35))
+}
+
+/// O Play falha com `reason`, e o device fica como se ninguém o tivesse tocado. `prepare` corre com a
+/// faixa já carregada.
+fn start_fails(mode: OutputMode, device: Device, prepare: impl Fn(&Engine), reason: &str) {
+    let track = track_96_24();
+    let rig = Rig::with(device);
+    rig.engine
+        .set_output_mode(mode)
+        .expect("parado, a troca só escolhe");
+    rig.engine.load(track.path()).expect("deveria carregar");
+    prepare(&rig.engine);
+    play_fails_and_gives_back(&rig, reason);
+}
+
+fn play_fails_and_gives_back(rig: &Rig, reason: &str) {
+    let before = hal::settings();
+
+    let error = rig.engine.play().expect_err("a partida deveria falhar");
+
+    assert!(error.contains(reason), "o motivo se perdeu: {error}");
+    assert_eq!(hal::settings(), before, "{reason}: device alterado");
+    assert_eq!(hal::registered_callbacks(), 0, "{reason}");
+    assert!(!rig.engine.status().hog_held(), "{reason}");
+    assert_ne!(rig.engine.state(), PlayerState::Playing, "{reason}");
+    assert_eq!(playback_leftovers(&rig.engine), 0, "{reason}");
+}
+
+fn fault_stops_the_start(mode: OutputMode, fault: Fault, reason: &str) {
+    let device = device_for(mode).with_faults(&[fault]);
+    start_fails(mode, device, |_| {}, reason);
+}
+
+fn request(value: f64, unit: VolumeUnit) -> VolumeRequest {
+    VolumeRequest {
+        valid: true,
+        unit,
+        value,
+        reason: String::new(),
+    }
+}
+
+fn half_volume() -> VolumeRequest {
+    request(0.5, VolumeUnit::Percent)
+}
+
+/// Escrever num device que é de outro app mexeria no áudio dele.
+#[test]
+fn device_em_uso_por_outro_app_nao_recebe_nenhuma_escrita() {
+    for mode in BOTH_MODES {
+        let track = track_96_24();
+        let rig = Rig::with(device_for(mode));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.engine.load(track.path()).expect("deveria carregar");
+        // Depois da carga: antes dela, a saída padrão já seria outra, e o player nem chegaria aqui.
+        hal::take_by_other_app();
+
+        let error = rig.engine.play().expect_err("a partida deveria falhar");
+
+        assert!(error.contains("em uso exclusivo por"), "{error}");
+        assert_eq!(hal::writes(), [], "{mode:?}");
+    }
+}
+
+#[test]
+fn hog_que_o_device_nao_da_ao_player_impede_a_partida() {
+    for (fault, reason) in [
+        (
+            Fault::HogRefused,
+            "não consegui tomar o device em modo exclusivo",
+        ),
+        (Fault::HogIgnored, "o device não confirmou o modo exclusivo"),
+        (Fault::HogWonByOtherApp, "em uso exclusivo por"),
+    ] {
+        fault_stops_the_start(OutputMode::Exclusive, fault, reason);
+    }
+}
+
+#[test]
+fn device_que_recusa_o_rate_e_devolvido() {
+    for mode in BOTH_MODES {
+        fault_stops_the_start(mode, Fault::RateRefused, "o device recusou o sample rate");
+    }
+}
+
+/// `noErr` não prova que a troca valeu: sem a conferência, a música sairia no rate errado. Espera os
+/// 2 s que a partida dá ao device.
+#[test]
+fn device_que_aceita_o_rate_e_nao_o_assume_e_recusado() {
+    let reason = "o device não assumiu o sample rate pedido";
+    fault_stops_the_start(OutputMode::Exclusive, Fault::RateIgnored, reason);
+}
+
+/// À parte do exclusivo, para as duas esperas de 2 s correrem juntas.
+#[test]
+fn no_compartilhado_o_rate_que_nao_pega_tambem_e_recusado() {
+    let reason = "o device não assumiu o sample rate pedido";
+    fault_stops_the_start(OutputMode::Shared, Fault::RateIgnored, reason);
+}
+
+#[test]
+fn device_que_recusa_ou_esconde_o_formato_e_devolvido() {
+    for (mode, fault, reason) in [
+        (
+            OutputMode::Exclusive,
+            Fault::PhysicalFormatRefused,
+            "o device recusou o formato físico",
+        ),
+        (
+            OutputMode::Exclusive,
+            Fault::PhysicalFormatUnreadable,
+            "não consegui ler o estado final do device",
+        ),
+        (
+            OutputMode::Shared,
+            Fault::PhysicalFormatUnreadable,
+            "o formato físico do device não é o que a negociação escolheu",
+        ),
+        (
+            OutputMode::Exclusive,
+            Fault::CallbackFormatUnreadable,
+            "não consegui ler o formato que o device vai entregar ao callback",
+        ),
+        (
+            OutputMode::Shared,
+            Fault::CallbackFormatUnreadable,
+            "não consegui ler o formato que o device vai entregar ao callback",
+        ),
+    ] {
+        fault_stops_the_start(mode, fault, reason);
+    }
+}
+
+/// O que alimentaria o device com ruído: cada formato aqui passa pela aquisição e é barrado depois.
+#[test]
+fn formato_de_callback_que_nao_da_para_alimentar_e_recusado() {
+    let compressed = Format {
+        mFormatID: coreaudio_sys::kAudioFormatAC3,
+        ..Sample::Float32.format(96_000.0)
+    };
+    let ambiguous = Format {
+        mBitsPerChannel: 20,
+        ..Sample::Int24.format(96_000.0)
+    };
+    for mode in BOTH_MODES {
+        for (format, reason) in [
+            (compressed, "o device não está em PCM linear"),
+            (ambiguous, "formato de entrega inconsistente"),
+            (
+                Sample::Float32.format(-1.0),
+                "o decodificador recusou o formato de entrega",
+            ),
+        ] {
+            let device = device_for(mode).with_surprise_format(format);
+            start_fails(mode, device, |_| {}, reason);
+        }
+    }
+}
+
+/// O pedido explícito de volume é garantia: sem cumpri-lo, não toca.
+#[test]
+fn volume_pedido_que_o_device_nao_cumpre_impede_a_partida() {
+    for mode in BOTH_MODES {
+        for (fault, reason) in [
+            (
+                Fault::VolumeFixed,
+                "o volume deste device não é ajustável por software",
+            ),
+            (
+                Fault::VolumeUnreadable,
+                "não consegui ler o volume atual para poder restaurá-lo",
+            ),
+            (Fault::VolumeIgnored, "o device não assumiu o volume pedido"),
+        ] {
+            let device = device_for(mode).with_faults(&[fault]);
+            let ask = |engine: &Engine| engine.set_requested_volume(Some(half_volume()), 0.5);
+            start_fails(mode, device, ask, reason);
+        }
+    }
+}
+
+#[test]
+fn volume_que_o_device_nao_tem_como_receber_impede_a_partida() {
+    for mode in BOTH_MODES {
+        for (volume, wanted, reason) in [
+            (
+                None,
+                half_volume(),
+                "este device não expõe controle de volume",
+            ),
+            (
+                Some(0.9),
+                request(-20.0, VolumeUnit::Decibels),
+                "este device não converte decibéis",
+            ),
+        ] {
+            let device = device_for(mode).with_volume(volume);
+            let ask = |engine: &Engine| engine.set_requested_volume(Some(wanted.clone()), 0.5);
+            start_fails(mode, device, ask, reason);
+        }
+    }
+}
+
+#[test]
+fn afinacao_que_nao_se_monta_devolve_o_device() {
+    let double = Format {
+        mBitsPerChannel: 64,
+        mBytesPerFrame: 16,
+        mBytesPerPacket: 16,
+        ..Sample::Float32.format(96_000.0)
+    };
+    let flat = [20.0, 20_000.0].map(|hz| CurvePoint { hz, db: 0.0 });
+    let curve = Curve::from_points(flat.to_vec()).expect("a curva é válida");
+    for mode in BOTH_MODES {
+        let device = device_for(mode).with_surprise_format(double);
+        let tune = |engine: &Engine| engine.set_tuning(Some(curve.clone()));
+        start_fails(mode, device, tune, "float de 64 bits não é suportado");
+    }
+}
+
+/// A posição valia para o arquivo da carga; no Play, o arquivo é outro, mais curto.
+#[test]
+fn posicao_alem_do_fim_do_arquivo_devolve_o_device() {
+    for mode in BOTH_MODES {
+        let long = track_96_24();
+        let short = Track::noise(Spec::stereo24(96_000, 2));
+        let rig = Rig::with(device_for(mode));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.engine.load(long.path()).expect("deveria carregar");
+        rig.engine
+            .set_start_frame(90_000)
+            .expect("a posição cabe na faixa da carga");
+        long.overwrite_file_with(&short);
+
+        play_fails_and_gives_back(&rig, "fica fora da faixa");
+    }
+}
+
+#[test]
+fn callback_que_o_device_nao_aceita_devolve_o_device() {
+    for mode in BOTH_MODES {
+        for (fault, reason) in [
+            (
+                Fault::CallbackRefused,
+                "não consegui registrar o callback de áudio",
+            ),
+            (Fault::StartRefused, "não consegui iniciar a reprodução"),
+        ] {
+            fault_stops_the_start(mode, fault, reason);
+        }
+    }
+}
+
+/// Os dois erros chegam juntos: o da partida e o do device que não voltou ao que era.
+#[test]
+fn falha_na_volta_nao_esconde_a_falha_da_partida() {
+    let track = track_96_24();
+    let faults = [Fault::StartRefused, Fault::OriginalFormatRefused];
+    let rig = Rig::with(device_for(OutputMode::Exclusive).with_faults(&faults));
+    rig.engine.load(track.path()).expect("deveria carregar");
+
+    let error = rig.engine.play().expect_err("a partida deveria falhar");
+
+    assert!(
+        error.contains("não consegui iniciar a reprodução"),
+        "{error}"
+    );
+    assert!(
+        error.contains("não consegui devolver o formato físico original"),
+        "{error}"
+    );
+    assert!(!hal::settings().hogged, "o hog é solto mesmo assim");
+}
+
+/// Depois que o device some, nada mais pode ser escrito nele.
+#[test]
+fn device_que_some_na_partida_nao_recebe_mais_nada() {
+    let track = track_96_24();
+    let device = device_for(OutputMode::Exclusive).with_faults(&[Fault::GoneOnVolume]);
+    let rig = Rig::with(device);
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig.engine.set_requested_volume(Some(half_volume()), 0.5);
+
+    let error = rig.engine.play().expect_err("a partida deveria falhar");
+
+    assert!(error.contains("o device de saída sumiu"), "{error}");
+    assert_eq!(hal::writes().last(), Some(&Write::Volume(0.5)));
+    assert!(!rig.engine.status().hog_held());
+}
+
+/// Um device que não volta da pausa não pode deixar a tela dizendo que toca.
+#[test]
+fn retomada_que_o_device_recusa_continua_pausada() {
+    for mode in BOTH_MODES {
+        let track = track_96_24();
+        let rig = Rig::with(device_for(mode).with_faults(&[Fault::RestartRefused]));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.mac.listen(1);
+        rig.engine.pause().expect("deveria pausar");
+
+        let error = rig.engine.play().expect_err("a retomada deveria falhar");
+
+        assert!(
+            error.contains("não consegui retomar a reprodução"),
+            "{error}"
+        );
+        assert_eq!(rig.engine.state(), PlayerState::Paused, "{mode:?}");
+    }
+}

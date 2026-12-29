@@ -1,0 +1,544 @@
+//! Um device de saída simulado: o que ele publica, como está ajustado e os defeitos que tem.
+
+use std::ffi::CString;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use coreaudio_sys::*;
+
+pub(crate) type Format = AudioStreamBasicDescription;
+
+pub(crate) const UNKNOWN_PROPERTY: OSStatus = kAudioHardwareUnknownPropertyError.cast_signed();
+pub(crate) const BAD_OBJECT: OSStatus = kAudioHardwareBadObjectError.cast_signed();
+pub(crate) const ILLEGAL_OPERATION: OSStatus = kAudioHardwareIllegalOperationError.cast_signed();
+const UNSUPPORTED_FORMAT: OSStatus = kAudioDeviceUnsupportedFormatError.cast_signed();
+
+/// Como o device guarda cada amostra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sample {
+    Int16,
+    Int24,
+    /// 24 bits na parte baixa de um container de 32.
+    Int24In32,
+    Int32,
+    Float32,
+}
+
+impl Sample {
+    const ALL: [Self; 5] = [
+        Self::Int16,
+        Self::Int24,
+        Self::Int24In32,
+        Self::Int32,
+        Self::Float32,
+    ];
+
+    pub(crate) fn bits(self) -> u32 {
+        match self {
+            Sample::Int16 => 16,
+            Sample::Int24 | Sample::Int24In32 => 24,
+            Sample::Int32 | Sample::Float32 => 32,
+        }
+    }
+
+    pub(crate) fn bytes(self) -> u32 {
+        match self {
+            Sample::Int16 => 2,
+            Sample::Int24 => 3,
+            Sample::Int24In32 | Sample::Int32 | Sample::Float32 => 4,
+        }
+    }
+
+    fn flags(self) -> u32 {
+        match self {
+            Sample::Int16 | Sample::Int24 | Sample::Int32 => {
+                kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
+            }
+            Sample::Int24In32 => kAudioFormatFlagIsSignedInteger,
+            Sample::Float32 => kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+        }
+    }
+
+    /// Estéreo intercalado, com esta amostra.
+    pub(crate) fn format(self, rate: f64) -> Format {
+        const CHANNELS: u32 = 2;
+        let frame = self.bytes() * CHANNELS;
+        Format {
+            mSampleRate: rate,
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: self.flags(),
+            mBytesPerPacket: frame,
+            mFramesPerPacket: 1,
+            mBytesPerFrame: frame,
+            mChannelsPerFrame: CHANNELS,
+            mBitsPerChannel: self.bits(),
+            mReserved: 0,
+        }
+    }
+
+    pub(crate) fn of(format: &Format) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|sample| same_format(&sample.format(format.mSampleRate), format))
+    }
+}
+
+/// O formato em que o device conversa com o callback.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum CallbackFormat {
+    /// O do HAL para um formato misturável, inclusive o do fone do Mac.
+    Float32,
+    /// Um buffer por canal.
+    Float32PerChannel,
+    /// O do HAL para um formato não misturável.
+    SameAsPhysical,
+}
+
+/// Um defeito do device. Os que escondem o formato só valem depois da primeira escrita: é quando a
+/// partida passa a ter o que devolver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    /// Outro app ganha o hog na mesma hora: `noErr`, e o dono é ele.
+    HogWonByOtherApp,
+    HogRefused,
+    /// `noErr`, e o hog continua sem dono.
+    HogIgnored,
+    RateRefused,
+    /// `noErr`, e o rate continua o mesmo.
+    RateIgnored,
+    /// O rate e o formato físico só mudam algumas leituras depois do `noErr`, como no HAL.
+    SettlesLate,
+    PhysicalFormatRefused,
+    PhysicalFormatUnreadable,
+    /// O formato físico de antes do player não é aceito de volta.
+    OriginalFormatRefused,
+    CallbackFormatUnreadable,
+    /// O volume existe, mas só se ajusta no próprio aparelho.
+    VolumeFixed,
+    VolumeUnreadable,
+    /// `noErr`, e o volume continua o mesmo.
+    VolumeIgnored,
+    /// O mesmo, só na primeira escrita: o que o HAL faz logo depois de reconfigurar o formato.
+    FirstVolumeIgnored,
+    /// O device some na hora em que o volume é escrito.
+    GoneOnVolume,
+    CallbackRefused,
+    StartRefused,
+    /// O device começa a tocar, mas não volta de uma parada.
+    RestartRefused,
+}
+
+/// O que a partida muda e a soltura tem de devolver.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Settings {
+    pub(crate) rate: f64,
+    pub(crate) physical: Sample,
+    pub(crate) volume: Option<f32>,
+    /// O player tem o device só para si.
+    pub(crate) hogged: bool,
+}
+
+/// O rate e o formato que o device aceitou e ainda não mostra.
+#[derive(Clone, Copy, Debug)]
+struct Upcoming {
+    rate: f64,
+    physical: Sample,
+    reads_left: u32,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Device {
+    pub(crate) id: AudioObjectID,
+    pub(crate) stream: AudioObjectID,
+    settings: Settings,
+    upcoming: Option<Upcoming>,
+    name: &'static str,
+    rates: Vec<f64>,
+    samples: Vec<Sample>,
+    callback_format: CallbackFormat,
+    /// O formato que o device passa a anunciar ao callback depois da primeira escrita.
+    surprise: Option<Format>,
+    faults: Vec<Fault>,
+    /// O hog é de outro processo.
+    pub(crate) other_app: bool,
+    written: bool,
+    pub(crate) alive: bool,
+}
+
+impl Device {
+    /// O primeiro rate e o primeiro formato são os que o device usa antes do player.
+    pub(crate) fn new(name: &'static str, rates: &[f64], samples: &[Sample]) -> Self {
+        // Um id nunca volta: o core guarda os listeners por device enquanto o processo viver, e no
+        // `cargo test` os testes dividem o processo.
+        static NEXT_OBJECT: AtomicU32 = AtomicU32::new(0x7F00_0000);
+        let id = NEXT_OBJECT.fetch_add(2, Ordering::Relaxed);
+        Self {
+            id,
+            stream: id + 1,
+            settings: Settings {
+                rate: rates[0],
+                physical: samples[0],
+                volume: Some(0.25),
+                hogged: false,
+            },
+            upcoming: None,
+            name,
+            rates: rates.to_vec(),
+            samples: samples.to_vec(),
+            callback_format: CallbackFormat::Float32,
+            surprise: None,
+            faults: Vec::new(),
+            other_app: false,
+            written: false,
+            alive: true,
+        }
+    }
+
+    /// A saída de fone de um Mac com Apple Silicon: quatro rates, só float32.
+    pub(crate) fn headphones() -> Self {
+        let rates = [44_100.0, 48_000.0, 88_200.0, 96_000.0];
+        Self::new("Fones simulados", &rates, &[Sample::Float32])
+    }
+
+    /// Um DAC externo que publica inteiros de 16 e 24 bits.
+    pub(crate) fn dac() -> Self {
+        let rates = [44_100.0, 48_000.0, 88_200.0, 96_000.0];
+        Self::new("DAC simulado", &rates, &[Sample::Int16, Sample::Int24])
+    }
+
+    pub(crate) fn with_callback_format(mut self, callback_format: CallbackFormat) -> Self {
+        self.callback_format = callback_format;
+        self
+    }
+
+    pub(crate) fn with_surprise_format(mut self, format: Format) -> Self {
+        self.surprise = Some(format);
+        self
+    }
+
+    pub(crate) fn with_volume(mut self, volume: Option<f32>) -> Self {
+        self.settings.volume = volume;
+        self
+    }
+
+    pub(crate) fn with_faults(mut self, faults: &[Fault]) -> Self {
+        self.faults = faults.to_vec();
+        self
+    }
+
+    pub(crate) fn has(&self, fault: Fault) -> bool {
+        self.faults.contains(&fault)
+    }
+
+    pub(crate) fn is_taken(&self) -> bool {
+        self.settings.hogged || self.other_app
+    }
+
+    /// Como o device está, ou vai estar assim que assentar.
+    pub(crate) fn settled(&self) -> Settings {
+        match self.upcoming {
+            Some(Upcoming { rate, physical, .. }) => Settings {
+                rate,
+                physical,
+                ..self.settings
+            },
+            None => self.settings,
+        }
+    }
+
+    pub(crate) fn format_for_callback(&self) -> Format {
+        let rate = self.settings.rate;
+        if let Some(surprise) = self.surprise.filter(|_| self.written) {
+            return surprise;
+        }
+        match self.callback_format {
+            CallbackFormat::Float32 => Sample::Float32.format(rate),
+            CallbackFormat::SameAsPhysical => self.settings.physical.format(rate),
+            CallbackFormat::Float32PerChannel => {
+                let mut format = Sample::Float32.format(rate);
+                format.mFormatFlags |= kAudioFormatFlagIsNonInterleaved;
+                format.mBytesPerFrame = Sample::Float32.bytes();
+                format.mBytesPerPacket = format.mBytesPerFrame;
+                format
+            }
+        }
+    }
+
+    /// A propriedade existe, mesmo que a leitura dela falhe.
+    pub(crate) fn publishes(&mut self, object: AudioObjectID, selector: u32) -> bool {
+        selector == kAudioDevicePropertyVolumeScalar && self.has(Fault::VolumeUnreadable)
+            || self.read(object, selector).is_ok()
+    }
+
+    pub(crate) fn lets_write(&self, selector: u32) -> bool {
+        selector != kAudioDevicePropertyVolumeScalar || !self.has(Fault::VolumeFixed)
+    }
+
+    /// Os bytes de uma propriedade do device ou do stream dele.
+    pub(crate) fn read(
+        &mut self,
+        object: AudioObjectID,
+        selector: u32,
+    ) -> Result<Vec<u8>, OSStatus> {
+        if !self.alive {
+            return Err(BAD_OBJECT);
+        }
+        if object == self.stream {
+            self.read_stream(selector)
+        } else {
+            self.read_device(selector)
+        }
+    }
+
+    #[expect(
+        non_upper_case_globals,
+        reason = "os nomes são os do cabeçalho da Apple"
+    )]
+    fn read_stream(&mut self, selector: u32) -> Result<Vec<u8>, OSStatus> {
+        let hides = |fault| self.written && self.has(fault);
+        match selector {
+            kAudioStreamPropertyPhysicalFormat if hides(Fault::PhysicalFormatUnreadable) => {
+                Err(UNKNOWN_PROPERTY)
+            }
+            kAudioStreamPropertyVirtualFormat if hides(Fault::CallbackFormatUnreadable) => {
+                Err(UNKNOWN_PROPERTY)
+            }
+            kAudioStreamPropertyPhysicalFormat => {
+                self.settle_a_little();
+                let Settings { rate, physical, .. } = self.settings;
+                Ok(format_bytes(&physical.format(rate)))
+            }
+            kAudioStreamPropertyVirtualFormat => Ok(format_bytes(&self.format_for_callback())),
+            kAudioStreamPropertyAvailablePhysicalFormats => {
+                let mut out = Vec::new();
+                for &rate in &self.rates {
+                    for sample in &self.samples {
+                        // Um `AudioStreamRangedDescription`: o formato e a faixa de rates dele.
+                        out.extend(format_bytes(&sample.format(rate)));
+                        out.extend(range_bytes(rate));
+                    }
+                }
+                Ok(out)
+            }
+            _ => Err(UNKNOWN_PROPERTY),
+        }
+    }
+
+    #[expect(
+        non_upper_case_globals,
+        reason = "os nomes são os do cabeçalho da Apple"
+    )]
+    fn read_device(&mut self, selector: u32) -> Result<Vec<u8>, OSStatus> {
+        let volume = if self.has(Fault::VolumeUnreadable) {
+            None
+        } else {
+            self.settings.volume
+        };
+        let volume = volume.ok_or(UNKNOWN_PROPERTY);
+        match selector {
+            kAudioObjectPropertyName => Ok(retained_string(self.name)),
+            kAudioDevicePropertyDeviceUID => Ok(retained_string(&format!("uid-{}", self.id))),
+            kAudioDevicePropertyStreams => Ok(self.stream.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyAvailableNominalSampleRates => {
+                let mut out = Vec::new();
+                for &rate in &self.rates {
+                    out.extend(range_bytes(rate));
+                }
+                Ok(out)
+            }
+            kAudioDevicePropertyNominalSampleRate => {
+                self.settle_a_little();
+                Ok(self.settings.rate.to_ne_bytes().to_vec())
+            }
+            kAudioDevicePropertyDeviceIsAlive => Ok(1u32.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyHogMode => Ok(self.hog_owner().to_ne_bytes().to_vec()),
+            kAudioDevicePropertyVolumeScalar => volume.map(|scalar| scalar.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyVolumeDecibels => {
+                volume.map(|scalar| (-63.5 * (1.0 - scalar)).to_ne_bytes().to_vec())
+            }
+            kAudioDevicePropertyMute => volume.map(|_| 0u32.to_ne_bytes().to_vec()),
+            _ => Err(UNKNOWN_PROPERTY),
+        }
+    }
+
+    fn hog_owner(&self) -> pid_t {
+        const NOBODY: pid_t = -1;
+        /// O launchd, que existe em todo Mac e nunca é este processo.
+        const OTHER_APP: pid_t = 1;
+        if self.other_app {
+            OTHER_APP
+        } else if self.settings.hogged {
+            std::process::id().cast_signed()
+        } else {
+            NOBODY
+        }
+    }
+
+    /// Aplica uma escrita do player, ou responde com o defeito que o device tem.
+    pub(crate) fn write(&mut self, request: &Request) -> Result<(), OSStatus> {
+        if !self.alive {
+            return Err(BAD_OBJECT);
+        }
+        self.written = true;
+        match *request {
+            Request::Hog => self.write_hog(),
+            Request::Rate(rate) => self.write_rate(rate),
+            Request::PhysicalFormat(format) => self.write_physical_format(&format),
+            Request::CallbackFormat(format) => {
+                accept(same_format(&format, &self.format_for_callback()))
+            }
+            Request::Volume(scalar) => self.write_volume(scalar),
+        }
+    }
+
+    fn write_hog(&mut self) -> Result<(), OSStatus> {
+        if self.has(Fault::HogRefused) {
+            return Err(ILLEGAL_OPERATION);
+        }
+        if self.has(Fault::HogWonByOtherApp) {
+            self.other_app = true;
+        }
+        if !self.has(Fault::HogIgnored) && !self.other_app {
+            self.settings.hogged = !self.settings.hogged;
+        }
+        Ok(())
+    }
+
+    fn write_rate(&mut self, rate: f64) -> Result<(), OSStatus> {
+        let changes = !same_rate(rate, self.settings.rate);
+        if changes && self.has(Fault::RateRefused) {
+            return Err(UNSUPPORTED_FORMAT);
+        }
+        if self.has(Fault::RateIgnored) {
+            return Ok(());
+        }
+        accept(self.rates.iter().any(|&known| same_rate(known, rate)))?;
+        let Settings { physical, .. } = self.settled();
+        self.adopt(rate, physical);
+        Ok(())
+    }
+
+    /// Recusa o formato de um rate que o device ainda não assumiu.
+    fn write_physical_format(&mut self, format: &Format) -> Result<(), OSStatus> {
+        let sample = Sample::of(format).ok_or(UNSUPPORTED_FORMAT)?;
+        let changes = sample != self.settings.physical;
+        let original = sample == self.samples[0];
+        accept(!(changes && self.has(Fault::PhysicalFormatRefused)))?;
+        accept(!(original && self.has(Fault::OriginalFormatRefused)))?;
+        accept(self.samples.contains(&sample))?;
+        accept(same_rate(format.mSampleRate, self.settings.rate))?;
+        self.adopt(self.settings.rate, sample);
+        Ok(())
+    }
+
+    fn adopt(&mut self, rate: f64, physical: Sample) {
+        const READS_TO_SETTLE: u32 = 2;
+        if self.has(Fault::SettlesLate) {
+            self.upcoming = Some(Upcoming {
+                rate,
+                physical,
+                reads_left: READS_TO_SETTLE,
+            });
+            return;
+        }
+        self.settings.rate = rate;
+        self.settings.physical = physical;
+    }
+
+    fn settle_a_little(&mut self) {
+        let Some(upcoming) = self.upcoming.as_mut() else {
+            return;
+        };
+        if upcoming.reads_left > 0 {
+            upcoming.reads_left -= 1;
+            return;
+        }
+        self.settings = self.settled();
+        self.upcoming = None;
+    }
+
+    fn write_volume(&mut self, scalar: f32) -> Result<(), OSStatus> {
+        if self.has(Fault::GoneOnVolume) {
+            self.alive = false;
+            return Err(BAD_OBJECT);
+        }
+        if self.has(Fault::FirstVolumeIgnored) {
+            self.faults
+                .retain(|fault| *fault != Fault::FirstVolumeIgnored);
+            return Ok(());
+        }
+        if self.settings.volume.is_none() {
+            return Err(UNKNOWN_PROPERTY);
+        }
+        if !self.has(Fault::VolumeIgnored) {
+            self.settings.volume = Some(scalar);
+        }
+        Ok(())
+    }
+}
+
+/// O que o player pode escrever num device.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Request {
+    /// Sem o valor: o HAL o ignora e alterna a posse.
+    Hog,
+    Rate(f64),
+    PhysicalFormat(Format),
+    CallbackFormat(Format),
+    Volume(f32),
+}
+
+fn accept(supported: bool) -> Result<(), OSStatus> {
+    supported.then_some(()).ok_or(UNSUPPORTED_FORMAT)
+}
+
+fn same_rate(a: f64, b: f64) -> bool {
+    (a - b).abs() < 0.5
+}
+
+fn same_format(a: &Format, b: &Format) -> bool {
+    format_bytes(a) == format_bytes(b)
+}
+
+/// Campo a campo, na ordem da struct em C, que não tem bytes de preenchimento.
+fn format_bytes(format: &Format) -> Vec<u8> {
+    let Format {
+        mSampleRate: rate,
+        mFormatID,
+        mFormatFlags,
+        mBytesPerPacket,
+        mFramesPerPacket,
+        mBytesPerFrame,
+        mChannelsPerFrame,
+        mBitsPerChannel,
+        mReserved,
+    } = *format;
+    let mut out = rate.to_ne_bytes().to_vec();
+    for field in [
+        mFormatID,
+        mFormatFlags,
+        mBytesPerPacket,
+        mFramesPerPacket,
+        mBytesPerFrame,
+        mChannelsPerFrame,
+        mBitsPerChannel,
+        mReserved,
+    ] {
+        out.extend(field.to_ne_bytes());
+    }
+    out
+}
+
+/// Um `AudioValueRange` de um valor só: o mínimo e o máximo.
+fn range_bytes(rate: f64) -> Vec<u8> {
+    [rate.to_ne_bytes(), rate.to_ne_bytes()].concat()
+}
+
+/// O ponteiro de uma `CFString` já retida: quem lê a propriedade é quem libera, como no HAL.
+fn retained_string(text: &str) -> Vec<u8> {
+    let text = CString::new(text).expect("o nome do device não tem byte nulo");
+    // SAFETY: `text` vive até a chamada voltar e termina em nulo. O alocador nulo é o padrão.
+    let string = unsafe {
+        CFStringCreateWithCString(std::ptr::null(), text.as_ptr(), kCFStringEncodingUTF8)
+    };
+    string.expose_provenance().to_ne_bytes().to_vec()
+}

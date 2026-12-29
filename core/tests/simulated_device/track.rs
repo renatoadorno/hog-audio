@@ -1,0 +1,195 @@
+//! As faixas dos testes. O teste sorteia as amostras, grava o WAV à mão e sabe, sem decodificar nada,
+//! os bytes que o device tem de receber.
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use crate::device::Sample;
+
+/// Os formatos em que a faixa pode estar guardada. O `afconvert` do macOS faz os que não são WAV.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Container {
+    Wav,
+    Flac,
+    Alac,
+    Aiff,
+    Caf,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Spec {
+    pub(crate) rate: u32,
+    pub(crate) bits: u32,
+    pub(crate) channels: u16,
+    pub(crate) frames: u32,
+}
+
+impl Spec {
+    /// Estéreo de 24 bits, com `tenths` décimos de segundo e uns frames a mais, para o fim da faixa
+    /// cair no meio de um bloco do device.
+    pub(crate) fn stereo24(rate: u32, tenths: u32) -> Self {
+        Self {
+            rate,
+            bits: 24,
+            channels: 2,
+            frames: rate * tenths / 10 + 37,
+        }
+    }
+}
+
+/// Uma faixa no disco e as amostras dela. O arquivo some junto com ela.
+#[derive(Debug)]
+pub(crate) struct Track {
+    pub(crate) spec: Spec,
+    path: PathBuf,
+    samples: Vec<i32>,
+}
+
+impl Track {
+    /// Ruído de ponta a ponta: sem período, um frame perdido ou repetido aparece na hora.
+    pub(crate) fn noise(spec: Spec) -> Self {
+        let full_scale = 1i32 << (spec.bits - 1);
+        let count = spec.frames as usize * usize::from(spec.channels);
+        let mut samples = vec![full_scale - 1, -full_scale, 1, -1, 0];
+        let mut state = u64::from(next_number()) << 32 | 0x9E37_79B9;
+        while samples.len() < count {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let high = (state >> 32) as u32;
+            samples.push(high.cast_signed() >> (32 - spec.bits));
+        }
+        samples.truncate(count);
+        Self::with_samples(spec, samples)
+    }
+
+    pub(crate) fn with_samples(spec: Spec, samples: Vec<i32>) -> Self {
+        let track = Self {
+            spec,
+            path: new_path("wav"),
+            samples,
+        };
+        std::fs::write(&track.path, track.wav_bytes()).expect("gravar o WAV do teste");
+        track
+    }
+
+    /// A mesma música noutro formato.
+    pub(crate) fn stored_as(&self, container: Container) -> Self {
+        let bits = self.spec.bits;
+        let (extension, file, data) = match container {
+            Container::Wav => ("wav", "WAVE", format!("LEI{bits}")),
+            Container::Flac => ("flac", "flac", "flac".to_string()),
+            Container::Alac => ("m4a", "m4af", "alac".to_string()),
+            Container::Aiff => ("aiff", "AIFF", format!("BEI{bits}")),
+            Container::Caf => ("caf", "caff", format!("LEI{bits}")),
+        };
+        let path = new_path(extension);
+        let converted = Command::new("/usr/bin/afconvert")
+            .args(["-f", file, "-d", &data])
+            .arg(&self.path)
+            .arg(&path)
+            .output()
+            .expect("o afconvert deveria rodar");
+        assert!(converted.status.success(), "{converted:?}");
+        Self {
+            spec: self.spec,
+            path,
+            samples: self.samples.clone(),
+        }
+    }
+
+    pub(crate) fn path(&self) -> &str {
+        self.path.to_str().expect("o caminho do teste é UTF-8")
+    }
+
+    /// Põe o arquivo de `other` no lugar do desta faixa, sem mudar o caminho.
+    pub(crate) fn overwrite_file_with(&self, other: &Track) {
+        std::fs::copy(&other.path, &self.path).expect("trocar o arquivo da faixa");
+    }
+
+    /// Os bytes que um device estéreo tem de receber, com cada amostra guardada como `sample`. Mono
+    /// sai igual nos dois canais.
+    pub(crate) fn in_stereo(&self, sample: Sample) -> Vec<u8> {
+        let copies = if self.spec.channels == 1 { 2 } else { 1 };
+        let mut out = Vec::with_capacity(self.samples.len() * copies * 4);
+        for &value in &self.samples {
+            for _ in 0..copies {
+                self.push_sample(&mut out, value, sample);
+            }
+        }
+        out
+    }
+
+    fn push_sample(&self, out: &mut Vec<u8>, value: i32, sample: Sample) {
+        match sample {
+            Sample::Float32 => {
+                let full_scale = f64::from(1u32 << (self.spec.bits - 1));
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "exato: a divisão é por potência de 2, e 24 bits cabem na mantissa do `f32`"
+                )]
+                let value = (f64::from(value) / full_scale) as f32;
+                out.extend(value.to_le_bytes());
+            }
+            Sample::Int16 | Sample::Int24 | Sample::Int32 => {
+                let value = value << (sample.bits() - self.spec.bits);
+                out.extend(&value.to_le_bytes()[..sample.bytes() as usize]);
+            }
+            // O quarto byte é enchimento, que o DAC ignora. O decodificador da Apple o deixa zerado.
+            Sample::Int24In32 => {
+                let value = value << (sample.bits() - self.spec.bits);
+                out.extend(&value.to_le_bytes()[..3]);
+                out.push(0);
+            }
+        }
+    }
+
+    fn wav_bytes(&self) -> Vec<u8> {
+        const PCM: u16 = 1;
+        const HEADER_AFTER_RIFF_SIZE: u32 = 36;
+        let sample_bytes = self.spec.bits / 8;
+        let frame_bytes = sample_bytes * u32::from(self.spec.channels);
+        let data_bytes = self.spec.frames * frame_bytes;
+        let mut out = Vec::with_capacity(data_bytes as usize + 44);
+        out.extend(b"RIFF");
+        out.extend((HEADER_AFTER_RIFF_SIZE + data_bytes).to_le_bytes());
+        out.extend(b"WAVEfmt ");
+        out.extend(16u32.to_le_bytes());
+        out.extend(PCM.to_le_bytes());
+        out.extend(self.spec.channels.to_le_bytes());
+        out.extend(self.spec.rate.to_le_bytes());
+        out.extend((self.spec.rate * frame_bytes).to_le_bytes());
+        out.extend(&frame_bytes.to_le_bytes()[..2]);
+        out.extend(&self.spec.bits.to_le_bytes()[..2]);
+        out.extend(b"data");
+        out.extend(data_bytes.to_le_bytes());
+        for value in &self.samples {
+            out.extend(&value.to_le_bytes()[..sample_bytes as usize]);
+        }
+        // Todo bloco de um RIFF ocupa um número par de bytes.
+        if out.len() % 2 == 1 {
+            out.push(0);
+        }
+        out
+    }
+}
+
+impl Drop for Track {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_file(&self.path) {
+            eprintln!("sobrou {}: {error}", self.path.display());
+        }
+    }
+}
+
+fn next_number() -> u32 {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Um caminho novo na pasta que o cargo reserva aos testes. O pid separa os processos do nextest.
+fn new_path(extension: &str) -> PathBuf {
+    let name = format!("faixa-{}-{}.{extension}", std::process::id(), next_number());
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
