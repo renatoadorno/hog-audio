@@ -596,6 +596,14 @@ mod tests {
     }
 
     #[test]
+    fn arquivo_sem_canais_aborta() {
+        let d = negotiate(&file(48000.0, 24, 0), &built_in_like());
+
+        assert!(!d.play);
+        assert!(d.reason.contains("sem canais"), "{}", d.reason);
+    }
+
+    #[test]
     fn mais_canais_que_o_device_aborta() {
         let d = negotiate(&file(48000.0, 24, 6), &built_in_like());
 

@@ -258,8 +258,9 @@ mise run verify-shared core/testdata/t96_24.flac
   PCM that ffmpeg extracts from the same file. ffmpeg is the oracle, an independent
   implementation. It applies to stereo files at a rate the device supports. `t96_24_ruido.flac` is
   noise over the whole 24-bit range; the proof is silent, but playing it is playing full-scale noise.
-- **`verify-pause`:** the stream with a pause in the middle comes out identical to the stream
-  without one; no byte is lost or repeated.
+- **`verify-pause`:** the stream in which reading from the ring buffer stops for 400 ms comes out
+  identical to the uninterrupted one; no byte is lost or repeated. The pause command itself is proven
+  in `mise run check`.
 - **`verify-volume`:** the recorded samples are identical with the volume at 20% and at 90%; the
   volume changes on the device, never in the signal.
 - **`verify-lossy`:** for AAC and MP3, the player's output matches, byte for byte, the same file
@@ -272,8 +273,11 @@ mise run verify-shared core/testdata/t96_24.flac
 - **`verify-shared`:** the dump in shared mode is identical to the one in exclusive mode.
 
 Their limit: all of them run in `--dump` mode, which goes through the decoder, the ring buffer and
-frame alignment, but does not run the real-time callback. That is why `io_proc` has its own tests,
-in `core/src/playback.rs`, which call it directly with a synthetic `AudioBufferList`.
+frame alignment, but does not run the real-time callback. `mise run check` covers it, without taking
+the audio device:
+- **`core/src/playback.rs`** calls `io_proc` directly, with a synthetic `AudioBufferList`.
+- **`core/tests/simulated_device/`** plays whole tracks on a simulated device and checks every byte
+  that leaves the callback, with pause, volume, mode switches and track changes along the way.
 
 The test audio files are not in the repository: `mise run fixtures` generates them with ffmpeg
 and `afconvert`.

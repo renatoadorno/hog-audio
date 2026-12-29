@@ -329,6 +329,63 @@ mod tests {
         }
     }
 
+    /// A produtora escreve bytes, e o ring pode ter um pedaço do frame seguinte. Levá-lo no underrun
+    /// deixaria o resto da faixa fora de fase, com os canais trocados. Frames de 6 bytes, como os de
+    /// um DAC de 24 bits.
+    #[test]
+    fn no_underrun_o_frame_pela_metade_espera_no_ring() {
+        for non_interleaved in [false, true] {
+            let status = Arc::new(SharedStatus::new());
+            let client = client_format(6, 2);
+            let playback = Playback::new(64, &client, non_interleaved, Arc::clone(&status));
+            let music: Vec<u8> = (1..=30).collect(); // 5 frames
+            let mut heard = Vec::new();
+
+            for part in [&music[..20], &music[20..]] {
+                playback.ring.write(part);
+                let mut left = [0xFFu8; 12];
+                let mut right = [0xFFu8; 12];
+                let mut whole = [0xFFu8; 24]; // o device pede 4 frames
+                let mut list = if non_interleaved {
+                    SyntheticBufferList::new(&[buffer(&mut left), buffer(&mut right)])
+                } else {
+                    SyntheticBufferList::new(&[buffer(&mut whole)])
+                };
+                call_io_proc(&playback, list.as_mut_ptr());
+                if non_interleaved {
+                    for frame in 0..4 {
+                        heard.extend(&left[frame * 3..frame * 3 + 3]);
+                        heard.extend(&right[frame * 3..frame * 3 + 3]);
+                    }
+                } else {
+                    heard.extend(whole);
+                }
+            }
+
+            assert_eq!(heard[..18], music[..18], "{non_interleaved}");
+            assert_eq!(heard[18..24], [0; 6], "{non_interleaved}");
+            assert_eq!(heard[24..36], music[18..], "{non_interleaved}");
+            assert_eq!(heard[36..], [0; 12], "{non_interleaved}");
+        }
+    }
+
+    #[test]
+    fn ramo_nao_intercalado_cala_o_pedido_que_nao_cabe_no_rascunho() {
+        let status = Arc::new(SharedStatus::new());
+        let client = client_format(4, 2);
+        let playback = Playback::new(64, &client, true, Arc::clone(&status));
+        playback.ring.write(&[7u8; 64]);
+
+        let mut left = vec![0xFFu8; 40]; // 20 frames, 80 bytes intercalados
+        let mut right = vec![0xFFu8; 40];
+        let mut list = SyntheticBufferList::new(&[buffer(&mut left), buffer(&mut right)]);
+        call_io_proc(&playback, list.as_mut_ptr());
+
+        assert!(left.iter().chain(&right).all(|&b| b == 0));
+        assert_eq!(status.underruns(), 1);
+        assert_eq!(playback.ring.consumed(), 0, "a música não se perde");
+    }
+
     #[test]
     fn ramo_intercalado_marca_fim_sem_contar_underrun_quando_produtora_terminou() {
         let status = Arc::new(SharedStatus::new());

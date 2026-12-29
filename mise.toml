@@ -59,7 +59,7 @@ flag "--bits <bits>" required=#true help="Bits do arquivo: 16 ou 24"
 run = 'tools/verify.sh "$usage_file" "$usage_bits"'
 
 [tasks.verify-pause]
-description = "Prova: uma pausa no meio não perde nem repete bytes"
+description = "Prova: parar de ler o ring buffer no meio não perde nem repete bytes"
 depends = ["//core:build"]
 usage = 'arg "<file>" help="Arquivo de áudio, como core/testdata/t96_24.flac"'
 run = 'tools/verify_pause.sh "$usage_file"'

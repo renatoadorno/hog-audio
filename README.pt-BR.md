@@ -253,8 +253,8 @@ mise run verify-shared core/testdata/t96_24.flac
   o ffmpeg extrai do mesmo arquivo. O ffmpeg é o oráculo, uma implementação independente. Vale
   para arquivo estéreo, numa taxa que o dispositivo suporte. O `t96_24_ruido.flac` é ruído em toda a
   faixa de 24 bits; a prova não faz som, mas tocá-lo é tocar ruído no volume máximo.
-- **`verify-pause`:** o fluxo com uma pausa no meio sai idêntico ao fluxo sem pausa; nenhum byte
-  se perde nem se repete.
+- **`verify-pause`:** o fluxo em que a leitura do ring buffer para por 400 ms sai idêntico ao fluxo
+  sem parada; nenhum byte se perde nem se repete. O comando de pausa é provado no `mise run check`.
 - **`verify-volume`:** as amostras gravadas são idênticas com o volume em 20% e em 90%; o volume
   muda no dispositivo, nunca no sinal.
 - **`verify-lossy`:** no AAC e no MP3, a saída do player bate byte a byte com o mesmo arquivo
@@ -266,9 +266,11 @@ mise run verify-shared core/testdata/t96_24.flac
 - **`verify-shared`:** o dump no modo compartilhado é idêntico ao do exclusivo.
 
 O limite delas: todas rodam no modo `--dump`, que passa pelo decodificador, pelo ring buffer e
-pelo alinhamento de frame, mas não executa o callback de tempo real. Por isso o `io_proc` tem
-testes próprios, em `core/src/playback.rs`, que o chamam diretamente com um `AudioBufferList`
-sintético.
+pelo alinhamento de frame, mas não executa o callback de tempo real. Quem o cobre é o
+`mise run check`, sem ocupar o dispositivo de áudio:
+- **`core/src/playback.rs`** chama o `io_proc` diretamente, com um `AudioBufferList` sintético.
+- **`core/tests/simulated_device/`** toca faixas inteiras num dispositivo simulado e confere cada
+  byte que sai do callback, com pausa, volume, troca de modo e troca de faixa no meio.
 
 Os arquivos de áudio de teste não ficam no repositório: o `mise run fixtures` os gera com o
 ffmpeg e o `afconvert`.

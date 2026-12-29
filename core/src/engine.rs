@@ -3053,6 +3053,27 @@ mod tuning_tests {
         assert!(delivery.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsFloat != 0);
     }
 
+    /// Cada diferença, sozinha, já estraga o som: o decodificador escreveria um passo e o callback
+    /// leria outro, ou a música sairia noutra velocidade.
+    #[test]
+    fn entrega_diferente_do_que_o_device_espera_e_recusada() {
+        let client = client_int24_in_32(2);
+        let different = |change: fn(&mut AudioStreamBasicDescription)| {
+            let mut effective = client;
+            change(&mut effective);
+            assert_same_delivery(&effective, &client).is_err()
+        };
+
+        assert!(assert_same_delivery(&client, &client).is_ok());
+        assert!(different(|f| f.mBitsPerChannel = 16));
+        assert!(different(|f| f.mBytesPerFrame = 6));
+        assert!(different(|f| f.mChannelsPerFrame = 1));
+        assert!(different(|f| f.mSampleRate = 44100.0));
+        assert!(different(|f| {
+            f.mFormatFlags = coreaudio_sys::kAudioFormatFlagIsFloat;
+        }));
+    }
+
     /// O container por canal vem de `mBytesPerFrame / canais`, nunca de `bits / 8`: 24 bits em
     /// container de 32 é o caso comum, e deduzir empacotamento desloca cada amostra.
     #[test]

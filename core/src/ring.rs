@@ -291,39 +291,73 @@ mod tests {
         assert_eq!(saida, entrada);
     }
 
-    // Produtor e consumidor em threads separadas: a sequência lida tem de sair intacta e na
-    // ordem, que é a única garantia da qual o IOProc depende.
-    #[test]
-    fn produtor_e_consumidor_concorrentes_preservam_a_sequencia() {
-        const TOTAL: usize = 1 << 20;
-        let rb = Arc::new(RingBuffer::new(4096));
+    /// Bytes sem período. Numa sequência que se repete a cada volta do ring, o byte velho de um
+    /// lugar é igual ao novo, e quem lê cedo demais parece ter lido certo.
+    fn noise(bytes: usize) -> Vec<u8> {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut out = Vec::with_capacity(bytes);
+        while out.len() < bytes {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            out.extend(state.to_le_bytes());
+        }
+        out
+    }
 
-        let produtor = {
-            let rb = Arc::clone(&rb);
-            std::thread::spawn(move || {
-                let mut escrito = 0usize;
-                while escrito < TOTAL {
-                    let byte = [escrito as u8];
-                    escrito += rb.write(&byte);
-                }
-            })
-        };
-
-        let mut lido = 0usize;
-        let mut intacto = true;
-        while lido < TOTAL {
-            let mut byte = [0u8; 1];
-            if rb.read(&mut byte) == 1 {
-                if byte[0] != lido as u8 {
-                    intacto = false;
-                }
-                lido += 1;
+    /// Chama `step` até ele somar `total` bytes. A espera é girando, para pegar o índice no instante
+    /// em que ele muda; quem espera demais cede a vez, porque a outra thread pode estar sem núcleo.
+    fn until_moved(total: usize, mut step: impl FnMut(usize) -> usize) {
+        const SPINS_BEFORE_YIELD: u32 = 10_000;
+        let mut moved = 0;
+        let mut idle = 0;
+        while moved < total {
+            let now = step(moved);
+            moved += now;
+            idle = if now == 0 { idle + 1 } else { 0 };
+            if idle > SPINS_BEFORE_YIELD {
+                std::thread::yield_now();
             }
         }
-        produtor.join().unwrap();
+    }
 
-        assert!(intacto);
-        assert_eq!(lido, TOTAL);
+    // Produtor e consumidor em threads separadas: a sequência lida tem de sair intacta e na
+    // ordem, que é a única garantia da qual o IOProc depende.
+    //
+    // As duas threads só copiam, e a conferência fica para o fim: quem lê precisa estar esperando
+    // quando o índice é publicado. Blocos pequenos dão muitas publicações, e cada tamanho aqui
+    // reprovou o ring com `Relaxed` no lugar do `Release` de `write`. Sem qualquer uma das outras três
+    // barreiras ele passou, no M4 Pro: esta prova não vale para elas.
+    #[test]
+    fn produtor_e_consumidor_concorrentes_preservam_a_sequencia() {
+        // Com 25 rodadas, 5 de 100 execuções aprovavam o ring sem a barreira; com 60, nenhuma.
+        const ROUNDS: usize = 60;
+        const LARGEST_READ: usize = 4096;
+        let enviado = Arc::new(noise(1 << 20));
+
+        for (capacidade, bloco) in [(4096, 64), (4096, 200), (1 << 16, 128)] {
+            for _ in 0..ROUNDS {
+                let rb = Arc::new(RingBuffer::new(capacidade));
+                let produtor = {
+                    let rb = Arc::clone(&rb);
+                    let enviado = Arc::clone(&enviado);
+                    std::thread::spawn(move || {
+                        until_moved(enviado.len(), |de| {
+                            rb.write(&enviado[de..enviado.len().min(de + bloco)])
+                        });
+                    })
+                };
+
+                let mut lido = vec![0u8; enviado.len()];
+                let total = lido.len();
+                until_moved(total, |de| {
+                    rb.read(&mut lido[de..total.min(de + LARGEST_READ)])
+                });
+                produtor.join().unwrap();
+
+                assert!(lido == *enviado, "ring de {capacidade}, blocos de {bloco}");
+            }
+        }
     }
 
     // --- alinhamento de frame na leitura ---------------------------------------------

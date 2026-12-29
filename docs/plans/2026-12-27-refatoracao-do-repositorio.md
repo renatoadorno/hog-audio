@@ -73,7 +73,7 @@ depender de `coreaudio-sys`, e o `deny.toml` impõe isso.
   - **2.1:** a mudança do que as provas com AAC aceitam;
   - **2.2:** o perfil de release (LTO) e todo aviso de lint em `source`, `ring`, `playback`, `format`,
     `device`, `volume`, `engine` e `tuning`;
-  - **3.1 a 3.4:** cada item, inclusive o que só move código do caminho do áudio.
+  - **passo 3:** cada PR, inclusive o que só move código do caminho do áudio.
 - **Uma branch e um PR por passo,** decisão do usuário em 28/12/2026. Cada item é um grupo de commits,
   com o gate e as provas dele verdes antes de o próximo começar. Mover arquivo e mudar código nunca vão
   no mesmo commit.
@@ -149,34 +149,25 @@ Os hooks entram por último, com a árvore já limpa.
 
 ## Passo 3: core em 5 crates
 
-Vai do puro para o hardware, para o risco crescer aos poucos. Do 3.1 ao 3.4, todos tocam o caminho do
-áudio ou a CLI que gera os dumps, e passam pelas três provas.
+**A ordem, os PRs e as provas deste passo estão em
+[2026-12-29-passo-3-do-core.md](2026-12-29-passo-3-do-core.md),** decisão do usuário em 29/12/2026, depois
+de uma auditoria do bit-perfect. O passo passa a ter cinco PRs e a consertar defeitos provados, então as
+regras "nenhum comportamento muda" e "um PR por passo" não valem nele.
 
-- **3.1 `audio-domain`,** com `unsafe` proibido:
+A divisão dos crates, que aquele plano usa no 3.4 e no 3.5:
+
+- **`audio-domain`,** com `unsafe` proibido:
   - recebe `format`, `queue`, `transitions`, `output_mode`, `volume`, `status`, `recovery` e `tuning`;
-  - ganha um `StreamFormat` próprio, e com ele as contas de formato que hoje estão no `engine.rs`
-    sobre a struct do Core Audio;
   - não conhece o uniffi: `OutputMode` e `PlayerState` são exportados pelo `audio-ffi` com
     `#[uniffi::remote]`.
-- **3.2 `audio-hal`,** com todo `unsafe` justificado:
-  - recebe `ffi`, `device`, `device_watch`, `ring`, `playback` e `source`;
-  - o `device.rs` é dividido em consulta, aquisição, volume, restauração e saída padrão;
-  - `HoggedDevice::start` passa a receber o `Arc<Playback>` e a guardá-lo. A regra de que o callback
-    nunca lê memória liberada sai de um comentário no engine e vira parte do tipo.
-- **3.3 `audio-engine`,** com `unsafe` proibido:
-  - o `engine.rs` é dividido em carga, partida, produção, volume, vigilância do device e fila;
-  - o `start_playback` vira uma sequência de etapas, na ordem hog → rate → formato → volume, e
-    nenhuma falha perde o erro de restauração;
-  - os helpers de teste usados por outro crate ficam atrás de uma feature `testing`.
-- **3.4 `audio-ffi` e `audio-cli`:**
+- **`audio-hal`,** com todo `unsafe` justificado: recebe `ffi`, `device`, `device_watch`, `ring`,
+  `playback` e `source`.
+- **`audio-engine`,** com `unsafe` proibido: o `engine.rs`, dividido depois em carga, partida, produção,
+  volume, vigilância do device e fila. Os helpers de teste usados por outro crate ficam atrás de uma
+  feature `testing`.
+- **`audio-ffi` e `audio-cli`:**
   - a biblioteca continua se chamando `hog_audio`, e a CLI, `hog-audio`;
-  - o gerador de bindings vira um binário à parte, e a feature `cli` do uniffi sai do app;
-  - a CLI ganha testes de `--help`, argumentos inválidos e códigos de saída.
-- **3.5 Testes de propriedade no domínio:** `proptest` na fila, nas transições, no formato e na
-  quantização, e uma rodada de `cargo-mutants` só no `audio-domain`.
-
-**Pronto quando:** `coreaudio-sys` só aparece no `audio-hal`, não resta `#[expect]` de função longa, as
-três provas de áudio passam e o usuário ouviu uma faixa em cada modo.
+  - o gerador de bindings vira um binário à parte, e a feature `cli` do uniffi sai do app.
 
 ## Passo 4: app em camadas
 
@@ -226,5 +217,5 @@ chamar o core, e o uso de CPU do app parado e tocando não sobe em relação ao 
 
 - **Baixar o que falta:** `swiftlint`, pelo `mise`, no 2.3; `proptest` e `assert_cmd`, só para testes, no
   3.4 e no 3.5. O `cargo deny` baixa a base de vulnerabilidades no 2.2.
-- **Liberar o device,** com fone plugado, volume baixo e app fechado: passos 0.2, 0.3, 2.1 e 3.1 a 3.4.
+- **Liberar o device,** com fone plugado, volume baixo e app fechado: passos 0.2, 0.3, 2.1 e 3.2 a 3.5.
 - **Mesclar os PRs,** começando pelo #1.
