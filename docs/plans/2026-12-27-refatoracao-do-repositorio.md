@@ -216,6 +216,6 @@ chamar o core, e o uso de CPU do app parado e tocando não sobe em relação ao 
 ## O que depende do usuário
 
 - **Baixar o que falta:** `swiftlint`, pelo `mise`, no 2.3; `proptest` e `assert_cmd`, só para testes, no
-  3.4 e no 3.5. O `cargo deny` baixa a base de vulnerabilidades no 2.2.
+  3.5. O `cargo deny` baixa a base de vulnerabilidades no 2.2.
 - **Liberar o device,** com fone plugado, volume baixo e app fechado: passos 0.2, 0.3, 2.1 e 3.2 a 3.5.
 - **Mesclar os PRs,** começando pelo #1.
