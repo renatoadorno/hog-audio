@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # mise run verify-pause core/testdata/t96_24.flac
 #
-# O pause não pode descartar nem duplicar bytes do ring buffer: o dump com uma pausa injetada no
-# meio tem de sair idêntico ao dump sem pausa.
+# Quando quem lê o ring buffer para por 400 ms, a produtora o enche, espera e continua do byte em que
+# parou: o dump com essa parada no meio tem de sair idêntico ao dump sem ela. O comando de pausa do
+# player não passa por aqui; quem o prova é core/tests/simulated_device/commands.rs.
 set -euo pipefail
 
 [[ $# -eq 1 ]] || { echo "uso: $0 <arquivo>" >&2; exit 2; }

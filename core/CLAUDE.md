@@ -42,6 +42,10 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 
 - **Os `mise run verify*` rodam em `--dump`, que não executa o `io_proc`.** Mudança no callback precisa
   de teste direto em `playback.rs`, com um `AudioBufferList` sintético.
+- **`tests/simulated_device/` toca faixas inteiras sem tomar o device.** Mudança na partida, na soltura,
+  num comando ou no fim da faixa ganha teste ali.
+- **Função nova do HAL no core reprova todos esses testes** até ser definida em `simulated_device/hal.rs`.
+  É a trava que os impede de tocar no device de verdade: não a afrouxe.
 - **O `coreaudiod` pode ficar lento,** e o teste do arrasto do slider passa do limite de 15 ms por
   pedido. Medido em 27/12/2026: 17,4 e 14,2 ms com o serviço no ar havia 5 dias, 4 ms depois de
   reiniciado; o que o deixou lento não foi isolado. Se o teste falhar, peça ao usuário para rodar
