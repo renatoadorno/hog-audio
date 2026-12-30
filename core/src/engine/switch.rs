@@ -107,6 +107,7 @@ impl Engine {
         };
         let uid = inner.device_uid();
         inner.volume = Some(RequestedVolume::read_from_device(scalar, uid));
+        self.status.set_volume(scalar);
     }
 }
 

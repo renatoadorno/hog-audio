@@ -420,6 +420,36 @@ fn o_volume_que_o_teto_segurava_vale_por_qualquer_caminho_ate_o_compartilhado() 
     }
 }
 
+/// O volume mudou na pausa sem o device avisar. A troca de modo o leva, e a tela passa a mostrá-lo antes do Play.
+#[test]
+fn a_troca_de_modo_na_pausa_mostra_o_volume_que_leva() {
+    let track = track_44_16();
+    for (from, to) in [
+        (OutputMode::Exclusive, OutputMode::Shared),
+        (OutputMode::Shared, OutputMode::Exclusive),
+    ] {
+        let device = Device::headphones()
+            .with_volume(Some(0.3))
+            .with_faults(&[Fault::ListenersRefused]);
+        let rig = Rig::with(device);
+        rig.engine
+            .set_output_mode(from)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.pause();
+        hal::turn_volume(0.9, false);
+
+        rig.engine
+            .set_output_mode(to)
+            .expect("pausado, a troca só solta");
+        let shown = rig.engine.status().volume();
+        rig.engine.play().expect("deveria tocar");
+
+        assert_eq!(hal::settings().volume, shown, "de {from:?} para {to:?}");
+        assert_eq!(shown, Some(0.9));
+    }
+}
+
 /// O slider pediu o volume em que o device já estava. Não falta chegar nada, e o que mudar depois vale.
 #[test]
 fn o_pedido_igual_ao_volume_do_device_nao_fica_a_espera() {
