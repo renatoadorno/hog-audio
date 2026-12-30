@@ -188,6 +188,13 @@ pub(crate) fn switch_output_to(device: Device) {
     world.devices.insert(0, device);
 }
 
+/// Ele volta à saída de antes, que ficou como estava.
+pub(crate) fn switch_output_back() {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    world.devices.remove(0);
+}
+
 /// O volume do device do ouvinte deixa de responder desta forma, ou volta a responder.
 pub(crate) fn lose_volume(fault: Fault) {
     turn(&[], |device| device.develop(fault));

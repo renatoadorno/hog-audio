@@ -121,6 +121,30 @@ fn o_volume_pedido_noutra_saida_volta_ao_teto_com_aviso() {
     assert!(warning.contains("voltou ao teto de 50%"), "{warning}");
 }
 
+/// O pedido que não serve a esta saída só é esquecido quando uma faixa toca nela. Recusada no último passo antes do
+/// som, a partida não tocou nada, e o ouvinte volta à saída em que pediu 10%.
+#[test]
+fn a_partida_recusada_noutra_saida_nao_apaga_o_pedido() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+    rig.play(&track);
+    rig.engine.set_volume(0.1).expect("deveria baixar");
+    rig.engine.shutdown().expect("deveria soltar");
+
+    hal::switch_output_to(Device::dac().with_volume(Some(0.9)));
+    rig.engine.load(track.path()).expect("deveria carregar");
+    hal::when_volume_is_checked(hal::lose_hog);
+    let error = rig.engine.play().expect_err("o hog se perdeu");
+    assert!(error.contains("o device saiu do modo exclusivo"), "{error}");
+    let shown = rig.engine.status().volume();
+
+    hal::switch_output_back();
+    rig.play(&track);
+
+    assert_eq!(hal::settings().volume, shown, "não é o da tela");
+    assert_eq!(shown, Some(0.1));
+}
+
 /// Um device que sumiu não responde nada, nem se tem volume. O pedido é do ouvinte, e vale quando ele voltar: sem
 /// ele, a faixa sairia mais alta do que o slider mostra.
 #[test]

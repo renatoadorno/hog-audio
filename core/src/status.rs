@@ -631,28 +631,33 @@ mod tests {
     /// nunca aparece: quem acusa a ordem que falta é o Miri.
     #[test]
     fn o_veredito_nao_junta_o_caminho_antigo_aos_contadores_zerados() {
-        for _ in 0..20 {
-            let status = SharedStatus::new();
-            status.set_sound_path(Some(SoundPath {
-                lossy: false,
-                tuned: false,
-                mode: OutputMode::Exclusive,
-                output: Output::External,
-                channels: 2,
-                volume: VolumeLevel::Full,
-            }));
-            status.add_underrun();
+        // Um de cada vez: com os dois marcados, um deles bastaria para esconder a falta da ordem no outro.
+        let failures: [fn(&SharedStatus); 2] =
+            [SharedStatus::add_underrun, SharedStatus::mark_ended_early];
+        for fail in failures {
+            for _ in 0..20 {
+                let status = SharedStatus::new();
+                status.set_sound_path(Some(SoundPath {
+                    lossy: false,
+                    tuned: false,
+                    mode: OutputMode::Exclusive,
+                    output: Output::External,
+                    channels: 2,
+                    volume: VolumeLevel::Full,
+                }));
+                fail(&status);
 
-            std::thread::scope(|threads| {
-                threads.spawn(|| {
-                    status.set_sound_path(None);
-                    status.reset_progress();
+                std::thread::scope(|threads| {
+                    threads.spawn(|| {
+                        status.set_sound_path(None);
+                        status.reset_progress();
+                    });
+                    while let Some(verdict) = status.verdict() {
+                        assert_ne!(verdict, Verdict::BitPerfect);
+                        std::thread::yield_now();
+                    }
                 });
-                while let Some(verdict) = status.verdict() {
-                    assert_ne!(verdict, Verdict::BitPerfect);
-                    std::thread::yield_now();
-                }
-            });
+            }
         }
     }
 
