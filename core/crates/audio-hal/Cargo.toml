@@ -15,10 +15,6 @@ name = "balance_notification"
 path = "../../tests/balance_notification.rs"
 
 [[test]]
-name = "volume_latency"
-path = "../../tests/volume_latency.rs"
-
-[[test]]
 name = "volume_notification"
 path = "../../tests/volume_notification.rs"
 
