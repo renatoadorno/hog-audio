@@ -200,7 +200,7 @@ mod tests {
         assert!(near(v.value, 0.0));
     }
 
-    // O amp atenua a partir de 0 dB; pedir ganho acima disso não existe no hardware.
+    // O volume do device só atenua, a partir de 0 dB: não há ganho acima disso.
     #[test]
     fn decibeis_positivos_sao_recusados() {
         let v = parse_volume("6dB");

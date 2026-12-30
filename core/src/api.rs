@@ -33,8 +33,9 @@ pub struct Snapshot {
     pub output_mode: OutputMode,
     /// O device está seguro em modo exclusivo agora, que o selo mostra.
     pub hog_held: bool,
-    /// Se o que sai agora é bit-perfect e, se não, por quê. Muda com o volume, no meio da faixa. `None` sem
-    /// device retido: não há o que afirmar antes de conferi-lo. Só mostre "bit-perfect" a partir daqui.
+    /// Se o que sai agora é bit-perfect e, se não, por quê (ADR 0008). Muda com o volume, no meio da faixa.
+    /// `None` quando o player não usa device nenhum, como com a faixa só carregada. Só mostre "bit-perfect" a
+    /// partir daqui.
     #[uniffi(default = None)]
     pub verdict: Option<Verdict>,
 }

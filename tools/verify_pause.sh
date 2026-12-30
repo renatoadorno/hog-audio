@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # mise run verify-pause core/testdata/t96_24.flac
 #
-# Quando quem lê o ring buffer para por 400 ms, a produtora o enche, espera e continua do byte em que
-# parou: o dump com essa parada no meio tem de sair idêntico ao dump sem ela. O comando de pausa do
-# player não passa por aqui; quem o prova é core/tests/simulated_device/commands.rs.
+# Prova que parar de ler não perde nem repete bytes. Quando quem lê o ring buffer para por 400 ms, a
+# produtora o enche, espera e continua do byte em que parou: o dump com essa parada no meio tem de sair
+# idêntico ao dump sem ela. Apesar do nome, o comando de pausa do player não passa por aqui; quem o prova é
+# core/tests/simulated_device/commands.rs.
 set -euo pipefail
 
 [[ $# -eq 1 ]] || { echo "uso: $0 <arquivo>" >&2; exit 2; }
@@ -22,4 +23,4 @@ trap 'exit 130' INT
 [[ -s "$tmp/straight.raw" ]] || { echo "FALHOU: dump vazio"; exit 1; }
 [[ -s "$tmp/paused.raw" ]] || { echo "FALHOU: dump vazio"; exit 1; }
 cmp "$tmp/straight.raw" "$tmp/paused.raw"
-echo "pause: fluxo idêntico com e sem pausa"
+echo "pause: fluxo idêntico com e sem a parada na leitura"
