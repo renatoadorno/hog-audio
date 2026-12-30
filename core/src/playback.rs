@@ -225,8 +225,8 @@ impl Playback {
     }
 
     /// A última coisa que a produtora faz: daqui em diante ela não grava mais nada, nem no ring nem em
-    /// `early_end`.
-    pub fn mark_producer_done(&self) {
+    /// `early_end`. Quem a chamasse com música por gravar faria a faixa acabar cedo.
+    pub(crate) fn mark_producer_done(&self) {
         self.producer_done.store(true, Ordering::Release);
     }
 
