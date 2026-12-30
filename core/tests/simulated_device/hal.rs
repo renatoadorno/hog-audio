@@ -4,7 +4,7 @@
 //! O que o simulador copia do HAL de verdade:
 //! - escrever o hog mode ignora o valor e alterna a posse (`AudioHardware.h`);
 //! - com o hog tomado, a saída padrão do sistema aponta para outro device;
-//! - o volume, a latência e a margem de segurança do device só existem no escopo de saída;
+//! - o volume, a fonte, a latência e a margem de segurança do device só existem no escopo de saída;
 //! - ligar o device com um callback nulo dá certo e não chama ninguém (`AudioHardware.h`);
 //! - parar o device espera o callback que estiver correndo.
 //!
@@ -158,6 +158,26 @@ pub(crate) fn adjust_by_hand(settings: Settings) {
     let mut guard = world();
     let world = guard.as_mut().expect("o Mac simulado está instalado");
     world.devices[0].adjust_by_hand(settings);
+}
+
+/// O ouvinte mexe no volume do device dele por fora do player, e o HAL avisa.
+pub(crate) fn turn_volume(volume: f32, muted: bool) {
+    let device = {
+        let mut guard = world();
+        let world = guard.as_mut().expect("o Mac simulado está instalado");
+        world.devices[0].turn_volume(volume, muted);
+        world.devices[0].id
+    };
+    for selector in [kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyMute] {
+        notify(
+            device,
+            AudioObjectPropertyAddress {
+                mSelector: selector,
+                mScope: kAudioObjectPropertyScopeOutput,
+                mElement: kAudioObjectPropertyElementMain,
+            },
+        );
+    }
 }
 
 /// Como está o device que o usuário escolheu.
@@ -372,7 +392,15 @@ fn is_device(object: AudioObjectID) -> bool {
     devices.iter().any(|device| device.id == object)
 }
 
-/// O seletor pedido, se o HAL o conhecer em `object` naquele escopo.
+fn has_fault(object: AudioObjectID, fault: Fault) -> bool {
+    let guard = world();
+    let devices = guard.as_ref().map_or(&[][..], |world| &world.devices);
+    devices
+        .iter()
+        .any(|device| device.id == object && device.has(fault))
+}
+
+/// O seletor pedido, se o HAL o conhecer em `object` naquele escopo e naquele elemento.
 ///
 /// # Safety
 ///
@@ -385,9 +413,17 @@ unsafe fn selector_at(
     let AudioObjectPropertyAddress {
         mSelector: selector,
         mScope: scope,
-        ..
+        mElement: element,
     } = unsafe { *address };
+    // De tudo o que o player lê, só o volume pode ser de cada canal.
+    let of_a_channel = element != kAudioObjectPropertyElementMain;
+    let only_per_channel =
+        selector == kAudioDevicePropertyVolumeScalar && has_fault(object, Fault::VolumePerChannel);
+    if of_a_channel != only_per_channel {
+        return Err(UNKNOWN_PROPERTY);
+    }
     let output_only = [
+        kAudioDevicePropertyDataSource,
         kAudioDevicePropertyVolumeScalar,
         kAudioDevicePropertyVolumeDecibels,
         kAudioDevicePropertyMute,
@@ -545,6 +581,7 @@ unsafe extern "C" fn AudioObjectAddPropertyListener(
 ) -> OSStatus {
     // SAFETY: `address` é válido até a chamada voltar.
     let selector = match unsafe { selector_at(object, address) } {
+        Ok(_) if has_fault(object, Fault::ListenersRefused) => return ILLEGAL_OPERATION,
         Ok(selector) => selector,
         Err(status) => return status,
     };

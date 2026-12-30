@@ -18,4 +18,5 @@ mod negotiation;
 mod replaced;
 mod resolutions;
 mod track;
+mod verdict;
 mod whole_track;

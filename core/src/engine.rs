@@ -14,9 +14,10 @@ use crate::tuning::design::{DEFAULT_TAPS, design};
 use crate::tuning::process::Processor;
 use crate::tuning::quantize::{OutputFormat, Quantizer};
 
+use crate::bit_perfect::{SoundPath, VolumeLevel};
 use crate::device::{
-    HoggedDevice, OutputDevice, PendingVolume, Unrestored, live_signals, process_name,
-    query_default_output_device,
+    HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_volume_control, live_signals,
+    process_name, query_default_output_device,
 };
 use crate::device_watch::{WatchState, Watched};
 use crate::format::{self, Decision, Route, SampleRateRange};
@@ -891,6 +892,7 @@ impl Engine {
         if let Some(muted) = muted {
             self.status.set_muted(muted);
         }
+        self.refresh_volume_level(inner, device, scalar);
         let Some(scalar) = scalar else {
             return;
         };
@@ -912,6 +914,27 @@ impl Engine {
             inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
         }
         self.status.set_volume(scalar);
+    }
+
+    /// Leva ao veredito o volume que acabou de ser lido. Antes de qualquer tolerância: 99,8% já não é 100%.
+    fn refresh_volume_level(
+        &self,
+        inner: &EngineInner,
+        device: AudioObjectID,
+        scalar: Option<f32>,
+    ) {
+        let Some(path) = self.status.sound_path() else {
+            return;
+        };
+        let volume = volume_level(
+            device,
+            path.channels,
+            inner.watch.as_deref(),
+            scalar,
+            self.status.muted(),
+        );
+        self.status
+            .set_sound_path(Some(SoundPath { volume, ..path }));
     }
 
     /// A saída padrão mudou desde o último poll, e o device retido é do compartilhado. A geração
@@ -1051,12 +1074,11 @@ impl Engine {
                 // confere na hora em vez de esperar 30 ms como a da aquisição. O slider chama
                 // isto a cada quadro do arrasto — ver `HoggedDevice::write_volume_now`.
                 hogged.set_volume_interactive(scalar)?;
-                if let Some((current, _)) = hogged.read_volume() {
-                    self.status.set_volume(current);
-                } else {
-                    self.status.set_volume(scalar);
-                }
-                hogged.is_shared()
+                let current = hogged.read_volume().map(|(current, _)| current);
+                let (device, shared) = (hogged.device_id(), hogged.is_shared());
+                self.status.set_volume(current.unwrap_or(scalar));
+                self.refresh_volume_level(&inner, device, current);
+                shared
             }
             None => {
                 self.status.set_volume(scalar);
@@ -1514,8 +1536,23 @@ impl Engine {
         // `Drop` reverteria o volume no hardware) — publicar antes deixaria o status
         // mostrando um volume que o device já não tem mais caso alguma checagem acima falhe.
         self.status.set_volume(outcome.scalar);
-        let (_, muted) = self.probe.volume(hogged.device_id());
-        self.status.set_muted(muted.unwrap_or(false));
+        let (scalar, muted) = self.probe.volume(hogged.device_id());
+        let muted = muted.unwrap_or(false);
+        self.status.set_muted(muted);
+        let sound_path = SoundPath {
+            lossy: file_format.bit_depth().is_none(),
+            tuned: inner.tuning.is_some(),
+            mode,
+            output: crate::device::output_kind(hogged.device_id()),
+            channels: client.mChannelsPerFrame,
+            volume: volume_level(
+                hogged.device_id(),
+                client.mChannelsPerFrame,
+                watch.as_deref(),
+                scalar,
+                muted,
+            ),
+        };
         inner.volume_outcome = Some(outcome);
         if consumes_request {
             inner.volume = None;
@@ -1538,6 +1575,7 @@ impl Engine {
             inner.default_seen = seen;
         }
         self.status.set_device_suspect(false);
+        self.status.set_sound_path(Some(sound_path));
         self.status.clear_problem();
         if let Some(warning) = volume_warning {
             self.status.publish_problem(warning);
@@ -1572,6 +1610,7 @@ impl Engine {
     /// `adopt_volume` falso quando o volume do device não deve virar o pedido da próxima faixa: o
     /// device se perdeu, ou quem solta é a troca de modo ou o compartilhado (`release_at_position`).
     fn release_device(&self, inner: &mut EngineInner, adopt_volume: bool) -> Result<(), String> {
+        self.status.set_sound_path(None);
         if let Some(hogged) = inner.hogged.as_mut() {
             hogged.stop();
         }
@@ -1735,6 +1774,25 @@ fn start_position(inner: &EngineInner) -> u64 {
 
 fn volume_generation(watch: &WatchState) -> u64 {
     watch.generation(Watched::Volume) + watch.generation(Watched::Mute)
+}
+
+/// O volume do device para o veredito, a partir do que foi lido dele. O pedido pelo ouvinte não serve: pode
+/// não ter chegado lá.
+fn volume_level(
+    device: AudioObjectID,
+    channels: u32,
+    watch: Option<&WatchState>,
+    scalar: Option<f32>,
+    muted: bool,
+) -> VolumeLevel {
+    match scalar {
+        Some(scalar) if watch.is_some() => VolumeLevel::at(scalar, muted),
+        // Sem listeners, uma mudança feita no aparelho passaria despercebida.
+        Some(_) => VolumeLevel::Unreadable,
+        None if muted => VolumeLevel::BelowFull,
+        None if has_volume_control(device, channels) => VolumeLevel::Unreadable,
+        None => VolumeLevel::NoControl,
+    }
 }
 
 /// A negociação da carga e a da partida são a mesma: a diferença é só como cada uma classifica a

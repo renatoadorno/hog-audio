@@ -8,8 +8,94 @@
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use crate::bit_perfect::{Output, Playing, SoundPath, Verdict, VolumeLevel, judge};
 use crate::output_mode::OutputMode;
 use crate::transitions::PlayerState;
+
+/// O caminho do som num `u32` só: lido em pedaços, ele poderia misturar duas faixas e dizer bit-perfect sem
+/// ser. Zero é não haver caminho. Um valor que ninguém gravou vira uma dúvida, e nunca um sim.
+mod packed_path {
+    use super::{Output, OutputMode, SoundPath, VolumeLevel};
+
+    const PRESENT: u32 = 1;
+    const LOSSY: u32 = 1 << 1;
+    const TUNED: u32 = 1 << 2;
+    const SHARED: u32 = 1 << 3;
+    const OUTPUT_SHIFT: u32 = 4;
+    const VOLUME_SHIFT: u32 = 8;
+    const CHANNELS_SHIFT: u32 = 16;
+    const NIBBLE: u32 = 0xF;
+
+    // Na ordem em que cada enum os declara.
+    const OUTPUTS: [Output; 6] = [
+        Output::Headphones,
+        Output::Speakers,
+        Output::External,
+        Output::Bluetooth,
+        Output::AirPlay,
+        Output::Unrecognized,
+    ];
+    const VOLUMES: [VolumeLevel; 4] = [
+        VolumeLevel::NoControl,
+        VolumeLevel::Unreadable,
+        VolumeLevel::BelowFull,
+        VolumeLevel::Full,
+    ];
+
+    pub(super) fn pack(path: Option<SoundPath>) -> u32 {
+        let Some(path) = path else {
+            return 0;
+        };
+        let SoundPath {
+            lossy,
+            tuned,
+            mode,
+            output,
+            channels,
+            volume,
+        } = path;
+        let mut packed = PRESENT;
+        if lossy {
+            packed |= LOSSY;
+        }
+        if tuned {
+            packed |= TUNED;
+        }
+        if mode == OutputMode::Shared {
+            packed |= SHARED;
+        }
+        packed
+            | (output as u32) << OUTPUT_SHIFT
+            | (volume as u32) << VOLUME_SHIFT
+            | channels.min(u32::from(u16::MAX)) << CHANNELS_SHIFT
+    }
+
+    pub(super) fn unpack(packed: u32) -> Option<SoundPath> {
+        if packed & PRESENT == 0 {
+            return None;
+        }
+        let output = packed >> OUTPUT_SHIFT & NIBBLE;
+        let volume = packed >> VOLUME_SHIFT & NIBBLE;
+        Some(SoundPath {
+            lossy: packed & LOSSY != 0,
+            tuned: packed & TUNED != 0,
+            mode: if packed & SHARED == 0 {
+                OutputMode::Exclusive
+            } else {
+                OutputMode::Shared
+            },
+            output: OUTPUTS
+                .get(output as usize)
+                .copied()
+                .unwrap_or(Output::Unrecognized),
+            channels: packed >> CHANNELS_SHIFT,
+            volume: VOLUMES
+                .get(volume as usize)
+                .copied()
+                .unwrap_or(VolumeLevel::Unreadable),
+        })
+    }
+}
 
 #[derive(Debug)]
 pub struct SharedStatus {
@@ -35,6 +121,8 @@ pub struct SharedStatus {
     shared_mode: AtomicBool,
     /// O device está seguro em modo exclusivo agora, que o selo mostra.
     hog_held: AtomicBool,
+    /// O caminho do som no device retido (ver `packed_path`). Só o engine escreve, com o lock dele.
+    sound_path: AtomicU32,
 }
 
 fn state_to_u8(state: PlayerState) -> u8 {
@@ -80,7 +168,28 @@ impl SharedStatus {
             problem: Mutex::new(None),
             shared_mode: AtomicBool::new(false),
             hog_held: AtomicBool::new(false),
+            sound_path: AtomicU32::new(packed_path::pack(None)),
         }
+    }
+
+    /// `None` ao soltar o device.
+    pub(crate) fn set_sound_path(&self, path: Option<SoundPath>) {
+        self.sound_path
+            .store(packed_path::pack(path), Ordering::Release);
+    }
+
+    pub(crate) fn sound_path(&self) -> Option<SoundPath> {
+        packed_path::unpack(self.sound_path.load(Ordering::Acquire))
+    }
+
+    /// O que o player pode dizer do som de agora. `None` sem device tomado: ainda não há o que conferir.
+    pub fn verdict(&self) -> Option<Verdict> {
+        let path = self.sound_path()?;
+        let playing = Playing {
+            underruns: self.underruns(),
+            confirmed: !self.device_suspect(),
+        };
+        Some(judge(&path, playing))
     }
 
     pub fn set_output_mode(&self, mode: OutputMode) {
@@ -456,6 +565,62 @@ mod tests {
         assert!(status.device_suspect());
         status.set_device_suspect(false);
         assert!(!status.device_suspect());
+    }
+
+    #[test]
+    fn todo_caminho_do_som_sobrevive_a_ida_e_volta() {
+        let status = SharedStatus::new();
+        assert_eq!(status.sound_path(), None);
+        for output in [
+            Output::Headphones,
+            Output::Speakers,
+            Output::External,
+            Output::Bluetooth,
+            Output::AirPlay,
+            Output::Unrecognized,
+        ] {
+            for volume in [
+                VolumeLevel::NoControl,
+                VolumeLevel::Unreadable,
+                VolumeLevel::BelowFull,
+                VolumeLevel::Full,
+            ] {
+                for (lossy, tuned, mode, channels) in [
+                    (false, false, OutputMode::Exclusive, 2),
+                    (true, false, OutputMode::Exclusive, 1),
+                    (false, true, OutputMode::Exclusive, 8),
+                    (false, false, OutputMode::Shared, 6),
+                ] {
+                    let path = Some(SoundPath {
+                        lossy,
+                        tuned,
+                        mode,
+                        output,
+                        channels,
+                        volume,
+                    });
+                    status.set_sound_path(path);
+                    assert_eq!(status.sound_path(), path);
+                }
+            }
+        }
+        status.set_sound_path(None);
+        assert_eq!(status.sound_path(), None);
+    }
+
+    /// Canais demais para o espaço deles não podem voltar como estéreo.
+    #[test]
+    fn canais_que_nao_cabem_continuam_sendo_muitos() {
+        let status = SharedStatus::new();
+        status.set_sound_path(Some(SoundPath {
+            lossy: false,
+            tuned: false,
+            mode: OutputMode::Exclusive,
+            output: Output::External,
+            channels: (1 << 16) + 2,
+            volume: VolumeLevel::Full,
+        }));
+        assert!(status.sound_path().is_some_and(|path| path.channels > 2));
     }
 
     #[test]

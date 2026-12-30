@@ -181,7 +181,7 @@ fn o_inteiro_de_32_bits_so_toca_se_o_callback_receber_os_32() {
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Int32));
 }
 
-fn flat_curve() -> Curve {
+pub(crate) fn flat_curve() -> Curve {
     let flat = [20.0, 20_000.0].map(|hz| CurvePoint { hz, db: 0.0 });
     Curve::from_points(flat.to_vec()).expect("a curva é válida")
 }

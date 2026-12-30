@@ -10,6 +10,7 @@ use crate::ffi::{
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::bit_perfect::Output;
 use crate::device_watch::{WatchState, Watched};
 use crate::format::{
     Assumed, DeviceCaps, FileFormat, FormatFamily, PcmFormat, PhysicalFormatDesc, SampleRateRange,
@@ -470,6 +471,61 @@ pub fn live_volume(device: AudioObjectID) -> (Option<f32>, Option<bool>) {
     .ok()
     .map(|muted| muted != 0);
     (scalar, muted)
+}
+
+/// Que saída é esta, para o veredito.
+pub fn output_kind(device: AudioObjectID) -> Output {
+    let read = |selector, scope| {
+        get_property::<u32>(device, &property_address(selector, scope)).unwrap_or(0)
+    };
+    output_from(
+        read(kAudioDevicePropertyTransportType, SCOPE_GLOBAL),
+        read(kAudioDevicePropertyDataSource, SCOPE_OUTPUT),
+    )
+}
+
+/// `source` só diz algo na saída embutida. O que não está aqui fica sem veredito, e não com o do DAC: um
+/// device virtual ou agregado pode converter o som, e o player não tem como saber.
+#[expect(
+    non_upper_case_globals,
+    reason = "os nomes são os do cabeçalho da Apple"
+)]
+fn output_from(transport: u32, source: u32) -> Output {
+    // O cabeçalho do Core Audio não dá nome a estas duas.
+    const HEADPHONES: u32 = u32::from_be_bytes(*b"hdpn");
+    const SPEAKERS: u32 = u32::from_be_bytes(*b"ispk");
+    match transport {
+        kAudioDeviceTransportTypeBuiltIn => match source {
+            HEADPHONES => Output::Headphones,
+            SPEAKERS => Output::Speakers,
+            _ => Output::Unrecognized,
+        },
+        kAudioDeviceTransportTypeUSB
+        | kAudioDeviceTransportTypeHDMI
+        | kAudioDeviceTransportTypeDisplayPort
+        | kAudioDeviceTransportTypeThunderbolt
+        | kAudioDeviceTransportTypeFireWire => Output::External,
+        kAudioDeviceTransportTypeBluetooth | kAudioDeviceTransportTypeBluetoothLE => {
+            Output::Bluetooth
+        }
+        kAudioDeviceTransportTypeAirPlay => Output::AirPlay,
+        _ => Output::Unrecognized,
+    }
+}
+
+/// O device tem algum volume, o dele ou o de cada canal. O player só lê o primeiro, e há DAC USB que só tem
+/// o segundo.
+pub fn has_volume_control(device: AudioObjectID, channels: u32) -> bool {
+    for element in 0..=channels {
+        let address = AudioObjectPropertyAddress {
+            mElement: element,
+            ..property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT)
+        };
+        if has_property(device, &address) {
+            return true;
+        }
+    }
+    false
 }
 
 /// O que o HAL diz agora sobre o device e o stream: vivo, dono do hog, rate e formato físico.

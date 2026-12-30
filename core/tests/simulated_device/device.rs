@@ -16,6 +16,10 @@ const SAFETY_OFFSET: u32 = 600;
 const DEVICE_LATENCY: u32 = 700;
 const STREAM_LATENCY: u32 = 800;
 
+/// As fontes que o MacBook Pro M4 Pro publica no fone e nas caixas, lidas em 30/12/2026.
+pub(crate) const HEADPHONES: u32 = u32::from_be_bytes(*b"hdpn");
+pub(crate) const SPEAKERS: u32 = u32::from_be_bytes(*b"ispk");
+
 /// Do que o callback entregou, quanto ainda não saiu de um device comum.
 pub(crate) const IN_FLIGHT: u32 = BLOCK + SAFETY_OFFSET + DEVICE_LATENCY + STREAM_LATENCY;
 
@@ -206,6 +210,10 @@ pub(crate) enum Fault {
     /// O volume existe, mas só se ajusta no próprio aparelho.
     VolumeFixed,
     VolumeUnreadable,
+    /// Só cada canal tem volume: o do device inteiro não existe.
+    VolumePerChannel,
+    /// O device não avisa ninguém do que muda nele.
+    ListenersRefused,
     /// `noErr`, e o volume continua o mesmo.
     VolumeIgnored,
     /// O mesmo, só na primeira escrita: o que o HAL faz logo depois de reconfigurar o formato.
@@ -255,6 +263,11 @@ pub(crate) struct Device {
     settings: Settings,
     upcoming: Option<Upcoming>,
     name: &'static str,
+    /// Por onde o device se liga ao Mac, e para onde o som dele sai. `None` se ele não diz.
+    transport: Option<u32>,
+    source: Option<u32>,
+    /// Como o HAL o publica: 1 é mudo.
+    mute: u32,
     rates: Vec<f64>,
     layouts: Vec<Layout>,
     /// O formato físico de antes do player.
@@ -301,6 +314,9 @@ impl Device {
             },
             upcoming: None,
             name,
+            transport: Some(kAudioDeviceTransportTypeUSB),
+            source: None,
+            mute: 0,
             rates: rates.to_vec(),
             layouts: layouts.to_vec(),
             original: layouts[0],
@@ -319,6 +335,19 @@ impl Device {
     pub(crate) fn headphones() -> Self {
         let rates = [44_100.0, 48_000.0, 88_200.0, 96_000.0];
         Self::new("Fones simulados", &rates, &[Sample::Float32])
+            .connected_by(Some(kAudioDeviceTransportTypeBuiltIn), Some(HEADPHONES))
+    }
+
+    pub(crate) fn speakers() -> Self {
+        Self::new("Caixas simuladas", &[48_000.0], &[Sample::Float32])
+            .connected_by(Some(kAudioDeviceTransportTypeBuiltIn), Some(SPEAKERS))
+    }
+
+    /// Sem isto, o device é USB.
+    pub(crate) fn connected_by(mut self, transport: Option<u32>, source: Option<u32>) -> Self {
+        self.transport = transport;
+        self.source = source;
+        self
     }
 
     /// Um DAC externo que publica inteiros de 16 e 24 bits.
@@ -411,6 +440,12 @@ impl Device {
     pub(crate) fn adjust_by_hand(&mut self, settings: Settings) {
         self.settings = settings;
         self.upcoming = None;
+    }
+
+    /// O ouvinte mexe no volume pelo teclado ou pelo próprio aparelho.
+    pub(crate) fn turn_volume(&mut self, volume: f32, muted: bool) {
+        self.settings.volume = Some(volume);
+        self.mute = u32::from(muted);
     }
 
     pub(crate) fn format_for_callback(&self) -> Format {
@@ -541,7 +576,9 @@ impl Device {
             kAudioDevicePropertyVolumeDecibels => {
                 volume.map(|scalar| (-63.5 * (1.0 - scalar)).to_ne_bytes().to_vec())
             }
-            kAudioDevicePropertyMute => volume.map(|_| 0u32.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyMute => volume.map(|_| self.mute.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyTransportType => published(self.transport),
+            kAudioDevicePropertyDataSource => published(self.source),
             _ => Err(UNKNOWN_PROPERTY),
         }
     }
@@ -697,6 +734,11 @@ pub(crate) enum Request {
     PhysicalFormat(Format),
     CallbackFormat(Format),
     Volume(f32),
+}
+
+fn published(code: Option<u32>) -> Result<Vec<u8>, OSStatus> {
+    let code = code.ok_or(UNKNOWN_PROPERTY)?;
+    Ok(code.to_ne_bytes().to_vec())
 }
 
 fn accept(supported: bool) -> Result<(), OSStatus> {

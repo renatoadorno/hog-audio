@@ -1,0 +1,315 @@
+//! O veredito com o device de cada lugar, e o que acontece com ele no meio da música. A regra em si está
+//! provada em `bit_perfect`: aqui se prova que os fatos que chegam a ela são os do device.
+
+use coreaudio_sys::*;
+use hog_audio::bit_perfect::Verdict::BitPerfect;
+use hog_audio::bit_perfect::{Alteration, Doubt, Verdict};
+use hog_audio::output_mode::OutputMode;
+use hog_audio::transitions::PlayerState;
+
+use crate::assumed::flat_curve;
+use crate::device::{Device, Fault, HEADPHONES, Layout, SPEAKERS, Sample};
+use crate::hal;
+use crate::mac::{Pace, Rig};
+use crate::track::{Container, Spec, Track};
+
+const VOLUME_OF_HEADPHONES: Verdict = altered(Alteration::HeadphonesVolume);
+const HIDDEN_VOLUME: Verdict = unknown(Doubt::UnreadableVolume);
+
+const fn altered(cause: Alteration) -> Verdict {
+    Verdict::Altered { cause }
+}
+
+const fn unknown(doubt: Doubt) -> Verdict {
+    Verdict::Unknown { doubt }
+}
+
+fn at_full_volume(device: Device) -> Device {
+    device.with_volume(Some(1.0))
+}
+
+fn short_track() -> Track {
+    Track::noise(Spec::stereo24(48_000, 2))
+}
+
+/// O player no volume em que o device estiver: sem isto, o teto o baixaria a 50%.
+fn without_ceiling(device: Device) -> Rig {
+    let rig = Rig::with(device);
+    rig.engine.set_requested_volume(None, 1.0);
+    rig
+}
+
+/// O que a tela diria no próximo poll, com o device tomado.
+fn next_poll(rig: &Rig) -> Verdict {
+    rig.engine.poll_finished();
+    let verdict = rig.engine.status().verdict();
+    verdict.expect("com o device tomado há veredito")
+}
+
+#[test]
+fn cada_saida_tem_o_seu_veredito() {
+    let track = short_track();
+    let not_known = unknown(Doubt::UnrecognizedOutput);
+    let line_out = u32::from_be_bytes(*b"espk");
+    let mut places = vec![
+        (
+            Some(kAudioDeviceTransportTypeBuiltIn),
+            Some(HEADPHONES),
+            BitPerfect,
+        ),
+        (
+            Some(kAudioDeviceTransportTypeBuiltIn),
+            Some(SPEAKERS),
+            altered(Alteration::Speakers),
+        ),
+        (
+            Some(kAudioDeviceTransportTypeBuiltIn),
+            Some(line_out),
+            not_known,
+        ),
+        (Some(kAudioDeviceTransportTypeBuiltIn), None, not_known),
+        // A fonte só diz algo na saída embutida.
+        (
+            Some(kAudioDeviceTransportTypeUSB),
+            Some(SPEAKERS),
+            BitPerfect,
+        ),
+        (None, Some(HEADPHONES), not_known),
+        (None, None, not_known),
+    ];
+    for (transport, expected) in [
+        (kAudioDeviceTransportTypeUSB, BitPerfect),
+        (kAudioDeviceTransportTypeHDMI, BitPerfect),
+        (kAudioDeviceTransportTypeDisplayPort, BitPerfect),
+        (kAudioDeviceTransportTypeThunderbolt, BitPerfect),
+        (kAudioDeviceTransportTypeFireWire, BitPerfect),
+        (
+            kAudioDeviceTransportTypeBluetooth,
+            altered(Alteration::Bluetooth),
+        ),
+        (
+            kAudioDeviceTransportTypeBluetoothLE,
+            altered(Alteration::Bluetooth),
+        ),
+        (
+            kAudioDeviceTransportTypeAirPlay,
+            altered(Alteration::AirPlay),
+        ),
+        (kAudioDeviceTransportTypeVirtual, not_known),
+        (kAudioDeviceTransportTypeAggregate, not_known),
+        (kAudioDeviceTransportTypeUnknown, not_known),
+    ] {
+        places.push((Some(transport), None, expected));
+    }
+    for (transport, source, expected) in places {
+        let device = at_full_volume(Device::headphones()).connected_by(transport, source);
+        let rig = without_ceiling(device);
+
+        rig.play(&track);
+
+        assert_eq!(next_poll(&rig), expected, "{transport:?} {source:?}");
+    }
+}
+
+#[test]
+fn so_ha_veredito_com_o_device_tomado() {
+    let track = short_track();
+    let rig = without_ceiling(at_full_volume(Device::headphones()));
+    let status = rig.engine.status();
+    assert_eq!(status.verdict(), None);
+
+    rig.engine.load(track.path()).expect("deveria carregar");
+    assert_eq!(status.verdict(), None, "carregar não confere nada");
+
+    rig.engine.play().expect("deveria tocar");
+    assert_eq!(status.verdict(), Some(BitPerfect));
+
+    rig.pause();
+    assert_eq!(status.verdict(), Some(BitPerfect));
+
+    rig.engine.play().expect("deveria retomar");
+    rig.listen_to_end();
+    assert_eq!(rig.engine.state(), PlayerState::Finished);
+    assert_eq!(status.verdict(), Some(BitPerfect));
+
+    rig.engine.shutdown().expect("deveria devolver o device");
+    assert_eq!(status.verdict(), None);
+}
+
+#[test]
+fn a_partida_recusada_nao_deixa_o_veredito_da_faixa_anterior() {
+    let track = short_track();
+    let rig = without_ceiling(at_full_volume(Device::headphones()));
+    rig.play(&track);
+    rig.listen_to_end();
+    assert_eq!(next_poll(&rig), BitPerfect);
+
+    hal::when_hog_is_released(hal::take_by_other_app);
+    rig.engine.play().expect_err("outro app tomou o device");
+
+    assert_eq!(rig.engine.status().verdict(), None);
+}
+
+#[test]
+fn o_veredito_e_o_da_faixa_que_toca() {
+    let track = short_track();
+    let lossy = track.stored_as(Container::Aac);
+    let rig = without_ceiling(at_full_volume(Device::headphones()));
+
+    rig.play(&lossy);
+    assert_eq!(next_poll(&rig), altered(Alteration::LossyTrack));
+
+    rig.play(&track);
+    assert_eq!(next_poll(&rig), BitPerfect);
+
+    // A curva só vale na próxima partida, e o veredito também.
+    rig.engine.set_tuning(Some(flat_curve()));
+    assert_eq!(next_poll(&rig), BitPerfect);
+    rig.play(&track);
+    assert_eq!(next_poll(&rig), altered(Alteration::Tuned));
+}
+
+#[test]
+fn a_troca_de_modo_troca_o_veredito() {
+    let track = Track::noise(Spec::stereo24(48_000, 40));
+    let rig = without_ceiling(at_full_volume(Device::headphones()));
+    rig.play(&track);
+    rig.mac.listen(1);
+    assert_eq!(next_poll(&rig), BitPerfect);
+
+    for (mode, expected) in [
+        (OutputMode::Shared, altered(Alteration::SharedMode)),
+        (OutputMode::Exclusive, BitPerfect),
+    ] {
+        rig.engine.set_output_mode(mode).expect("deveria trocar");
+        assert_eq!(rig.engine.state(), PlayerState::Playing);
+        assert_eq!(next_poll(&rig), expected);
+    }
+}
+
+#[test]
+fn uma_falha_de_alimentacao_vale_ate_a_proxima_faixa() {
+    /// Mais do que cabe no ring, e menos do que a faixa tem.
+    const FOUR_SECONDS: u32 = 48_000 * 4;
+    let track = Track::noise(Spec::stereo24(48_000, 60));
+    let rig = without_ceiling(at_full_volume(Device::headphones()));
+    rig.play(&track);
+
+    rig.mac.request(FOUR_SECONDS, Pace::Now);
+    assert_eq!(next_poll(&rig), altered(Alteration::Underrun));
+
+    rig.play(&track);
+    assert_eq!(next_poll(&rig), BitPerfect);
+}
+
+#[test]
+fn estereo_num_device_que_so_tem_oito_canais_nao_se_afirma() {
+    let layout = Layout::mixable(Sample::Int24).with_channels(8);
+    let device = Device::publishing("HDMI simulado", &[48_000.0], &[layout]);
+    let rig = without_ceiling(at_full_volume(device));
+
+    rig.play(&short_track());
+
+    assert_eq!(next_poll(&rig), unknown(Doubt::MoreThanTwoChannels));
+}
+
+#[test]
+fn o_device_que_mudou_so_e_bit_perfect_depois_de_conferido() {
+    let rig = without_ceiling(at_full_volume(Device::headphones()));
+    let status = rig.engine.status();
+    rig.play(&short_track());
+
+    status.set_device_suspect(true);
+    assert_eq!(status.verdict(), Some(unknown(Doubt::DeviceUnconfirmed)));
+
+    assert_eq!(rig.engine.recover(), None);
+    assert_eq!(status.verdict(), Some(BitPerfect));
+}
+
+/// Há DAC USB que só tem o volume de cada canal. Se o player não o vê, não pode dizer que ele não existe.
+#[test]
+fn o_volume_que_o_player_nao_ve_ou_nao_acompanha_nao_se_afirma() {
+    let track = short_track();
+    for (faults, volume, expected) in [
+        (&[][..], None, BitPerfect),
+        (&[Fault::VolumePerChannel][..], Some(1.0), HIDDEN_VOLUME),
+        (&[Fault::VolumeUnreadable][..], Some(1.0), HIDDEN_VOLUME),
+        (&[Fault::ListenersRefused][..], Some(1.0), HIDDEN_VOLUME),
+        (&[Fault::ListenersRefused][..], None, BitPerfect),
+    ] {
+        let rig = without_ceiling(Device::dac().with_volume(volume).with_faults(faults));
+        rig.play(&track);
+        assert_eq!(next_poll(&rig), expected, "{faults:?} {volume:?}");
+    }
+}
+
+/// 99,8% é tão perto que o engine nem conta como mudança de volume, e já altera as amostras.
+#[test]
+fn o_volume_mexido_por_fora_muda_o_veredito_no_proximo_poll() {
+    let track = short_track();
+    for (device, below) in [
+        (Device::headphones(), VOLUME_OF_HEADPHONES),
+        (Device::dac(), unknown(Doubt::ExternalVolume)),
+    ] {
+        let rig = without_ceiling(at_full_volume(device));
+        rig.play(&track);
+        assert_eq!(next_poll(&rig), BitPerfect);
+
+        for (volume, muted, expected) in [
+            (0.998, false, below),
+            (1.0, false, BitPerfect),
+            (1.0, true, below),
+            (1.0, false, BitPerfect),
+            (0.3, false, below),
+        ] {
+            hal::turn_volume(volume, muted);
+            assert_eq!(next_poll(&rig), expected, "{volume} {muted}");
+        }
+    }
+}
+
+#[test]
+fn o_volume_mexido_na_tela_muda_o_veredito_sem_esperar_o_poll() {
+    let rig = Rig::with(at_full_volume(Device::headphones()));
+    let status = rig.engine.status();
+    rig.play(&short_track());
+    assert_eq!(
+        status.verdict(),
+        Some(VOLUME_OF_HEADPHONES),
+        "o teto baixou a 50%"
+    );
+
+    rig.engine.set_volume(1.0).expect("deveria ajustar");
+    assert_eq!(status.verdict(), Some(BitPerfect));
+
+    rig.engine.set_volume(0.5).expect("deveria ajustar");
+    assert_eq!(status.verdict(), Some(VOLUME_OF_HEADPHONES));
+}
+
+/// Sob suspeita, o pedido do slider fica guardado e não chega ao device. A tela já mostra 100%, mas o fone
+/// continua onde estava.
+#[test]
+fn o_volume_pedido_que_nao_chegou_ao_device_nao_conta() {
+    let rig = Rig::with(Device::headphones());
+    let status = rig.engine.status();
+    rig.play(&short_track());
+    status.set_device_suspect(true);
+
+    rig.engine.set_volume(1.0).expect("deveria guardar");
+    status.set_device_suspect(false);
+
+    assert_eq!(status.volume(), Some(1.0));
+    assert_eq!(status.verdict(), Some(VOLUME_OF_HEADPHONES));
+}
+
+/// O volume que o próprio player escreve ele sabe, mas não o que o ouvinte fizer depois no aparelho.
+#[test]
+fn sem_avisos_do_device_nem_o_volume_da_tela_se_afirma() {
+    let device = at_full_volume(Device::headphones()).with_faults(&[Fault::ListenersRefused]);
+    let rig = without_ceiling(device);
+    rig.play(&short_track());
+
+    rig.engine.set_volume(1.0).expect("deveria ajustar");
+
+    assert_eq!(next_poll(&rig), HIDDEN_VOLUME);
+}
