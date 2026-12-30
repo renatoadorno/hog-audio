@@ -335,7 +335,7 @@ fn next_number() -> u32 {
 }
 
 /// Um caminho novo na pasta que o cargo reserva aos testes. O pid separa os processos do nextest.
-fn new_path(extension: &str) -> PathBuf {
+pub(crate) fn new_path(extension: &str) -> PathBuf {
     let name = format!("faixa-{}-{}.{extension}", std::process::id(), next_number());
     PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name)
 }

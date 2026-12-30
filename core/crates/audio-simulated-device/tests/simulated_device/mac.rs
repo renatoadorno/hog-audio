@@ -80,6 +80,9 @@ pub(crate) struct SimulatedMac {
 }
 
 impl SimulatedMac {
+    /// Só para o silêncio de uma pausa não passar de uns poucos blocos.
+    const BETWEEN_BLOCKS: Duration = Duration::from_micros(200);
+
     /// `device` é a saída padrão. As caixas existem para o hog ter para onde empurrar a saída
     /// padrão: quem a consultar com o device tomado acha o hardware errado.
     pub(crate) fn with(device: Device) -> Self {
@@ -152,9 +155,7 @@ impl SimulatedMac {
 
     /// Corre `command` com o device pedindo blocos noutra thread, como o de verdade faz.
     pub(crate) fn listen_during<T>(&self, command: impl FnOnce() -> T) -> T {
-        /// Só para o silêncio de uma pausa não passar de uns poucos blocos.
-        const BETWEEN_BLOCKS: Duration = Duration::from_micros(200);
-        self.listen_every(BETWEEN_BLOCKS, command)
+        self.listen_every(Self::BETWEEN_BLOCKS, command)
     }
 
     /// O mesmo no ritmo do som, para o que depende de quanto tempo a música leva para sair do device.
@@ -171,6 +172,21 @@ impl SimulatedMac {
             threads.spawn(|| {
                 while !done.load(Ordering::Acquire) && self.request_if_running(BLOCK, Pace::Ready) {
                     std::thread::sleep(between_blocks);
+                }
+            });
+            let _done = Done(&done);
+            command()
+        })
+    }
+
+    /// Corre `command`, que liga e para o device por conta própria, com ele pedindo blocos enquanto está ligado.
+    pub(crate) fn listen_while<T>(&self, command: impl FnOnce() -> T) -> T {
+        let done = AtomicBool::new(false);
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                while !done.load(Ordering::Acquire) {
+                    self.request_if_running(BLOCK, Pace::Ready);
+                    std::thread::sleep(Self::BETWEEN_BLOCKS);
                 }
             });
             let _done = Done(&done);
@@ -248,7 +264,7 @@ pub(crate) fn playback_leftovers(engine: &Engine) -> usize {
 }
 
 /// O limite só existe para um defeito virar falha em vez de teste travado.
-fn wait_until(problem: &str, ready: impl Fn() -> bool) {
+pub(crate) fn wait_until(problem: &str, ready: impl Fn() -> bool) {
     const PATIENCE: Duration = Duration::from_secs(60);
     let started = Instant::now();
     while !ready() {
