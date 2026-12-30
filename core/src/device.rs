@@ -226,16 +226,16 @@ fn wait_for_physical_format(
         stream,
         kAudioStreamPropertyPhysicalFormat,
         watch.map(|watch| (watch, Watched::PhysicalFormat)),
-        |current| PhysicalFormat::from_asbd(current).same_as(target),
+        |current| physical_format(current).same_as(target),
     )
 }
 
 /// O callback pode chegar ao formato físico depois dele. Só o não misturável promete chegar; sem listener
 /// para isso, a espera confere no intervalo.
 fn wait_for_callback_format(stream: AudioObjectID, target: &AudioStreamBasicDescription) -> bool {
-    let target = PhysicalFormat::from_asbd(&without_mixing_flag(target));
+    let target = physical_format(&without_mixing_flag(target));
     wait_for_stream_format(stream, kAudioStreamPropertyVirtualFormat, None, |current| {
-        PhysicalFormat::from_asbd(&without_mixing_flag(current)).same_as(&target)
+        physical_format(&without_mixing_flag(current)).same_as(&target)
     })
 }
 
@@ -501,6 +501,18 @@ fn pcm_format(format: &AudioStreamBasicDescription) -> Option<PcmFormat> {
     })
 }
 
+/// A cópia de leitura que a regra da perda compara. O original fica aqui, e é ele que volta ao device.
+fn physical_format(format: &AudioStreamBasicDescription) -> PhysicalFormat {
+    PhysicalFormat {
+        sample_rate: format.mSampleRate,
+        format_id: format.mFormatID,
+        flags: format.mFormatFlags,
+        bits_per_channel: format.mBitsPerChannel,
+        channels: format.mChannelsPerFrame,
+        bytes_per_frame: format.mBytesPerFrame,
+    }
+}
+
 /// Quem tem o hog do device agora: −1 é ninguém; `None`, leitura que falhou.
 pub fn hog_owner(device: AudioObjectID) -> Option<pid_t> {
     get_property::<pid_t>(
@@ -660,7 +672,7 @@ fn live_physical(stream: AudioObjectID) -> Option<PhysicalFormat> {
         &property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL),
     )
     .ok()
-    .map(|format| PhysicalFormat::from_asbd(&format))
+    .map(|format| physical_format(&format))
 }
 
 /// Um device que ficou no rate ou no formato que o player pôs, porque a volta falhou.
@@ -924,7 +936,7 @@ impl HoggedDevice {
         // O virtual e o formato de entrega só são lidos depois de o físico assentar; lidos antes, o
         // decodificador prepararia o som para o formato velho. Sem falhar no teto: um device que
         // ajustou o pedido nunca assenta nele, e quem julga o que ele assumiu é `confirm_assumed`.
-        let requested = PhysicalFormat::from_asbd(&target);
+        let requested = physical_format(&target);
         wait_for_physical_format(self.stream_id, &requested, self.watch.as_deref());
 
         // O ideal é o IOProc ver exatamente o formato físico. Muitos devices recusam e mantêm
@@ -961,7 +973,7 @@ impl HoggedDevice {
         self.baseline = Some(Baseline {
             pid: std::process::id().cast_signed(),
             nominal_rate,
-            physical: PhysicalFormat::from_asbd(&physical),
+            physical: physical_format(&physical),
         });
         Ok((nominal_rate, physical))
     }
@@ -984,8 +996,8 @@ impl HoggedDevice {
             callback: pcm_format(&callback),
         };
         check_assumed(file, &assumed)?;
-        let delivered = PhysicalFormat::from_asbd(&self.stream_format);
-        if !PhysicalFormat::from_asbd(&callback).same_as(&delivered) {
+        let delivered = physical_format(&self.stream_format);
+        if !physical_format(&callback).same_as(&delivered) {
             return Err(
                 "o device mudou o formato do callback durante a partida, e o som já preparado \
                  sairia como ruído; tente de novo"
@@ -1101,7 +1113,7 @@ impl HoggedDevice {
         };
         self.shared_baseline = Some(SharedBaseline {
             nominal_rate,
-            physical: PhysicalFormat::from_asbd(&physical),
+            physical: physical_format(&physical),
         });
         Ok(())
     }
@@ -1417,7 +1429,7 @@ impl HoggedDevice {
     /// foi outra coisa, ou se ele sumiu.
     pub fn unrestored(&self, error: String) -> Option<Unrestored> {
         let left_in = live_physical(self.stream_id)?;
-        if left_in.same_as(&PhysicalFormat::from_asbd(&self.original_physical)) {
+        if left_in.same_as(&physical_format(&self.original_physical)) {
             return None;
         }
         Some(Unrestored {
@@ -1511,7 +1523,7 @@ impl HoggedDevice {
         }
 
         let physical_address = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
-        let original = PhysicalFormat::from_asbd(&self.original_physical);
+        let original = physical_format(&self.original_physical);
         if set_property(self.stream_id, &physical_address, &self.original_physical) != 0
             || !wait_for_physical_format(self.stream_id, &original, self.watch.as_deref())
         {

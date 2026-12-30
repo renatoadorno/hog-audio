@@ -1,8 +1,6 @@
 //! Regras puras de perda do device: o que o HAL diz agora, comparado com o que o device era
 //! no fim da partida. Sem hardware, para cobrir cada caso em teste.
 
-use coreaudio_sys::AudioStreamBasicDescription;
-
 /// O formato físico reduzido ao que importa para o bit-perfect.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PhysicalFormat {
@@ -27,17 +25,6 @@ impl PhysicalFormat {
             && self.bits_per_channel == other.bits_per_channel
             && self.channels == other.channels
             && self.bytes_per_frame == other.bytes_per_frame
-    }
-
-    pub fn from_asbd(format: &AudioStreamBasicDescription) -> Self {
-        Self {
-            sample_rate: format.mSampleRate,
-            format_id: format.mFormatID,
-            flags: format.mFormatFlags,
-            bits_per_channel: format.mBitsPerChannel,
-            channels: format.mChannelsPerFrame,
-            bytes_per_frame: format.mBytesPerFrame,
-        }
     }
 }
 
@@ -185,8 +172,9 @@ mod tests {
     fn format(sample_rate: f64) -> PhysicalFormat {
         PhysicalFormat {
             sample_rate,
-            format_id: coreaudio_sys::kAudioFormatLinearPCM,
-            flags: coreaudio_sys::kAudioFormatFlagIsFloat,
+            // PCM linear em float, nos números do Core Audio.
+            format_id: u32::from_be_bytes(*b"lpcm"),
+            flags: 1,
             bits_per_channel: 32,
             channels: 2,
             bytes_per_frame: 8,
