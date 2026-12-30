@@ -64,7 +64,7 @@ _Avoid_: device desconectado, erro de device
 
 **Conferência**:
 A leitura do que o device assumiu, no modo exclusivo, depois de configurá-lo e antes de qualquer som. Se ele
-não guarda a faixa inteira, o player recusa e diz a causa.
+não guarda a faixa inteira ou deixou de ser do player, o player recusa e diz a causa.
 _Avoid_: validação, checagem
 
 **Teto de volume**:

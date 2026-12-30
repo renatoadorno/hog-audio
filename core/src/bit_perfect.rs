@@ -70,7 +70,7 @@ impl VolumeLevel {
     }
 }
 
-/// 100% é exatamente 100%: em 99,8% o macOS já multiplica as amostras (ADR 0008).
+/// 100% é exatamente 100%: em 99,8% o ganho do fone já não é 1 (ADR 0008).
 pub fn is_full(scalar: f32) -> bool {
     scalar >= 1.0
 }

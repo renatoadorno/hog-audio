@@ -32,36 +32,43 @@ prometiam mais do que isso:
 Uma função pura do core, `judge`, é o único lugar que decide. A tela e a CLI só mostram a resposta dela, e um
 teste em cada lado reprova a palavra escrita em outro arquivo.
 
-- **É bit-perfect:** faixa sem perda, modo exclusivo, sem afinação, sem underrun, no máximo 2 canais, device
-  conferido e volume cheio.
+- **É bit-perfect:** faixa sem perda que não acabou antes da hora, modo exclusivo, sem afinação, sem underrun,
+  no máximo 2 canais, device conferido e volume cheio.
   - No fone do Mac, volume cheio é 100% (decisão do usuário, em 29/12/2026).
   - No DAC externo, é 100% ou não ter volume.
+  - Nos dois, 100% tem de ser 0 dB.
 - **Não é, com o motivo,** nesta ordem:
   1. faixa com perda;
   2. modo afinado;
   3. modo compartilhado;
   4. caixas do Mac, Bluetooth ou AirPlay;
-  5. underrun nesta partida;
-  6. fone abaixo de 100% ou no mudo.
+  5. faixa que acabou antes da hora;
+  6. underrun nesta partida;
+  7. fone no mudo ou abaixo de 100%.
 - **Não dá para afirmar, com o motivo,** nesta ordem:
   1. o device mudou, e o player ainda não o conferiu de novo;
   2. saída de um tipo que o player não conhece;
   3. device num formato de mais de 2 canais;
-  4. volume que o player não lê ou não acompanha, DAC externo abaixo de 100% ou no mudo, ou balanço fora do
-     centro.
+  4. volume, mudo ou balanço que o player não lê ou não acompanha, DAC externo no mudo ou abaixo de 100%,
+     100% que não é 0 dB, ou balanço fora do centro.
 
 As regras por trás das listas:
 
 - **A certeza vence a dúvida, e entre dois motivos vale o primeiro no caminho do som.** O volume é sempre o
   último: 100% no fone é alto, e o ouvinte só deve chegar lá se for só isso que falta.
 - **100% é exatamente 100%.** Vale o volume lido no device, e não o pedido.
-- **Balanço e volume de cada canal ficam na dúvida.** O player não sabe onde o macOS aplica o balanço, e só
-  acompanha o volume do device inteiro.
+- **Em 100%, os decibéis também contam.** O USB Audio deixa o volume passar de 0 dB, e nesse DAC os 100% já são
+  ganho. O player não sabe onde o device o aplica: fica na dúvida. Decibéis que não se leem não mudam a
+  resposta.
+- **Balanço, e volume ou mudo de cada canal, ficam na dúvida.** O player não sabe onde o macOS aplica o balanço,
+  e só acompanha o volume e o mudo do device inteiro.
+- **Meia música faltando pesa como um bloco de silêncio.** O que saiu saiu certo, mas o device não recebeu a
+  faixa.
 - **DAC externo é o que o macOS diz estar em USB, HDMI, DisplayPort, Thunderbolt ou FireWire.** PCI, AVB,
   device virtual e agregado podem converter o som sem o player saber.
 - **Sem device em uso não há veredito.** Uma faixa só carregada não promete nada.
 
-O veredito sai do `snapshot()`, que só lê atômicos, e muda no meio da faixa quando alguém mexe no volume.
+O veredito sai do `snapshot()`, que nunca espera o engine, e muda no meio da faixa quando alguém mexe no volume.
 
 ### A conferência do device
 
@@ -69,13 +76,19 @@ No exclusivo, depois de configurar o device e antes de ligar o callback, o playe
 rate, os bits ou os canais não guardam a faixa, no formato físico ou no que chega ao callback, ele **recusa e
 diz a causa** (decisão do usuário, em 29/12/2026).
 
-- **É o último passo antes do som.** Mais cedo, um device lento ainda poderia mudar depois.
+- **É o último passo antes do som,** com o primeiro trecho já preparado. Mais cedo, um device lento ainda poderia
+  mudar depois.
+- **O device ainda tem de ser do player.** Se o hog se perdeu durante a partida, ela é recusada.
+- **O ruído do rate é aceito, e não chega ao decodificador.** O HAL pode dizer 96000,000001 Hz. O decodificador
+  recebe o rate da faixa: com o do device, ele reamostraria todos os frames.
 - **A conversão exata é aceita.** Inteiro de até 24 bits cabe em float32, que é o único formato do fone do Mac.
 - **O inteiro de 32 bits não cabe,** e só toca se o callback receber os 32.
 - **O modo afinado cobra o que sai do filtro,** que trabalha em float32.
 - **A culpa é do device, e não da faixa.** Ela não ganha marca de problema, porque pode tocar noutra saída. A
   que a negociação recusa na carga continua ganhando.
 - **O device que só demorou a assentar toca.** Vale a última leitura, e não a do começo da partida.
+- **No formato não misturável, a partida espera o callback chegar ao formato físico,** até 250 ms. Só ele promete
+  chegar. No misturável, que é o do fone, ninguém espera nada.
 - **O callback que muda de formato durante a partida é recusado,** mesmo que o novo também guarde a faixa: o
   som já preparado sairia como ruído.
 - **A volta também é conferida,** esperando até 250 ms o formato físico assentar. Quando a aquisição e a volta
@@ -95,6 +108,16 @@ O que a negociação escolhe, a conferência aceita, num device que obedece.
 - **20 bits não são escolhidos** quando a partida os recusaria, e float e inteiro não se confundem.
 - **A recusa no compartilhado diz que o exclusivo toca a faixa** só quando ele de fato a toca.
 
+### O volume que o device não tem como receber
+
+O DAC sem volume é o que o veredito mais aprova, e um toque no slider não pode impedi-lo de tocar.
+
+- **O pedido do slider que o device recusou não é guardado.** Vale o anterior.
+- **Na partida, o pedido do slider é descartado** se o device não tem volume que o player ajuste.
+- **O `--volume` da CLI continua sendo garantia:** se o device não o cumpre, a faixa não toca.
+- **O que o slider pediu durante uma suspeita que não se confirmou também é descartado.** A tela volta ao volume
+  do device.
+
 ### A tela
 
 - **A palavra "bit-perfect" só aparece quando a resposta é essa.** Nas outras duas, a linha técnica mostra o
@@ -102,17 +125,18 @@ O que a negociação escolhe, a conferência aceita, num device que obedece.
 - **O motivo que já está na linha não se repete:** o selo "compartilhado" e o contador de underruns bastam.
 - **O fone e o DAC externo têm textos diferentes abaixo de 100%,** porque um altera as amostras e do outro não
   se sabe.
-- **No mudo, o motivo é "mudo".** O slider pode estar em 100%.
+- **No mudo, o motivo é o mudo,** na tela e na CLI. O slider pode estar em 100%.
 - **O slider não diz 100% com o device abaixo disso.** A tolerância dele não vale nessa passagem.
-- **Na troca de faixa, o veredito espera o formato da faixa nova.** Antes disso, a linha juntaria a resposta de
-  uma ao formato da outra.
+- **Com um device sem volume em uso, o slider fica desligado e sem porcentagem.**
+- **Na troca de faixa, no Play e na troca de modo, o veredito espera o formato novo.** Os três abrem o arquivo, que
+  pode ser outro. Antes disso, a linha juntaria a resposta de um ao formato do outro.
 - **A linha encolhe em vez de cortar o fim,** por onde o motivo sumiria.
 
 ## O limite
 
-"Bit-perfect" vale até onde o player enxerga. Com o fone em 100%, nada do que se mediu altera a amostra, mas um
-bloco de áudio da Apple nesse caminho não é público: só gravar a saída do fone provaria o resto. Num DAC
-externo, o que ele faz depois de receber as amostras também não se vê.
+"Bit-perfect" vale até onde o player enxerga. Com o fone em 100%, a configuração da Apple para essa saída põe o
+ganho em 1. Isso não foi medido: um bloco de áudio nesse caminho não é público, e só gravar a saída do fone
+provaria. Num DAC externo, o que ele faz depois de receber as amostras também não se vê.
 
 ## Alternativas descartadas
 
@@ -123,7 +147,7 @@ externo, o que ele faz depois de receber as amostras também não se vê.
 - **Só avisar quando o device não assume o formato.** O som sairia alterado, ou como ruído em volume total.
 - **Duas respostas, sem o "não dá para afirmar".** O DAC externo com volume pode aplicá-lo no hardware: dizer
   que altera seria tão sem prova quanto dizer que não.
-- **Uma tolerância perto de 100%.** Em 99,8% o macOS já multiplica as amostras.
+- **Uma tolerância perto de 100%.** Em 99,8%, pela mesma configuração da Apple, o ganho do fone já não é 1.
 - **Conferir logo depois de configurar o volume.** Deixaria descoberto o tempo em que o player prepara o som. O
   custo da escolha é preparar um pouco de som à toa quando o device é recusado.
 - **Preferir sempre o formato não misturável.** Seria mais direto para 24 bits também, mas mudaria o caminho de
@@ -139,17 +163,28 @@ externo, o que ele faz depois de receber as amostras também não se vê.
 - Um 5.1 passa a tocar num HDMI que está em estéreo e também publica 8 canais.
 - A API ganha `Snapshot.verdict`, com `Verdict`, `Alteration` e `Doubt`. Um motivo novo no core não compila na
   tela sem texto próprio.
-- A CLI imprime o veredito depois de conferir o device, e de novo quando ele muda. O `--dump` também, porque toma
-  e confere o device como a reprodução; o `--info` não afirma nada. A partida que falha mostra o que foi
-  negociado antes do erro.
+- A CLI imprime o veredito depois de conferir o device, e de novo quando ele muda. O `--dump`, que toma e confere
+  o device como a reprodução, o imprime uma vez, na partida; o `--info` não afirma nada. A partida que falha
+  mostra o que foi negociado antes do erro.
 
 **Limites conhecidos:**
 
 - **DAC externo, HDMI, Bluetooth e AirPlay** só foram provados em device simulado. A regra do formato
   misturável é a que mais depende disso: se um device fugir dela, a faixa é recusada à toa, e não alterada.
-- **DAC que demora a mudar o formato do callback** pode ser recusado. Esperar custaria até 250 ms por partida.
+- **O DAC não misturável que mantém o callback em float32** custa 250 ms por partida, e o que passa desse prazo
+  para mudar pode ser recusado.
+- **O formato do callback que muda com a faixa tocando ou pausada** não é visto: o player acompanha o rate e o
+  formato físico. O som sairia como ruído. Com o device tomado, nenhum outro app deveria conseguir trocá-lo.
+- **A latência é lida antes da conferência.** Se ela mudar num device que demorou a assentar, a conta do fim da
+  faixa fica com o valor velho. Lê-la depois pede mudar o callback.
+- **O volume, o mudo ou o balanço que aparece depois da primeira vez** em que o player vê o device não é
+  acompanhado até o app reabrir.
+- **O underrun contado sem ter havido,** que pode ocorrer no fim da faixa com o buffer quase vazio, nega o
+  bit-perfect dela.
+- **O erro da volta que falhou guarda o stream do device, e não o UID.** Se um reinício do `coreaudiod` der o mesmo
+  id a outro hardware, no mesmo formato, o `shutdown` acusa um erro que não existe.
 - **Ajustes de acessibilidade do macOS,** como o áudio mono, não são lidos.
-- **Um device que diga 0,9999 no máximo** nunca é bit-perfect para o player.
+- **Um device que diga 0,9999 no máximo,** ou 0,001 dB em 100%, nunca é bit-perfect para o player.
 - **O fone e as caixas são lidos na partida.** Num Mac em que os dois fossem o mesmo device, desplugar o fone no
   meio da faixa deixaria o veredito do fone.
 

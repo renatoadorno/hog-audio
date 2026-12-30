@@ -303,7 +303,7 @@ fn o_dac_mudo_nao_se_afirma_nem_sem_ter_volume() {
     assert_eq!(next_poll(&rig), unknown(Doubt::ExternalMuted));
 }
 
-/// 99,8% é tão perto que o engine nem conta como mudança de volume, e já altera as amostras.
+/// 99,8% é tão perto que o engine nem conta como mudança de volume, e já não é volume cheio.
 #[test]
 fn o_volume_mexido_por_fora_muda_o_veredito_no_proximo_poll() {
     let track = short_track();
