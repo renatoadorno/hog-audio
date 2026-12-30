@@ -843,6 +843,31 @@ fn retomar_sem_ler_o_volume_nao_perde_o_pedido_que_espera() {
     }
 }
 
+/// O device continua em 45%, acima dos 10% pedidos. O Play é recusado uma vez, e a tela mostra onde ele está antes de
+/// a faixa retomar ali.
+#[test]
+fn retomar_com_o_device_acima_do_pedido_recusa_e_mostra_onde_ele_esta() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.pause();
+        rig.engine.status().set_device_suspect(true);
+        rig.engine.set_volume(0.1).expect("deveria guardar");
+
+        hal::while_ignoring_volume(|| {
+            rig.engine.play().expect_err("o device não baixou");
+        });
+
+        assert_eq!(rig.engine.state(), PlayerState::Paused, "{mode:?}");
+        assert_eq!(rig.engine.status().volume(), Some(0.45), "{mode:?}");
+        rig.engine.play().expect("a tela já mostra os 45%");
+    }
+}
+
 /// O device que anda de 10 em 10% recusa os 13% e para em 10%. Já não está acima da tela, e a faixa retoma.
 #[test]
 fn retomar_num_device_de_passo_grosso_aceita_o_volume_mais_baixo() {
