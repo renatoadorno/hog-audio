@@ -931,6 +931,33 @@ mod tests {
         assert_eq!(extra, vec![0, 0, 0, 0, 0, 0]);
     }
 
+    /// O cabeçalho do Core Audio prevê `mData` nulo num stream desligado.
+    #[test]
+    fn o_buffer_sem_memoria_nao_e_tocado_e_a_musica_espera() {
+        for non_interleaved in [false, true] {
+            let status = Arc::new(SharedStatus::new());
+            let client = client_format(4, 2);
+            let (playback, mut writer, mut reader) =
+                Playback::new(64, &client, non_interleaved, 0, Arc::clone(&status));
+            writer.write(&[7u8; 16]);
+            let off = AudioBuffer {
+                mNumberChannels: 1,
+                mDataByteSize: 8,
+                mData: std::ptr::null_mut(),
+            };
+
+            for pausing in [false, true] {
+                if pausing {
+                    playback.begin_pause();
+                }
+                let mut list = SyntheticBufferList::new(&[off, off]);
+                call_io_proc(&mut reader, list.as_mut_ptr());
+            }
+
+            assert_eq!(playback.ring().consumed(), 0, "{non_interleaved}");
+        }
+    }
+
     /// O formato promete buffers iguais. Se um vier menor, nada é escrito fora dele, e nenhum canal leva música
     /// que o outro não levou.
     #[test]
