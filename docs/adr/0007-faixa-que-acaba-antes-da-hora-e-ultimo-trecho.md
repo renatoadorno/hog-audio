@@ -51,7 +51,7 @@ Quando o problema é da saída, a faixa não ganha marca nem perde a que tem. É
 device, e quando ela carregou numa saída e é a saída nova, ou o modo novo, que não a aceita.
 
 A linha mostra o mesmo triângulo quando a tela não conseguiu ler o arquivo ao pôr a faixa na fila. Esse não
-muda o auto-avanço e fica até a faixa sair da fila.
+muda o auto-avanço. Quando a faixa carrega, a tela lê o arquivo de novo, e ele some.
 
 ### O último trecho
 
@@ -95,8 +95,9 @@ muda o auto-avanço e fica até a faixa sair da fila.
 - **ALAC com bits trocados não avisa:** o decodificador entrega todos os frames, sem erro.
 - **Arquivo trocado com a faixa no meio.** A posição se guarda em frames: num arquivo de outro rate ela cai
   noutro instante, e num mais curto a partida é recusada até a faixa ser carregada de novo. Se o mais curto não
-  declara a duração, a partida é aceita, não sai nada, e a faixa acaba com o aviso. O selo de
-  qualidade e a duração na linha da fila são os de quando a faixa entrou nela.
+  declara a duração, a partida é aceita, não sai nada, e a faixa acaba com o aviso.
+- **O selo de qualidade e a duração na linha da fila** são os da última vez que a faixa carregou, ou os de
+  quando entrou na fila. Trocar o arquivo sem carregá-la de novo não os muda.
 - **A troca de modo, a mudança de saída e a parada por rate trocado** param o device sem esperar. O que ele
   guardava, alguns milissegundos, pode se perder.
 - **Device que guarda mais de 1 s** perde um pedaço da música na pausa. No fim da faixa o limite é 5 s.

@@ -115,6 +115,50 @@ private func makeModel(
     #expect(model.entries.count == 2)
 }
 
+/// A cópia do arquivo acaba depois da primeira leitura.
+private actor FileBeingCopied {
+    private var wasRead = false
+
+    func read(_ path: String) -> QueueEntryInfo {
+        let whole = wasRead
+        wasRead = true
+        return QueueEntryInfo(
+            title: "tag de \(path)", artist: nil, album: nil, quality: whole ? "24/96" : nil,
+            qualityDetail: nil, duration: whole ? "1:00" : nil, thumbnail: nil,
+            problem: whole ? nil : "não consegui abrir o arquivo"
+        )
+    }
+}
+
+/// O triângulo diz que a faixa não toca. Ela carregou, e por isso a linha é lida de novo.
+@Test @MainActor func aFaixaQueCarregaPerdeOTrianguloDaPrimeiraLeitura() async {
+    let fake = FakePlayer()
+    fake.items = makeItems(["/tmp/a.flac", "/tmp/b.flac"])
+    fake.queueVersion = 1
+    let copied = FileBeingCopied()
+    let recorder = LoadRecorder()
+    let loadOther = makeLoader(recorder)
+    let model = PlayerViewModel(
+        player: fake,
+        loadEntry: { path in
+            path == "/tmp/a.flac" ? await copied.read(path) : await loadOther(path)
+        }
+    )
+    await model.entryLoading?.value
+    #expect(model.entries["/tmp/a.flac"]?.problem != nil)
+
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    #expect(
+        model.entries["/tmp/a.flac"]?.title == "tag de /tmp/a.flac",
+        "a linha antiga fica até a nova chegar")
+    await model.entryLoading?.value
+
+    #expect(model.entries["/tmp/a.flac"]?.problem == nil)
+    #expect(model.entries["/tmp/a.flac"]?.quality == "24/96")
+    #expect(await recorder.order == ["/tmp/b.flac"], "as outras não são lidas de novo")
+}
+
 @Test @MainActor func limparAFilaDescartaAsLinhas() async {
     let registro = LoadRecorder()
     let (model, _) = makeModel(with: ["/tmp/a.flac", "/tmp/b.flac"], registro)

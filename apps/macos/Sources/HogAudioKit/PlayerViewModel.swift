@@ -299,7 +299,19 @@ public final class PlayerViewModel {
             pendingEntryPaths.append(item.path)
             known.insert(item.path)
         }
+        startEntryLoads()
+    }
 
+    /// A faixa carregou, e o arquivo pode não ser mais o que a fila leu: a cópia dele não tinha acabado,
+    /// ou ele foi trocado depois. A linha antiga fica até a nova chegar, para a tela não piscar.
+    private func reloadEntryForCurrentTrack() {
+        guard let path = currentPath, !loadingEntryPaths.contains(path) else { return }
+        pendingEntryPaths.removeAll { $0 == path }
+        pendingEntryPaths.insert(path, at: 0)
+        startEntryLoads()
+    }
+
+    private func startEntryLoads() {
         guard entryLoading == nil, !pendingEntryPaths.isEmpty, !shuttingDown else { return }
         entryLoading = Task {
             await drainEntryLoads()
@@ -504,6 +516,7 @@ public final class PlayerViewModel {
         clearErrorFromBeforeCommand()
         refresh()
         reloadMetadataForCurrentTrack()
+        reloadEntryForCurrentTrack()
     }
 
     private func reloadMetadataForCurrentTrack() {
