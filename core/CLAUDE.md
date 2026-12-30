@@ -2,7 +2,9 @@
 
 ## Onde a mudança entra
 
-O core é um workspace, com os crates em `crates/`.
+O core é um workspace. O `audio-domain` fica em `crates/`; o resto do código, em `src/` e `tests/`, com o manifesto em
+`crates/hog-audio/`. **Teste novo em `tests/` pede um `[[test]]` nesse manifesto:** sem ele o teste não roda, e nada
+reprova.
 
 - **Regra nova:** no `audio-domain`, com teste ao lado. Ele não toca no hardware e não conhece o Core Audio nem o
   uniffi.

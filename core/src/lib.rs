@@ -1,6 +1,6 @@
-//! Núcleo do hog-audio: decodificação, negociação de formato, ring buffer e controle do
-//! device em modo exclusivo. Tanto a CLI quanto a interface gráfica consomem esta
-//! biblioteca; nenhuma das duas fala com o Core Audio diretamente.
+//! Núcleo do hog-audio: decodificação, ring buffer e controle do device, que aplicam as regras do
+//! `audio-domain`. Tanto a CLI quanto a interface gráfica consomem esta biblioteca; nenhuma das duas
+//! fala com o Core Audio diretamente.
 
 // Na raiz porque o clippy ignora esta exceção num módulo. A produção continua coberta: ela também
 // é compilada sem `test`.
