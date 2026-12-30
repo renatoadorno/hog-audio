@@ -324,6 +324,28 @@ fn sem_decibeis_o_teto_e_a_tela_usam_o_volume_de_agora() {
     }
 }
 
+/// Preparar o primeiro trecho leva tempo, e o volume pode subir no meio dele. O teto vale para o começo do som.
+#[test]
+fn o_volume_que_sobe_enquanto_a_faixa_se_prepara_ainda_encontra_o_teto() {
+    let track = Track::noise(Spec::stereo24(96_000, 2));
+    for (mode, starts_at) in [(OutputMode::Exclusive, 0.5), (OutputMode::Shared, 0.9)] {
+        let device = Device::headphones()
+            .with_volume(Some(0.3))
+            .with_faults(&[Fault::ListenersRefused]);
+        let rig = Rig::with(device);
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.engine.load(track.path()).expect("deveria carregar");
+        hal::when_volume_is_settled(|| hal::turn_volume(0.9, false));
+
+        rig.engine.play().expect("deveria tocar");
+
+        assert_eq!(hal::settings().volume, Some(starts_at), "{mode:?}");
+        assert_eq!(rig.engine.status().volume(), Some(starts_at), "{mode:?}");
+    }
+}
+
 /// Na carga o volume não se lia, e o device parecia não ter nenhum. No Play ele se lê, e o teto vale.
 #[test]
 fn o_volume_que_so_se_le_depois_da_carga_tambem_respeita_o_teto() {

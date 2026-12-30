@@ -168,6 +168,12 @@ pub(crate) fn when_device_was_checked(action: impl FnOnce() + Send + 'static) {
     after_read(&[kAudioStreamPropertyPhysicalFormat], action);
 }
 
+/// Corre `action` com o volume da partida já decidido e a música ainda por preparar: é quando o player lê a
+/// latência.
+pub(crate) fn when_volume_is_settled(action: impl FnOnce() + Send + 'static) {
+    after_read(&[kAudioDevicePropertyLatency], action);
+}
+
 /// Corre `action` quando o player perguntar de quem é o device.
 pub(crate) fn when_owner_is_read(action: impl FnOnce() + Send + 'static) {
     after_read(&[kAudioDevicePropertyHogMode], action);

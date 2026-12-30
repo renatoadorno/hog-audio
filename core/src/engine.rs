@@ -1483,12 +1483,7 @@ impl Engine {
             .as_ref()
             .filter(|_| plan.applies)
             .map(|requested| &requested.request);
-        let volume_started = match mode {
-            OutputMode::Exclusive => {
-                begin_apply_volume(&mut hogged, &device, request, inner.ceiling)
-            }
-            OutputMode::Shared => shared::begin_apply_shared_volume(&mut hogged, &device, request),
-        };
+        let volume_started = begin_volume(mode, &mut hogged, &device, request, inner.ceiling);
         let volume_start = match volume_started {
             Ok(start) => start,
             Err(error) => {
@@ -1627,10 +1622,19 @@ impl Engine {
         // A conferência do device vem por último: nada mais o configura, e só o start falta para sair som.
         // No compartilhado a conversão é aceita, e a tela não promete bit-perfect (ADR 0005).
         let confirming_volume = Instant::now();
-        let confirmed = finish_apply_volume(&hogged, volume_start).and_then(|outcome| match mode {
-            OutputMode::Exclusive => hogged.confirm_assumed(&delivered).map(|()| outcome),
-            OutputMode::Shared => Ok(outcome),
-        });
+        // Preparar o som leva tempo. Sem escrita à espera, o volume pode ter subido desde a decisão, e ela é refeita.
+        let volume_start = match volume_start {
+            VolumeStart::Decided(_) => {
+                begin_volume(mode, &mut hogged, &device, None, inner.ceiling)
+            }
+            pending @ VolumeStart::Pending { .. } => Ok(pending),
+        };
+        let confirmed = volume_start
+            .and_then(|start| finish_apply_volume(&hogged, start))
+            .and_then(|outcome| match mode {
+                OutputMode::Exclusive => hogged.confirm_assumed(&delivered).map(|()| outcome),
+                OutputMode::Shared => Ok(outcome),
+            });
         let outcome = match confirmed {
             Ok(outcome) => outcome,
             Err(error) => {
@@ -2265,6 +2269,19 @@ pub(crate) enum VolumeStart {
         /// O volume antes da escrita, para o aviso quando o teto não pega.
         current: f32,
     },
+}
+
+fn begin_volume(
+    mode: OutputMode,
+    hogged: &mut HoggedDevice,
+    device: &OutputDevice,
+    request: Option<&VolumeRequest>,
+    ceiling: f64,
+) -> Result<VolumeStart, String> {
+    match mode {
+        OutputMode::Exclusive => begin_apply_volume(hogged, device, request, ceiling),
+        OutputMode::Shared => shared::begin_apply_shared_volume(hogged, device, request),
+    }
 }
 
 /// Um pedido explícito é uma garantia: se não der para cumprir, é melhor não tocar do que
