@@ -7,7 +7,7 @@
 <p align="center">
   Player de música hi-res, exclusivo para macOS.<br>
   Entrega seus FLAC e ALAC ao macOS exatamente como estão no arquivo, na resolução original, com o
-  DAC dedicado só à sua música, e só diz "bit-perfect" quando é.
+  DAC dedicado só à sua música, e só diz "bit-perfect" quando nada que ele enxerga altera a música.
 </p>
 
 <p align="center">
@@ -39,13 +39,13 @@
 - **Toca em modo exclusivo, por padrão.** Assume o dispositivo de saída em hog mode
   (`kAudioDevicePropertyHogMode`): enquanto toca, nenhum outro app consegue usar o conversor.
 - **Ou em modo compartilhado, quando você quiser.** Os outros apps tocam junto, e o player entrega
-  ao dispositivo os mesmos bytes do exclusivo, sem nunca se declarar bit-perfect
-  ([Modo compartilhado](#modo-compartilhado)).
+  ao macOS os mesmos bytes do exclusivo, menos no arquivo inteiro de 32 bits, sem nunca se declarar
+  bit-perfect ([Modo compartilhado](#modo-compartilhado)).
 - **Trava o DAC na taxa de amostragem do arquivo.** O conversor muda fisicamente de frequência
   para acompanhar a faixa, menos nas caixas do Mac, que só funcionam a 48 kHz. Se o dispositivo não
   aceita essa taxa, o player se recusa a tocar, em vez de convertê-la em silêncio.
-- **Não passa pelo mixer do sistema.** Entrega ao `AudioDeviceIOProc`, diretamente, os bytes que
-  o decodificador produziu.
+- **Nenhum outro som entra na mistura.** No modo exclusivo, o player entrega ao `AudioDeviceIOProc`,
+  diretamente, os bytes que o decodificador produziu, e nenhum outro app toca junto.
 - **Não aplica volume na música.** O player pede o volume ao dispositivo, o mesmo do volume do sistema,
   e entrega as amostras inteiras. No fone do Mac, quem as multiplica pelo volume é o macOS, depois: por
   isso, ali, só há bit-perfect em 100%. Um teto de segurança protege o ouvido e o equipamento ligado à
@@ -68,10 +68,11 @@ Enquanto toca, a linha técnica diz o que o player entrega e se algo altera a m�
 
 - **"96 kHz · 24 bit · flac · hog ativo · bit-perfect":** nada que o player enxerga altera as amostras.
   Pede faixa sem perda, modo exclusivo, no máximo 2 canais e volume cheio. No fone do Mac, volume cheio
-  é 100%; num DAC externo, é 100% ou não ter volume.
+  é 100%; num DAC externo, é 100% sem ganho ou não ter volume.
 - **"… · volume < 100%", "… · com perda", "… · caixas do Mac":** não é bit-perfect, e a linha diz por
-  quê. Também não são o Bluetooth, o AirPlay, a afinação, o modo compartilhado e a reprodução que engasgou.
-- **"… · volume do DAC < 100%", "… · mais de 2 canais", "… · saída desconhecida":** não dá para afirmar.
+  quê. Também não são o Bluetooth, o AirPlay, a afinação, o modo compartilhado, a reprodução que engasgou
+  e a faixa que acabou antes da hora.
+- **"… · volume do DAC < 100%", "… · 100% não é 0 dB", "… · saída desconhecida":** não dá para afirmar.
   Num DAC externo, por exemplo, o player não sabe onde o volume é aplicado.
 
 Com o ponteiro sobre o cadeado, a tela explica o motivo numa frase. Ele muda na hora, quando você mexe no
@@ -107,8 +108,9 @@ DAC enquanto toca, para que nenhum outro app interfira no som que chega a ele.
   - taxa que o dispositivo não suporta, como um FLAC de 192 kHz ou um MP3 de 22,05 kHz na saída
     de fone do Mac;
   - HE-AAC, Opus, µ-law, A-law e os outros codecs com perda;
-  - arquivo inteiro de 32 bits quando o macOS só entrega float32 ao dispositivo, como nas saídas do Mac
-    e nos DACs de 32 bits que só têm formato misturável, porque o float32 guarda 24 bits;
+  - arquivo inteiro de 32 bits quando o macOS só entrega float32 ao dispositivo, porque o float32 guarda
+    24 bits: nas saídas do Mac, sempre; nos DACs de 32 bits que só têm formato misturável, só no modo
+    exclusivo, e no compartilhado a faixa toca arredondada;
   - arquivo float de 32 bits num dispositivo inteiro, que o arredondaria;
   - arquivo float de 64 bits, em qualquer dispositivo;
   - arquivo com mais canais do que os formatos do dispositivo levam.
@@ -160,9 +162,10 @@ escolha entre sessões. O exclusivo é o padrão. No compartilhado, o player toc
 dispositivo, e o macOS mistura o som dele com o dos outros apps
 ([ADR 0005](docs/adr/0005-modo-compartilhado-ao-lado-do-exclusivo.md)).
 
-- **Os mesmos bytes do exclusivo até o callback.** O decodificador, o ring buffer e o IOProc são os
-  mesmos, e o `mise run verify-shared` prova que o dump dos dois modos é idêntico. Que o mixer do
-  macOS não altera nada depois do callback é hipótese.
+- **Os mesmos bytes do exclusivo até o callback, menos no inteiro de 32 bits.** O decodificador, o ring
+  buffer e o IOProc são os mesmos, e o `mise run verify-shared` prova que o dump dos dois modos é
+  idêntico. O arquivo inteiro de 32 bits sai em float32, que guarda 24. Que o mixer do macOS não altera
+  nada depois do callback é hipótese.
 - **Nunca bit-perfect na tela.** Outro som pode entrar a qualquer momento.
 - **A taxa do arquivo.** O player troca a taxa do dispositivo para a da faixa, sem mexer no formato
   físico, e recusa a que o dispositivo não suporta. Ao terminar, devolve a taxa de antes, se
@@ -207,7 +210,7 @@ afinação : desligada
 ```
 
 Ele não diz se o som sairia bit-perfect, porque isso só se sabe com o dispositivo tomado e conferido. Ao
-tocar, e no `--dump`, a resposta sai numa linha própria, e de novo sempre que muda:
+tocar, a resposta sai numa linha própria, e de novo sempre que muda; no `--dump`, sai uma vez, na partida:
 
 ```
 veredito : não é bit-perfect: abaixo de 100%, o macOS aplica o volume do fone nas amostras

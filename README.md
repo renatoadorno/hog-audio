@@ -7,7 +7,8 @@
 <p align="center">
   A hi-res music player, exclusively for macOS.<br>
   It hands your FLAC and ALAC files to macOS exactly as they are stored, at their original resolution,
-  with the DAC dedicated to your music alone, and only says "bit-perfect" when it is.
+  with the DAC dedicated to your music alone, and only says "bit-perfect" when nothing it can see alters
+  the music.
 </p>
 
 <p align="center">
@@ -40,14 +41,14 @@
 
 - **Plays in exclusive mode, by default.** Takes over the output device in hog mode
   (`kAudioDevicePropertyHogMode`): while it plays, no other app can use the converter.
-- **Or in shared mode, when you want it.** Other apps play along, and the player sends the device
-  the same bytes as in exclusive mode, without ever claiming to be bit-perfect
+- **Or in shared mode, when you want it.** Other apps play along, and the player hands macOS the same
+  bytes as in exclusive mode, except for 32-bit integer files, without ever claiming to be bit-perfect
   ([Shared mode](#shared-mode)).
 - **Locks the DAC to the file's sample rate.** The converter physically switches to the track's
   frequency, except on the Mac's speakers, which only run at 48 kHz. If the device does not support that
   rate, the player refuses to play instead of silently resampling.
-- **Bypasses the system mixer.** It feeds an `AudioDeviceIOProc` directly with the bytes the
-  decoder produced.
+- **No other sound gets mixed in.** In exclusive mode, the player feeds an `AudioDeviceIOProc` directly
+  with the bytes the decoder produced, and no other app plays along.
 - **Never applies volume to the music.** The player asks the device for the volume, the same one as the
   system volume, and hands over the samples whole. On the Mac's headphone output, macOS itself multiplies
   them by the volume afterwards: that is why, there, only 100% is bit-perfect. A safety ceiling protects
@@ -71,11 +72,11 @@ after it ("hog ativo" means hog mode is on, and "compartilhado" means shared mod
 
 - **"96 kHz · 24 bit · flac · hog ativo · bit-perfect":** nothing the player can see alters the samples. It
   takes a lossless track, exclusive mode, at most 2 channels and full volume. On the Mac's headphone
-  output, full volume is 100%; on an external DAC, it is 100% or having no volume control.
+  output, full volume is 100%; on an external DAC, it is 100% without gain, or having no volume control.
 - **"… · volume < 100%", "… · com perda" (lossy), "… · caixas do Mac" (Mac speakers):** it is not
-  bit-perfect, and the line says why. Neither are Bluetooth, AirPlay, tuning, shared mode and a playback
-  that stuttered.
-- **"… · volume do DAC < 100%" (DAC volume), "… · mais de 2 canais" (more than 2 channels), "… · saída
+  bit-perfect, and the line says why. Neither are Bluetooth, AirPlay, tuning, shared mode, a playback that
+  stuttered and a track that ended early.
+- **"… · volume do DAC < 100%" (DAC volume), "… · 100% não é 0 dB" (100% is not 0 dB), "… · saída
   desconhecida" (unknown output):** the player cannot tell. On an external DAC, for example, it does not
   know where the volume is applied.
 
@@ -112,8 +113,9 @@ does with the DAC while it plays, so no other app can interfere with the sound t
   - a sample rate the device does not support, such as a 192 kHz FLAC or a 22.05 kHz MP3 on the
     Mac's headphone output;
   - HE-AAC, Opus, µ-law, A-law and other lossy codecs;
-  - 32-bit integer files when macOS only hands the device float32, as on the Mac's outputs and on 32-bit
-    DACs that only have mixable formats, because float32 holds 24 bits;
+  - 32-bit integer files when macOS only hands the device float32, because float32 holds 24 bits: always
+    on the Mac's outputs; on 32-bit DACs that only have mixable formats, only in exclusive mode, and in
+    shared mode the track plays rounded;
   - 32-bit float files on an integer device, which would round them;
   - 64-bit float files, on any device;
   - files with more channels than the device's formats carry.
@@ -166,9 +168,10 @@ remembers the choice between sessions. Exclusive is the default. In shared mode,
 without taking the device, and macOS mixes its sound with the other apps'
 ([ADR 0005](docs/adr/0005-modo-compartilhado-ao-lado-do-exclusivo.md), in Portuguese).
 
-- **The same bytes as exclusive mode, up to the callback.** The decoder, the ring buffer and the
-  IOProc are the same, and `mise run verify-shared` proves the dumps of both modes are identical.
-  That the macOS mixer changes nothing after the callback is an assumption.
+- **The same bytes as exclusive mode, up to the callback, except for 32-bit integers.** The decoder, the
+  ring buffer and the IOProc are the same, and `mise run verify-shared` proves the dumps of both modes are
+  identical. A 32-bit integer file goes out as float32, which holds 24. That the macOS mixer changes
+  nothing after the callback is an assumption.
 - **Never bit-perfect on screen.** Another sound may come in at any moment.
 - **The file's sample rate.** The player switches the device to the track's rate, without
   touching the physical format, and refuses a rate the device does not support. When it finishes,
@@ -213,9 +216,9 @@ afinação : desligada
 ```
 
 It does not say whether the sound would be bit-perfect, because that is only known once the device is
-taken and checked. When playing, and with `--dump`, the answer comes on a line of its own, and again
-whenever it changes. This one says it is not bit-perfect, because below 100% macOS applies the headphone
-volume to the samples:
+taken and checked. When playing, the answer comes on a line of its own, and again whenever it changes; with
+`--dump`, it comes once, at the start. This one says it is not bit-perfect, because below 100% macOS
+applies the headphone volume to the samples:
 
 ```
 veredito : não é bit-perfect: abaixo de 100%, o macOS aplica o volume do fone nas amostras
