@@ -1184,10 +1184,8 @@ impl Engine {
                 let current = hogged.read_volume().map(|(current, _)| current);
                 let (device, shared) = (hogged.device_id(), hogged.is_shared());
                 self.status.set_volume(current.unwrap_or(scalar));
-                // O `read_volume` também falha se só os decibéis não se leem.
-                let level = current.or_else(|| self.probe.volume(device).0);
                 // O mudo não muda com o slider, e lê-lo pesaria em cada quadro do arrasto.
-                self.refresh_volume_level(device, level, Some(self.status.muted()));
+                self.refresh_volume_level(device, current, Some(self.status.muted()));
                 shared
             }
             None => {
@@ -2245,16 +2243,6 @@ pub(crate) fn begin_apply_volume(
         return begin_explicit_volume(hogged, device, request);
     }
 
-    if device.volume < 0.0 {
-        return Ok(VolumeStart::Decided(VolumeOutcome {
-            scalar: -1.0,
-            decibels: f64::NAN,
-            previous_scalar: device.volume,
-            lowered_by_ceiling: false,
-            warning: None,
-        }));
-    }
-
     // O teto decide sobre o volume lido agora, não sobre o que havia antes de tomar o
     // device: entre uma coisa e outra o usuário pode ter mexido no volume, e a
     // reconfiguração do device também pode alterá-lo. Uma proteção que age sobre leitura
@@ -2262,6 +2250,15 @@ pub(crate) fn begin_apply_volume(
     let current = hogged
         .read_volume()
         .map_or(device.volume, |(scalar, _)| scalar);
+    if current < 0.0 {
+        return Ok(VolumeStart::Decided(VolumeOutcome {
+            scalar: -1.0,
+            decibels: f64::NAN,
+            previous_scalar: current,
+            lowered_by_ceiling: false,
+            warning: None,
+        }));
+    }
 
     let decision = apply_ceiling(f64::from(current), ceiling);
     if !decision.apply {

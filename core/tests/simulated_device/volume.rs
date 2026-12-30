@@ -185,6 +185,69 @@ fn o_volume_que_deixa_de_responder_na_aquisicao_recusa_a_partida() {
     }
 }
 
+/// Entre a carga e o Play, o volume do Mac pode subir. O teto age sobre o de agora, mesmo num device que não diz os
+/// decibéis, e a tela mostra o volume em que a faixa parte.
+#[test]
+fn sem_decibeis_o_teto_e_a_tela_usam_o_volume_de_agora() {
+    let track = track_44_16();
+    for (mode, starts_at) in [(OutputMode::Exclusive, 0.5), (OutputMode::Shared, 0.9)] {
+        let device = Device::headphones()
+            .with_volume(Some(0.3))
+            .with_faults(&[Fault::DecibelsUnreadable]);
+        let rig = Rig::with(device);
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.engine.load(track.path()).expect("deveria carregar");
+        hal::turn_volume(0.9, false);
+
+        rig.engine.play().expect("deveria tocar");
+
+        assert_eq!(hal::settings().volume, Some(starts_at), "{mode:?}");
+        assert_eq!(rig.engine.status().volume(), Some(starts_at), "{mode:?}");
+    }
+}
+
+/// Na carga o volume não se lia, e o device parecia não ter nenhum. No Play ele se lê, e o teto vale.
+#[test]
+fn o_volume_que_so_se_le_depois_da_carga_tambem_respeita_o_teto() {
+    let track = track_44_16();
+    let device = Device::headphones()
+        .with_volume(Some(0.9))
+        .with_faults(&[Fault::VolumeUnreadable]);
+    let rig = Rig::with(device);
+    rig.engine.load(track.path()).expect("deveria carregar");
+    hal::recover_volume(Fault::VolumeUnreadable);
+
+    rig.engine.play().expect("deveria tocar");
+
+    assert_eq!(hal::settings().volume, Some(0.5));
+    assert_eq!(rig.engine.status().volume(), Some(0.5));
+}
+
+/// A troca de modo leva junto o volume que se ouve. Sem avisos do device, a tela ainda mostra o antigo.
+#[test]
+fn sem_decibeis_a_troca_de_modo_leva_o_volume_de_agora() {
+    let track = track_44_16();
+    let device = Device::headphones()
+        .with_volume(Some(0.4))
+        .with_faults(&[Fault::DecibelsUnreadable, Fault::ListenersRefused]);
+    let rig = Rig::with(device);
+    rig.play(&track);
+    hal::turn_volume(0.1, false);
+
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("deveria trocar de modo");
+
+    assert_eq!(
+        hal::settings().volume,
+        Some(0.1),
+        "ninguém pediu para subir"
+    );
+    assert_eq!(rig.engine.status().volume(), Some(0.1));
+}
+
 /// Aqui a suspeita se confirma, e o device continua com o player. O pedido feito durante ela não chegou a ele.
 #[test]
 fn o_volume_pedido_sob_suspeita_nao_espera_o_play_depois_do_rate_trocado() {

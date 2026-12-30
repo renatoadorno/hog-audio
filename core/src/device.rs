@@ -1159,15 +1159,16 @@ impl HoggedDevice {
         (status == 0).then_some(value)
     }
 
-    /// Estado real do volume depois de aplicado: escalar e decibéis lidos do hardware.
+    /// Estado real do volume depois de aplicado: escalar e decibéis lidos do hardware. Os decibéis são NaN no
+    /// device que não os diz: o escalar dele continua valendo.
     pub fn read_volume(&self) -> Option<(f32, f64)> {
         let scalar = get_property::<f32>(
             self.device_id,
             &property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT),
         )
         .ok()?;
-        let decibels = live_decibels(self.device_id)?;
-        Some((scalar, f64::from(decibels)))
+        let decibels = live_decibels(self.device_id).map_or(f64::NAN, f64::from);
+        Some((scalar, decibels))
     }
 
     /// Escreve o volume e confirma lendo de volta. O HAL descarta a primeira escrita logo
