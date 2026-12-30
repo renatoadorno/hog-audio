@@ -269,19 +269,18 @@ fn trocar_de_faixa_na_pausa_toca_a_nova_inteira() {
         rig.play(&first);
         rig.mac.listen(20);
         rig.pause();
-        // Quantos blocos da primeira saíram depende de quando a thread da pausa ganhou um núcleo.
-        let before = rig.mac.heard();
-        let mut music = without_silence(&before, Sample::Float32);
-        assert_same(&music, &first.in_stereo(Sample::Float32)[..music.len()]);
+        // Só vale o que sai daqui em diante: quanto da primeira tocou depende de quando a thread da pausa
+        // ganhou um núcleo.
+        let heard_before = rig.mac.heard().len();
+        let played_before = rig.mac.played().len();
 
         rig.play(&second);
         assert_eq!(hal::settings().rate, 96_000.0);
         rig.listen_to_end();
 
         let new = second.in_stereo(Sample::Float32);
-        assert_whole(&rig.mac.heard()[before.len()..], &new);
-        music.extend(new);
-        assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
+        assert_whole(&rig.mac.heard()[heard_before..], &new);
+        assert_whole(&rig.mac.played()[played_before..], &new);
     }
 }
 

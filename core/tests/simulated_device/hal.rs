@@ -303,7 +303,7 @@ fn change_callbacks(
         devices,
         callbacks,
         writes,
-        ..
+        on_hog: _,
     }) = guard.as_mut()
     else {
         return BAD_OBJECT;

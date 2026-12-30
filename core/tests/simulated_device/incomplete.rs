@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 use hog_audio::api::AudioPlayer;
 use hog_audio::output_mode::OutputMode;
@@ -221,6 +222,8 @@ fn warns_and_moves_on(mac: &SimulatedMac, damaged: &Track, sounds: bool, reason:
 #[test]
 fn quando_a_produtora_acaba_o_aviso_ja_existe() {
     const ROUNDS: usize = 10;
+    /// Só para um defeito virar falha em vez de teste travado.
+    const PATIENCE: Duration = Duration::from_secs(60);
     let track = Track::noise(Spec::stereo24(44_100, 80)).stored_as(Container::Flac);
     track.damage_file(0.9, FLIP_A_BIT);
     for round in 0..ROUNDS {
@@ -230,7 +233,9 @@ fn quando_a_produtora_acaba_o_aviso_ja_existe() {
         assert!(!playback.producer_done.load(Ordering::Acquire), "acabou já");
 
         let mut discarded = vec![0; 1 << 16];
+        let started = Instant::now();
         while !playback.producer_done.load(Ordering::Acquire) {
+            assert!(started.elapsed() < PATIENCE, "a produtora não acabou");
             playback.ring.read(&mut discarded);
         }
 
@@ -284,6 +289,33 @@ fn na_volta_seguinte_da_fila_a_faixa_curta_toca_de_novo() {
             assert_eq!(player.snapshot().current_index, Some(next), "volta {round}");
         }
         assert!(player.queue_items()[1].failure.is_some(), "volta {round}");
+        player.select_track(0).expect("deveria voltar à primeira");
+    }
+}
+
+/// Já a que não carregou continua pulada, mesmo que o arquivo volte: quem a tenta de novo é o ouvinte.
+#[test]
+fn na_volta_seguinte_da_fila_a_faixa_que_nao_carregou_e_pulada() {
+    let first = Track::noise(Spec::stereo24(44_100, 2));
+    let broken = Track::noise(Spec::stereo24(44_100, 2));
+    let whole = broken.stored_as(Container::Wav);
+    broken.damage_file(0.0, CUT);
+    let last = Track::noise(Spec::stereo24(44_100, 2));
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![
+        first.path().to_string(),
+        broken.path().to_string(),
+        last.path().to_string(),
+    ]);
+    player.play().expect("deveria tocar");
+
+    for round in 1..=2 {
+        mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+        player.advance().expect("deveria avançar");
+        assert_eq!(player.snapshot().current_index, Some(2), "volta {round}");
+        assert!(player.queue_items()[1].failure.is_some(), "volta {round}");
+        broken.overwrite_file_with(&whole);
         player.select_track(0).expect("deveria voltar à primeira");
     }
 }
