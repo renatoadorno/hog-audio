@@ -553,12 +553,12 @@ fn o_device_que_some_no_meio_da_soltura_nao_fica_para_depois() {
 /// Enquanto o dono não se lia, outro app tomou o device: ele não é mais do player, e nada pode ser escrito nele.
 #[test]
 fn o_device_que_ja_tem_outro_dono_nao_recebe_a_volta_atrasada() {
+    let track = track_96_24();
     let rig = Rig::with(device_for(OutputMode::Exclusive));
-    rig.engine
-        .load(track_96_24().path())
-        .expect("deveria carregar");
+    rig.engine.load(track.path()).expect("deveria carregar");
     hal::when_volume_is_checked(hal::hide_hog_owner);
-    rig.engine.play().expect_err("o dono não se lê");
+    let error = rig.engine.play().expect_err("o dono não se lê");
+    assert!(error.contains("não consegui ler quem usa"), "{error}");
 
     hal::take_by_other_app();
     hal::show_hog_owner();

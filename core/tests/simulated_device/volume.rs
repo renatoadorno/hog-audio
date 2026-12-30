@@ -786,6 +786,26 @@ fn retomar_da_pausa_num_dac_sem_volume_ajustavel_nao_depende_do_slider() {
     }
 }
 
+/// O pedido de antes do Play chegou ao device na partida. Dali em diante, o volume que mudar por fora vale, mesmo que
+/// o device não avise.
+#[test]
+fn o_pedido_que_a_partida_cumpriu_nao_vence_o_volume_mexido_depois() {
+    let track = track_44_16();
+    let device = Device::headphones()
+        .with_volume(Some(0.45))
+        .with_faults(&[Fault::ListenersRefused]);
+    let rig = Rig::with(device);
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig.engine.set_volume(0.2).expect("deveria guardar");
+    rig.engine.play().expect("deveria tocar");
+    hal::turn_volume(0.4, false);
+
+    rig.play(&track);
+
+    assert_eq!(hal::settings().volume, Some(0.4));
+    assert_eq!(rig.engine.status().volume(), Some(0.4));
+}
+
 /// O pedido não chegou ao device, e depois alguém mexeu no volume por fora: vale o último, que é o da tela.
 #[test]
 fn o_volume_mexido_por_fora_vence_o_pedido_que_nao_chegou() {
