@@ -374,14 +374,35 @@ fn tocar_de_novo_do_inicio_apaga_a_marca() {
     assert_eq!(player.last_problem(), None);
 }
 
-/// Retomar não toca o começo de novo, e a marca que a faixa ganhou durante a pausa fica.
+/// Outro app tomou o device: a faixa nem partiu, e nada de novo se sabe dela.
 #[test]
-fn retomar_da_pausa_nao_apaga_a_marca() {
+fn a_partida_que_o_device_recusa_nao_apaga_a_marca() {
+    let track = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Flac);
+    track.damage_file(0.5, FLIP_A_BIT);
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    player.play().expect("deveria tocar");
+    mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+    let marked = marks(&player);
+    assert!(marked[0].is_some());
+
+    hal::take_by_other_app();
+    player.play().expect_err("o device é de outro app");
+
+    assert_eq!(marks(&player), marked);
+}
+
+/// O arquivo sumiu durante a pausa e voltou. A faixa que retomou toca, e a fila não pode pulá-la depois.
+#[test]
+fn retomar_da_pausa_apaga_a_marca_de_que_nao_toca() {
+    let first = Track::noise(Spec::stereo24(44_100, 2));
     let track = Track::noise(Spec::stereo24(44_100, 40));
     let whole = track.stored_as(Container::Wav);
     let mac = SimulatedMac::with(Device::headphones());
     let player = AudioPlayer::new();
-    player.append_tracks(vec![track.path().to_string()]);
+    player.append_tracks(vec![first.path().to_string(), track.path().to_string()]);
+    player.select_track(1).expect("deveria carregar");
     player.play().expect("deveria tocar");
     mac.listen(5);
     mac.listen_during(|| player.pause())
@@ -392,14 +413,22 @@ fn retomar_da_pausa_nao_apaga_a_marca() {
         .expect("deveria trocar de modo");
     track.damage_file(0.0, CUT);
     player.play().expect_err("o arquivo está vazio");
-    let mark = player.queue_items()[0].failure.clone();
-    assert!(mark.is_some());
+    assert!(player.queue_items()[1].failure.is_some());
+    let version = player.snapshot().queue_version;
 
     track.overwrite_file_with(&whole);
     player.play().expect("deveria retomar");
 
     assert!(player.snapshot().elapsed_seconds > 0.0, "veio do meio");
-    assert_eq!(player.queue_items()[0].failure, mark);
+    assert_eq!(marks(&player), [None, None]);
+    assert_ne!(player.snapshot().queue_version, version, "a tela relê");
+    mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+    player.select_track(0).expect("deveria voltar à primeira");
+    player.play().expect("deveria tocar a primeira");
+    mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+    player.advance().expect("deveria avançar");
+    assert_eq!(player.snapshot().current_index, Some(1));
+    assert_eq!(player.snapshot().state, PlayerState::Playing);
 }
 
 /// O caminho do app. O aviso tem de sobreviver ao começo da faixa seguinte, que apaga os anteriores: o

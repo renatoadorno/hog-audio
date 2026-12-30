@@ -147,6 +147,15 @@ impl TrackFailure {
             TrackFailure::Unplayable(message) | TrackFailure::EndedEarly(message) => message,
         }
     }
+
+    /// Se a marca ainda vale para a faixa que acabou de partir do frame `from_frame`. Partindo do meio, a
+    /// que acabou antes da hora ainda não provou que toca inteira.
+    fn outlives_a_start_from(&self, from_frame: u64) -> bool {
+        match self {
+            TrackFailure::Unplayable(_) => false,
+            TrackFailure::EndedEarly(_) => from_frame > 0,
+        }
+    }
 }
 
 /// De onde vêm os sinais ao vivo do device. Existe para os testes simularem a perda sem
@@ -1121,11 +1130,23 @@ impl Engine {
                 reason = "o erro que importa é o da partida, que já vai ser devolvido"
             )]
             let _ = Self::end_shared_session(inner);
-        } else if from_frame == 0 {
-            // A marca é da vez anterior. Partindo do meio, a faixa ainda não provou que toca inteira.
-            self.mark_loaded_entry(inner, None);
+        } else {
+            self.clear_old_mark(inner, from_frame);
         }
         started
+    }
+
+    /// A marca que a faixa carregada trouxe da vez anterior.
+    fn clear_old_mark(&self, inner: &mut EngineInner, from_frame: u64) {
+        for entry in &inner.queue {
+            if inner.loaded_entry == Some(entry.id)
+                && let Some(failure) = &entry.failure
+                && failure.outlives_a_start_from(from_frame)
+            {
+                return;
+            }
+        }
+        self.mark_loaded_entry(inner, None);
     }
 
     #[expect(
@@ -2604,6 +2625,21 @@ mod tests {
         assert_eq!(marks(&engine), [Some(short), None]);
         assert_eq!(engine.status().problem().as_deref(), Some("veio curta"));
         assert_ne!(engine.status().queue_version(), version, "a tela relê");
+    }
+
+    #[test]
+    fn partir_do_meio_so_apaga_a_marca_de_que_nao_toca() {
+        let engine = engine_with_a_short_track();
+        engine.force_finished_for_test();
+        let short = marks(&engine);
+        assert!(short[0].is_some());
+
+        engine.clear_old_mark(&mut engine.lock(), 1);
+        assert_eq!(marks(&engine), short);
+
+        engine.mark_queue_failure(0, Some("não abre".to_string()));
+        engine.clear_old_mark(&mut engine.lock(), 1);
+        assert_eq!(marks(&engine), [None, None]);
     }
 
     /// Entre a remoção e a carga da seguinte, o índice atual já é o da outra faixa.
