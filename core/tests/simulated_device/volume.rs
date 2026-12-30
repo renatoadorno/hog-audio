@@ -575,6 +575,27 @@ fn no_compartilhado_o_volume_que_o_teto_segurava_nao_volta_depois_do_slider() {
     assert_eq!(hal::settings().volume, Some(0.8));
 }
 
+/// O teto segurou 50% na faixa anterior, e o ouvinte mexeu no slider com a seguinte só carregada. Vale o slider, para
+/// baixo e para cima.
+#[test]
+fn no_compartilhado_o_slider_vence_o_volume_que_o_teto_segurava() {
+    let track = track_44_16();
+    for requested in [0.2, 0.8] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+        rig.play(&track);
+        rig.engine.load(track.path()).expect("deveria carregar");
+        rig.engine.set_volume(requested).expect("deveria guardar");
+        rig.engine
+            .set_output_mode(OutputMode::Shared)
+            .expect("parado, a troca só escolhe");
+
+        rig.engine.play().expect("deveria tocar");
+
+        assert_eq!(hal::settings().volume, Some(requested));
+        assert_eq!(rig.engine.status().volume(), Some(requested));
+    }
+}
+
 /// O volume se lia na carga e sumiu antes do Play. Não é um DAC sem volume: ninguém sabe em quanto a faixa sairia.
 #[test]
 fn o_volume_que_some_entre_a_carga_e_o_play_recusa_a_partida() {
@@ -910,6 +931,28 @@ fn retomar_da_pausa_leva_ao_device_o_pedido_que_nao_chegou() {
                 assert_eq!(rig.engine.status().volume(), lowest, "{case}");
             }
         }
+    }
+}
+
+/// Levado depois de o device religar, o pedido também chegaria, mas o começo do som sairia nos 45% dele.
+#[test]
+fn ao_retomar_o_pedido_chega_ao_device_antes_do_som() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.pause();
+        rig.engine.status().set_device_suspect(true);
+        rig.engine.set_volume(0.1).expect("deveria guardar");
+
+        rig.engine.play().expect("deveria retomar");
+
+        let writes = hal::writes();
+        let last = [hal::Write::Volume(0.1), hal::Write::Start];
+        assert!(writes.ends_with(&last), "{mode:?}: {writes:?}");
     }
 }
 
