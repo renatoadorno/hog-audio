@@ -742,21 +742,27 @@ impl Engine {
     /// a mensagem do problema, ou `None` se não houve problema.
     pub fn recover(&self) -> Option<String> {
         let mut inner = self.lock();
+        let problem = self.check_suspicion(&mut inner);
+        // Só agora: antes da resposta do HAL, a tela voltaria a afirmar o que ninguém conferiu.
         self.status.set_device_suspect(false);
+        problem
+    }
+
+    fn check_suspicion(&self, inner: &mut EngineInner) -> Option<String> {
         let follow = std::mem::take(&mut inner.follow_pending);
-        if let Some(problem) = self.new_live_problem(&inner) {
-            return self.answer_live_problem(&mut inner, problem);
+        if let Some(problem) = self.new_live_problem(inner) {
+            return self.answer_live_problem(inner, problem);
         }
         if !follow {
             return None;
         }
-        let target = self.default_output_to_follow(&inner)?;
+        let target = self.default_output_to_follow(inner)?;
         // O device que sumiu vence a saída padrão que mudou: ao desplugar o fone os dois avisos
         // chegam juntos, e o da perda pode vir depois.
-        if let Some(problem) = self.new_live_problem(&inner) {
-            return self.answer_live_problem(&mut inner, problem);
+        if let Some(problem) = self.new_live_problem(inner) {
+            return self.answer_live_problem(inner, problem);
         }
-        self.follow_default_output(&mut inner, target)
+        self.follow_default_output(inner, target)
     }
 
     /// O veredito ao vivo, menos o rate trocado por fora que já pausou o player.
@@ -2239,6 +2245,8 @@ pub(crate) mod testing {
 
     use super::*;
 
+    type Action = Box<dyn Fn() + Send>;
+
     /// Sinais ao vivo que o teste controla, contando as leituras.
     #[derive(Clone)]
     pub(crate) struct FakeProbe {
@@ -2252,6 +2260,8 @@ pub(crate) mod testing {
         /// Os sinais que o device passa a ter quando a saída padrão é lida: o fone que some
         /// enquanto ela assenta.
         signals_on_output_read: Arc<Mutex<Option<LiveSignals>>>,
+        /// O que corre a cada leitura dos sinais, no meio do comando que os lê.
+        on_signals_read: Arc<Mutex<Option<Action>>>,
         /// O device cuja volta a última leitura da saída padrão esperou.
         awaited_return: Arc<Mutex<Option<AudioObjectID>>>,
     }
@@ -2289,6 +2299,10 @@ pub(crate) mod testing {
             *self.signals_on_output_read.lock().expect("sonda") = Some(signals);
         }
 
+        pub(crate) fn when_signals_are_read(&self, action: impl Fn() + Send + 'static) {
+            *self.on_signals_read.lock().expect("sonda") = Some(Box::new(action));
+        }
+
         pub(crate) fn default_output_reads(&self) -> usize {
             self.default_output_reads
                 .load(std::sync::atomic::Ordering::SeqCst)
@@ -2319,6 +2333,9 @@ pub(crate) mod testing {
         fn signals(&self, _device: AudioObjectID, _stream: AudioObjectID) -> LiveSignals {
             self.signal_reads
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some(action) = self.on_signals_read.lock().expect("sonda").as_ref() {
+                action();
+            }
             *self.signals.lock().expect("sonda")
         }
 
@@ -2389,6 +2406,7 @@ pub(crate) mod testing {
             default_output_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             output_watch: Arc::new(WatchState::new()),
             signals_on_output_read: Arc::new(Mutex::new(None)),
+            on_signals_read: Arc::new(Mutex::new(None)),
             awaited_return: Arc::new(Mutex::new(None)),
         }
     }
@@ -3004,6 +3022,24 @@ mod tests {
         assert_eq!(engine.state(), PlayerState::Playing);
         assert!(!engine.status().device_suspect());
         assert_eq!(engine.status().problem_seq(), 0);
+    }
+
+    /// Entre o aviso e a resposta do HAL, a tela não pode voltar a afirmar nada do device.
+    #[test]
+    fn a_suspeita_so_sai_depois_da_conferencia() {
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Playing);
+        let status = engine.status();
+        status.set_device_suspect(true);
+        let during = Arc::new(Mutex::new(Vec::new()));
+        let (seen, watched) = (Arc::clone(&during), engine.status());
+        sonda.when_signals_are_read(move || {
+            seen.lock().expect("lista").push(watched.device_suspect());
+        });
+
+        assert_eq!(engine.recover(), None);
+
+        assert_eq!(*during.lock().expect("lista"), [true]);
+        assert!(!status.device_suspect());
     }
 
     #[test]
