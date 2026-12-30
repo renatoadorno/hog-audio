@@ -121,22 +121,32 @@ fn o_volume_pedido_noutra_saida_volta_ao_teto_com_aviso() {
     assert!(warning.contains("voltou ao teto de 50%"), "{warning}");
 }
 
-/// O DAC sem volume não põe nada no lugar do que o slider mostrava. De volta ao fone, a faixa parte nos 10% pedidos
-/// nele, e não nos 45% que ele tem.
+/// O DAC sem volume não põe nada no lugar do que o slider mostrava. De volta ao fone, a faixa parte no que foi pedido
+/// nele. O DAC que só se ajusta no aparelho mostra o volume dele, e o pedido do fone subiria escondido.
 #[test]
-fn uma_faixa_num_dac_sem_volume_nao_apaga_o_pedido_feito_no_fone() {
+fn depois_de_uma_faixa_num_dac_o_fone_parte_no_que_a_tela_mostrou_por_ultimo() {
     let track = track_44_16();
+    let without_volume = Device::dac().with_volume(None);
+    let fixed = Device::dac()
+        .with_volume(Some(0.4))
+        .with_faults(&[Fault::VolumeFixed]);
     for mode in [OutputMode::Exclusive, OutputMode::Shared] {
-        for dac in dacs_without_a_volume_to_adjust() {
-            let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+        for (dac, requested, starts_at) in [
+            (&without_volume, 0.1, 0.1),
+            (&without_volume, 0.9, 0.9),
+            (&fixed, 0.9, 0.3),
+        ] {
+            let rig = Rig::with(Device::headphones().with_volume(Some(0.3)));
             rig.play(&track);
-            rig.engine.set_volume(0.1).expect("deveria baixar");
+            rig.engine
+                .set_volume(requested)
+                .expect("deveria mudar o volume");
             rig.engine.shutdown().expect("deveria soltar");
 
             rig.engine
                 .set_output_mode(mode)
                 .expect("parado, a troca só escolhe");
-            hal::switch_output_to(dac);
+            hal::switch_output_to(dac.clone());
             for _ in 0..2 {
                 rig.play(&track);
                 assert_eq!(rig.engine.status().problem(), None, "ninguém pediu aqui");
@@ -145,7 +155,9 @@ fn uma_faixa_num_dac_sem_volume_nao_apaga_o_pedido_feito_no_fone() {
             hal::switch_output_back();
             rig.play(&track);
 
-            assert_eq!(hal::settings().volume, Some(0.1), "{mode:?}");
+            let case = format!("{mode:?}, {requested} no fone");
+            assert_eq!(hal::settings().volume, Some(starts_at), "{case}");
+            assert_eq!(rig.engine.status().volume(), Some(starts_at), "{case}");
         }
     }
 }

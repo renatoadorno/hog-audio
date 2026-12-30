@@ -60,8 +60,10 @@ impl RequestedVolume {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VolumeAccess {
     Adjustable,
-    /// O device não tem volume, ou só o ajusta no próprio aparelho.
-    Fixed,
+    /// Só se ajusta no próprio aparelho. A tela mostra o volume dele.
+    ReadOnly,
+    /// O device não tem volume, e a tela não tem o que mostrar.
+    Absent,
     /// O volume respondia antes da aquisição e não responde mais: não se sabe em quanto a faixa sairia.
     Lost,
 }
@@ -82,8 +84,10 @@ impl VolumeAccess {
             Self::Adjustable
         } else if now.adjustable || before.adjustable {
             Self::Lost
+        } else if now.readable || before.readable {
+            Self::ReadOnly
         } else {
-            Self::Fixed
+            Self::Absent
         }
     }
 }
@@ -125,8 +129,11 @@ pub fn plan(requested: Option<&RequestedVolume>, target: Target<'_>) -> Result<V
         },
         Some(requested) => {
             let by_listener = requested.source == VolumeSource::Listener;
-            let nothing_to_adjust =
-                requested.source != VolumeSource::CommandLine && access == VolumeAccess::Fixed;
+            let cannot_adjust = match access {
+                VolumeAccess::ReadOnly | VolumeAccess::Absent => true,
+                VolumeAccess::Adjustable | VolumeAccess::Lost => false,
+            };
+            let nothing_to_adjust = requested.source != VolumeSource::CommandLine && cannot_adjust;
             let asked_here = request_applies(requested.uid.as_deref(), uid);
             match (asked_here, nothing_to_adjust) {
                 // No compartilhado, o pedido vale uma vez: aplicado, está consumido.
@@ -155,10 +162,11 @@ pub fn plan(requested: Option<&RequestedVolume>, target: Target<'_>) -> Result<V
                         )
                     }),
                 },
-                // Este device não tem volume que tome o lugar do pedido: ele espera a volta do dele.
+                // Sem volume neste device, a tela continua com o pedido, e ele espera a volta do dele. Com o
+                // volume deste na tela, o pedido voltaria escondido.
                 (false, true) => VolumePlan {
                     applies: false,
-                    forgets: false,
+                    forgets: access == VolumeAccess::ReadOnly,
                     warning: None,
                 },
             }
@@ -239,7 +247,8 @@ mod tests {
     #[test]
     fn o_pedido_que_nao_serve_e_esquecido_e_so_o_do_slider_avisa() {
         for (uid, access, text) in [
-            (HEADPHONES, VolumeAccess::Fixed, "não ajusta o volume"),
+            (HEADPHONES, VolumeAccess::ReadOnly, "não ajusta o volume"),
+            (HEADPHONES, VolumeAccess::Absent, "não ajusta o volume"),
             (DAC, VolumeAccess::Adjustable, "voltou ao teto de 50%"),
         ] {
             let target = on(uid, access, OutputMode::Exclusive);
@@ -257,17 +266,23 @@ mod tests {
         assert_eq!(plan.warning, None, "sem teto, o volume é o do sistema");
     }
 
+    /// O volume que só se lê toma o lugar do pedido na tela.
     #[test]
-    fn o_pedido_de_outro_device_espera_quando_este_nao_tem_volume() {
+    fn o_pedido_de_outro_device_so_espera_se_este_nao_tem_volume_para_mostrar() {
         for requested in from_headphones() {
             for mode in [OutputMode::Exclusive, OutputMode::Shared] {
-                let expected = VolumePlan {
-                    applies: false,
-                    forgets: false,
-                    warning: None,
-                };
-                let target = on(DAC, VolumeAccess::Fixed, mode);
-                assert_eq!(plan(Some(&requested), target), Ok(expected), "{mode:?}");
+                for (access, forgets) in [
+                    (VolumeAccess::Absent, false),
+                    (VolumeAccess::ReadOnly, true),
+                ] {
+                    let expected = VolumePlan {
+                        applies: false,
+                        forgets,
+                        warning: None,
+                    };
+                    let target = on(DAC, access, mode);
+                    assert_eq!(plan(Some(&requested), target), Ok(expected), "{mode:?}");
+                }
             }
         }
     }
@@ -275,7 +290,11 @@ mod tests {
     /// O engine tenta cumpri-lo, e a recusa do device impede a faixa de tocar.
     #[test]
     fn o_volume_da_linha_de_comando_vale_em_qualquer_device() {
-        for access in [VolumeAccess::Adjustable, VolumeAccess::Fixed] {
+        for access in [
+            VolumeAccess::Adjustable,
+            VolumeAccess::ReadOnly,
+            VolumeAccess::Absent,
+        ] {
             let target = on(DAC, access, OutputMode::Exclusive);
             let plan = plan(Some(&by_command_line()), target).expect("quem recusa é o device");
             assert!(plan.applies && !plan.forgets, "{access:?}");
@@ -315,9 +334,9 @@ mod tests {
             (ok, fixed, VolumeAccess::Lost),
             (ok, none, VolumeAccess::Lost),
             (ok, hidden, VolumeAccess::Lost),
-            (fixed, fixed, VolumeAccess::Fixed),
-            (fixed, none, VolumeAccess::Fixed),
-            (none, none, VolumeAccess::Fixed),
+            (fixed, fixed, VolumeAccess::ReadOnly),
+            (fixed, none, VolumeAccess::ReadOnly),
+            (none, none, VolumeAccess::Absent),
             (none, ok, VolumeAccess::Adjustable),
             (fixed, ok, VolumeAccess::Adjustable),
             (hidden, hidden, VolumeAccess::Adjustable),
