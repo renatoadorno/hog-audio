@@ -2,11 +2,10 @@
 //! no modo novo; pausado ou no fim, o device é solto na hora, e o próximo Play adquire no modo
 //! novo. A troca nunca muda o volume que se ouve.
 
-use super::{Engine, EngineInner};
+use super::{Engine, EngineInner, RequestedVolume};
 use crate::device::HoggedDevice;
 use crate::output_mode::OutputMode;
 use crate::transitions::PlayerState;
-use crate::volume::{VolumeRequest, VolumeUnit};
 
 impl Engine {
     /// Escolhe o modo e troca na hora. `Err` quando o modo novo recusou a faixa que tocava: o
@@ -100,13 +99,7 @@ impl Engine {
         let Some(scalar) = live.or_else(|| self.status.volume()) else {
             return;
         };
-        inner.volume = Some(VolumeRequest {
-            valid: true,
-            unit: VolumeUnit::Percent,
-            value: f64::from(scalar),
-            reason: String::new(),
-        });
-        inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
+        inner.volume = Some(RequestedVolume::by_listener(scalar, inner.device.as_ref()));
     }
 }
 

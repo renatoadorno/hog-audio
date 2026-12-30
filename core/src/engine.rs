@@ -16,8 +16,9 @@ use crate::tuning::quantize::{OutputFormat, Quantizer};
 
 use crate::bit_perfect::{SoundPath, VolumeLevel, is_full};
 use crate::device::{
-    HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_unseen_volume, has_volume_control,
-    live_balance, live_decibels, live_signals, process_name, query_default_output_device,
+    HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_adjustable_volume,
+    has_unseen_volume, has_volume_control, live_balance, live_decibels, live_signals, process_name,
+    query_default_output_device,
 };
 use crate::device_watch::{WatchState, Watched};
 use crate::format::{self, Decision, Route, SampleRateRange};
@@ -189,6 +190,38 @@ pub struct Engine {
     default_watch: Option<Arc<WatchState>>,
 }
 
+/// O volume que a próxima partida aplica.
+struct RequestedVolume {
+    request: VolumeRequest,
+    /// O device em que ele foi pedido. `None` vale para qualquer um.
+    uid: Option<String>,
+    source: VolumeSource,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VolumeSource {
+    /// O `--volume`: sem cumpri-lo, a CLI prefere não tocar.
+    CommandLine,
+    /// O slider, ou o próprio aparelho. Num device sem volume ajustável, não há o que cumprir.
+    Listener,
+}
+
+impl RequestedVolume {
+    /// `scalar` vai de 0 a 1.
+    fn by_listener(scalar: f32, device: Option<&OutputDevice>) -> Self {
+        Self {
+            request: VolumeRequest {
+                valid: true,
+                unit: VolumeUnit::Percent,
+                value: f64::from(scalar),
+                reason: String::new(),
+            },
+            uid: device.map(|device| device.uid.clone()),
+            source: VolumeSource::Listener,
+        }
+    }
+}
+
 struct EngineInner {
     state: PlayerState,
     path: Option<String>,
@@ -205,9 +238,7 @@ struct EngineInner {
     playback: Option<Arc<Playback>>,
     producer: Option<JoinHandle<()>>,
     stop_producer: Arc<AtomicBool>,
-    volume: Option<VolumeRequest>,
-    /// O device em que o volume foi pedido. `None` vale para qualquer um (o `--volume`).
-    volume_uid: Option<String>,
+    volume: Option<RequestedVolume>,
     tuning: Option<Curve>,
     /// O frame do arquivo em que o próximo Play a partir de Loaded começa, ou o de quem ficou
     /// pausado sem device.
@@ -308,7 +339,6 @@ impl Engine {
                 producer: None,
                 stop_producer: Arc::new(AtomicBool::new(false)),
                 volume: None,
-                volume_uid: None,
                 tuning: None,
                 start_frame: 0,
                 origin_frame: 0,
@@ -410,8 +440,11 @@ impl Engine {
 
     pub fn set_requested_volume(&self, volume: Option<VolumeRequest>, ceiling: f64) {
         let mut inner = self.lock();
-        inner.volume = volume;
-        inner.volume_uid = None;
+        inner.volume = volume.map(|request| RequestedVolume {
+            request,
+            uid: None,
+            source: VolumeSource::CommandLine,
+        });
         inner.ceiling = ceiling;
     }
 
@@ -726,7 +759,10 @@ impl Engine {
     /// O volume que a próxima aquisição vai aplicar, como escalar.
     #[cfg(test)]
     pub(crate) fn requested_volume_for_test(&self) -> Option<f64> {
-        self.lock().volume.as_ref().map(|request| request.value)
+        self.lock()
+            .volume
+            .as_ref()
+            .map(|requested| requested.request.value)
     }
 
     /// Faz o watchdog acreditar que os frames estão parados há `ago`.
@@ -917,13 +953,7 @@ impl Engine {
         }
         // No compartilhado o volume é o do sistema: mudado por fora, a tela só acompanha.
         if !holding_shared(inner) {
-            inner.volume = Some(VolumeRequest {
-                valid: true,
-                unit: VolumeUnit::Percent,
-                value: f64::from(scalar),
-                reason: String::new(),
-            });
-            inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
+            inner.volume = Some(RequestedVolume::by_listener(scalar, inner.device.as_ref()));
         }
         self.status.set_volume(scalar);
     }
@@ -1062,14 +1092,8 @@ impl Engine {
         // `stop_and_release`, que restaura o volume pré-hog — sem este pedido persistido,
         // `apply_volume` rodaria com `inner.volume == None` e aplicaria só o teto sobre essa
         // leitura antiga, descartando o que o usuário escolheu (e podendo até subir o volume).
-        // `value` é escalar de 0 a 1 quando a unidade é porcentagem — não 0 a 100.
-        inner.volume = Some(VolumeRequest {
-            valid: true,
-            unit: VolumeUnit::Percent,
-            value: f64::from(scalar),
-            reason: String::new(),
-        });
-        inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
+        let requested = RequestedVolume::by_listener(scalar, inner.device.as_ref());
+        let previous = inner.volume.replace(requested);
         // Sob suspeita, o device pode já ser de outro app: o pedido fica guardado para a
         // próxima aquisição, sem escrever nele.
         let suspect = self.status.device_suspect();
@@ -1078,7 +1102,11 @@ impl Engine {
                 // Interativa: o device já está configurado e estável aqui, então esta escrita
                 // confere na hora em vez de esperar 30 ms como a da aquisição. O slider chama
                 // isto a cada quadro do arrasto — ver `HoggedDevice::write_volume_now`.
-                hogged.set_volume_interactive(scalar)?;
+                if let Err(error) = hogged.set_volume_interactive(scalar) {
+                    // Guardado, o pedido que este device não cumpre recusaria toda partida seguinte.
+                    inner.volume = previous;
+                    return Err(error);
+                }
                 let current = hogged.read_volume().map(|(current, _)| current);
                 let (device, shared) = (hogged.device_id(), hogged.is_shared());
                 self.status.set_volume(current.unwrap_or(scalar));
@@ -1096,7 +1124,6 @@ impl Engine {
         // novo por cima do que o teclado mudar até lá.
         if applied_shared {
             inner.volume = None;
-            inner.volume_uid = None;
         }
         Ok(())
     }
@@ -1280,24 +1307,28 @@ impl Engine {
         inner.decision = Some(decision.clone());
         inner.track = Some(describe_track(&source, &device));
 
+        let by_listener = inner
+            .volume
+            .as_ref()
+            .is_some_and(|requested| requested.source == VolumeSource::Listener);
+        if by_listener && !has_adjustable_volume(device.id) {
+            inner.volume = None;
+        }
         // Um volume pedido para outro device não vale neste: vira o teto. No compartilhado não
         // há teto, e o pedido só some: o volume fica o do sistema.
-        let volume_elsewhere = match (inner.volume_uid.as_deref(), inner.device.as_ref()) {
-            (Some(uid), Some(device)) if !request_applies(Some(uid), &device.uid) => {
-                Some(device.name.clone())
-            }
-            _ => None,
-        };
-        let volume_warning = volume_elsewhere.and_then(|name| {
+        let volume_elsewhere = inner
+            .volume
+            .as_ref()
+            .is_some_and(|requested| !request_applies(requested.uid.as_deref(), &device.uid));
+        if volume_elsewhere {
             inner.volume = None;
-            inner.volume_uid = None;
-            (mode == OutputMode::Exclusive).then(|| {
-                format!(
-                    "a saída agora é {name}: o volume pedido era para outro device e voltou ao \
-                     teto de {:.0}%",
-                    inner.ceiling * 100.0
-                )
-            })
+        }
+        let volume_warning = (volume_elsewhere && mode == OutputMode::Exclusive).then(|| {
+            format!(
+                "a saída agora é {}: o volume pedido era para outro device e voltou ao teto de {:.0}%",
+                device.name,
+                inner.ceiling * 100.0
+            )
         });
         // No compartilhado, o pedido explícito vale uma vez: aplicado, está consumido.
         let consumes_request = mode == OutputMode::Shared && inner.volume.is_some();
@@ -1345,13 +1376,12 @@ impl Engine {
         // publicação no `SharedStatus` fica para o fim da função — ver o comentário perto de
         // `self.status.set_volume` mais abaixo.
         let applying_volume = Instant::now();
+        let request = inner.volume.as_ref().map(|requested| &requested.request);
         let volume_started = match mode {
             OutputMode::Exclusive => {
-                begin_apply_volume(&mut hogged, &device, inner.volume.as_ref(), inner.ceiling)
+                begin_apply_volume(&mut hogged, &device, request, inner.ceiling)
             }
-            OutputMode::Shared => {
-                shared::begin_apply_shared_volume(&mut hogged, &device, inner.volume.as_ref())
-            }
+            OutputMode::Shared => shared::begin_apply_shared_volume(&mut hogged, &device, request),
         };
         let volume_start = match volume_started {
             Ok(start) => start,
@@ -1565,7 +1595,6 @@ impl Engine {
         inner.volume_outcome = Some(outcome);
         if consumes_request {
             inner.volume = None;
-            inner.volume_uid = None;
         }
         inner.origin_frame = from_frame;
         inner.start_frame = 0;
@@ -3405,10 +3434,9 @@ mod tests {
             .set_volume(0.05)
             .expect("deveria conseguir baixar o volume com o device na mão");
         assert!(
-            matches!(
-                engine.lock().volume,
-                Some(ref request) if (request.value - 0.05).abs() < 1e-9
-            ),
+            engine
+                .requested_volume_for_test()
+                .is_some_and(|value| (value - 0.05).abs() < 1e-9),
             "o pedido de volume deveria ficar guardado em inner.volume mesmo com o device retido"
         );
 

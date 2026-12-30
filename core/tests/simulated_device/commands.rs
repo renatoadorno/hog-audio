@@ -254,6 +254,81 @@ fn mudar_o_volume_mexe_no_device_e_nao_nas_amostras() {
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
 }
 
+/// O formato em que o DAC já está, para ele servir nos dois modos.
+fn track_44_16() -> Track {
+    Track::noise(Spec {
+        bits: 16,
+        ..Spec::stereo24(44_100, 2)
+    })
+}
+
+/// Um DAC sem volume, e um cujo volume só se ajusta no aparelho.
+fn dacs_without_a_volume_to_adjust() -> [Device; 2] {
+    [
+        Device::dac().with_volume(None),
+        Device::dac().with_faults(&[Fault::VolumeFixed]),
+    ]
+}
+
+/// O volume que o device não tem como receber não pode virar condição para a faixa seguinte tocar.
+#[test]
+fn o_slider_num_device_sem_volume_ajustavel_nao_impede_a_proxima_faixa() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        for device in dacs_without_a_volume_to_adjust() {
+            let rig = Rig::with(device);
+            rig.engine
+                .set_output_mode(mode)
+                .expect("parado, a troca só escolhe");
+            rig.play(&track);
+            let volume = rig.engine.status().volume();
+
+            rig.engine
+                .set_volume(0.3)
+                .expect_err("o device não tem como obedecer");
+            assert_eq!(rig.engine.status().volume(), volume);
+
+            rig.play(&track);
+            assert_eq!(rig.engine.state(), PlayerState::Playing);
+        }
+    }
+}
+
+/// Sem o device na mão, o player ainda não sabe que ele não obedece, e guarda o pedido.
+#[test]
+fn o_slider_mexido_antes_do_play_num_device_sem_volume_ajustavel_e_descartado() {
+    let track = track_44_16();
+    for loaded_before in [false, true] {
+        for device in dacs_without_a_volume_to_adjust() {
+            let volume = device.settled().volume;
+            let rig = Rig::with(device);
+            if loaded_before {
+                rig.engine.load(track.path()).expect("deveria carregar");
+            }
+            rig.engine.set_volume(0.3).expect("deveria guardar");
+
+            rig.play(&track);
+
+            assert_eq!(rig.engine.status().volume(), volume);
+        }
+    }
+}
+
+#[test]
+fn o_volume_que_o_device_recusou_nao_vira_o_pedido_da_proxima_faixa() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::dac().with_faults(&[Fault::VolumeNeverRises]));
+    rig.play(&track);
+    rig.engine.set_volume(0.2).expect("deveria baixar");
+    rig.engine
+        .set_volume(0.9)
+        .expect_err("este device só abaixa");
+
+    rig.play(&track);
+
+    assert_eq!(hal::settings().volume, Some(0.2));
+}
+
 #[test]
 fn trocar_de_modo_tocando_continua_do_frame_seguinte() {
     let track = Track::noise(Spec::stereo24(96_000, 40));

@@ -551,6 +551,12 @@ pub fn has_volume_control(device: AudioObjectID) -> bool {
     has_property(device, &address)
 }
 
+/// O player consegue escrever o volume do device. Há DAC em que ele só se ajusta no próprio aparelho.
+pub fn has_adjustable_volume(device: AudioObjectID) -> bool {
+    let address = property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT);
+    has_property(device, &address) && is_property_settable(device, &address)
+}
+
 /// O device tem um volume que o player não lê nem acompanha: o de cada canal, que pode ser o único, ou um
 /// mudo que não respondeu. `muted` é o que `live_volume` leu.
 pub fn has_unseen_volume(device: AudioObjectID, channels: u32, muted: Option<bool>) -> bool {
