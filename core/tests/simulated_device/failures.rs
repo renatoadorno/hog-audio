@@ -17,6 +17,8 @@ use crate::track::{Spec, Track};
 
 const BOTH_MODES: [OutputMode; 2] = [OutputMode::Exclusive, OutputMode::Shared];
 
+const NOT_GIVEN_BACK: &str = "não consegui devolver o formato físico original";
+
 /// Um device que a faixa de 96 kHz e 24 bits obriga a mudar. O exclusivo mexe em tudo: rate, formato
 /// e volume, que começa acima do teto. O compartilhado só negocia o formato em uso, e por isso fica
 /// com o fone, em que muda só o rate.
@@ -304,10 +306,28 @@ fn falha_na_volta_nao_esconde_a_falha_da_partida() {
         error.contains("não consegui iniciar a reprodução"),
         "{error}"
     );
+    assert!(error.contains(NOT_GIVEN_BACK), "{error}");
+    assert!(!hal::settings().hogged, "o hog é solto mesmo assim");
+}
+
+/// O mesmo quando a partida nem passa da aquisição: o formato já tinha sido escrito.
+#[test]
+fn falha_na_volta_nao_esconde_a_falha_da_aquisicao() {
+    let track = track_96_24();
+    let faults = [
+        Fault::CallbackFormatUnreadable,
+        Fault::OriginalFormatRefused,
+    ];
+    let rig = Rig::with(device_for(OutputMode::Exclusive).with_faults(&faults));
+    rig.engine.load(track.path()).expect("deveria carregar");
+
+    let error = rig.engine.play().expect_err("a partida deveria falhar");
+
     assert!(
-        error.contains("não consegui devolver o formato físico original"),
+        error.contains("não consegui ler o formato que o device vai entregar ao callback"),
         "{error}"
     );
+    assert!(error.contains(NOT_GIVEN_BACK), "{error}");
     assert!(!hal::settings().hogged, "o hog é solto mesmo assim");
 }
 

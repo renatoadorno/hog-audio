@@ -1256,15 +1256,16 @@ impl Engine {
                 acquired
             }
         };
-        acquired.map_err(PlayFailure::Device)?;
-        self.timings.record(Phase::Acquire, acquiring);
-
-        // Dali em diante, nenhum erro pode propagar com um `?` solto: `hogged` ainda é local,
+        // Da aquisição em diante, nenhum erro pode propagar com um `?` solto: `hogged` ainda é local,
         // não movida para `inner.hogged`, e um `?` a derrubaria — o `Drop::restore()` rodaria,
         // mas `restore_error` seria descartado junto, e como `inner.hogged` continuaria `None`
         // um `shutdown()` posterior cairia no ramo `None => Ok(())` e mentiria sucesso mesmo
         // com a restauração tendo falhado. `finish_with_error` fecha essa fresta: finaliza
         // `hogged` explicitamente e concatena os dois erros, para nenhum se perder.
+        if let Err(error) = acquired {
+            return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+        }
+        self.timings.record(Phase::Acquire, acquiring);
 
         // Com o device já nosso, logo depois do formato: a escrita sai aqui, na ordem de
         // sempre. A conferência, que precisa de 30 ms para poder discordar, fica para antes do
