@@ -297,6 +297,31 @@ fn o_device_que_pisca_com_a_faixa_tocando_devolve_a_tela_ao_volume_dele() {
     }
 }
 
+/// O device continua do player, mas não diz o volume nem no fim da suspeita nem no poll seguinte. Quando ele volta a
+/// dizer, não avisa, e o poll ainda tem de procurar.
+#[test]
+fn o_poll_nao_desiste_do_pedido_que_espera_depois_de_uma_leitura_que_falhou() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.engine.status().set_device_suspect(true);
+        rig.engine.set_volume(0.1).expect("deveria guardar");
+        hal::lose_volume(Fault::VolumeUnreadable);
+        assert_eq!(rig.engine.recover(), None, "o device continua do player");
+        rig.engine.poll_finished();
+        assert_eq!(rig.engine.status().volume(), Some(0.1), "{mode:?}");
+        hal::recover_volume(Fault::VolumeUnreadable);
+
+        rig.engine.poll_finished();
+
+        assert_eq!(rig.engine.status().volume(), Some(0.45), "{mode:?}");
+    }
+}
+
 /// O pedido espera, e o device deixa de ser do player sem o aviso ter chegado ainda. O volume que está lá é de quem mexeu
 /// nele: se o poll o adotasse, a faixa seguinte partiria em 90%, acima do teto e dos 10% pedidos.
 #[test]
