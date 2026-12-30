@@ -395,10 +395,6 @@ pub fn query_default_output_device() -> Result<OutputDevice, String> {
 }
 
 /// Descreve um device de saída: o que ele aceita e como está agora.
-#[expect(
-    clippy::too_many_lines,
-    reason = "é uma leitura do HAL por campo, em sequência"
-)]
 pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
     let name = get_string_property(
         id,
@@ -411,79 +407,9 @@ pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
     )
     .unwrap_or_default();
 
-    let streams: Vec<AudioStreamID> = get_property_array(
-        id,
-        &property_address(kAudioDevicePropertyStreams, SCOPE_OUTPUT),
-    )
-    .map_err(|s| format!("o device não expõe stream de saída: {}", os_status_text(s)))?;
-    let Some(&stream_id) = streams.first() else {
-        return Err("o device não expõe stream de saída".to_string());
-    };
-
-    let ranges: Vec<AudioValueRange> = get_property_array(
-        id,
-        &property_address(
-            kAudioDevicePropertyAvailableNominalSampleRates,
-            SCOPE_GLOBAL,
-        ),
-    )
-    .map_err(|s| format!("não consegui listar os sample rates: {}", os_status_text(s)))?;
-
-    let formats: Vec<AudioStreamRangedDescription> = get_property_array(
-        stream_id,
-        &property_address(kAudioStreamPropertyAvailablePhysicalFormats, SCOPE_GLOBAL),
-    )
-    .map_err(|s| {
-        format!(
-            "não consegui listar os formatos físicos: {}",
-            os_status_text(s)
-        )
-    })?;
-
-    let mut caps = DeviceCaps {
-        rates: ranges
-            .iter()
-            .map(|r| SampleRateRange {
-                minimum: r.mMinimum,
-                maximum: r.mMaximum,
-            })
-            .collect(),
-        physical_formats: Vec::new(),
-    };
-    let mut physical_formats = Vec::new();
-
-    for ranged in &formats {
-        let f = ranged.mFormat;
-        if f.mFormatID != kAudioFormatLinearPCM {
-            continue; // ignora passthrough tipo AC-3
-        }
-        caps.physical_formats.push(PhysicalFormatDesc {
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_possible_wrap,
-                reason = "um device publica dezenas de formatos"
-            )]
-            index: physical_formats.len() as i32,
-            sample_rate: if f.mSampleRate > 0.0 {
-                f.mSampleRate
-            } else {
-                ranged.mSampleRateRange.mMinimum
-            },
-            sample_type: if f.mFormatFlags & kAudioFormatFlagIsFloat != 0 {
-                SampleType::Float
-            } else {
-                SampleType::Integer
-            },
-            bits_per_channel: f.mBitsPerChannel,
-            channels: f.mChannelsPerFrame,
-            mixable: f.mFormatFlags & kAudioFormatFlagIsNonMixable == 0,
-            // Formatos de faixa contínua trazem mSampleRate zerado e a faixa aqui. Colapsá-la
-            // no mínimo faria o device recusar toda taxa válida que não fosse o extremo.
-            sample_rate_minimum: ranged.mSampleRateRange.mMinimum,
-            sample_rate_maximum: ranged.mSampleRateRange.mMaximum,
-        });
-        physical_formats.push(f);
-    }
+    let stream_id = first_output_stream(id)?;
+    let rates = available_rates(id)?;
+    let (described, physical_formats) = linear_formats(stream_id)?;
 
     let nominal_rate = get_property::<f64>(
         id,
@@ -508,13 +434,93 @@ pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
         stream_id,
         name,
         uid,
-        caps,
+        caps: DeviceCaps {
+            rates,
+            physical_formats: described,
+        },
         physical_formats,
         nominal_rate,
         volume,
         volume_adjustable: has_adjustable_volume(id),
         current_family,
     })
+}
+
+fn first_output_stream(device: AudioObjectID) -> Result<AudioObjectID, String> {
+    let address = property_address(kAudioDevicePropertyStreams, SCOPE_OUTPUT);
+    let streams: Vec<AudioStreamID> = get_property_array(device, &address)
+        .map_err(|s| format!("o device não expõe stream de saída: {}", os_status_text(s)))?;
+    let Some(&stream) = streams.first() else {
+        return Err("o device não expõe stream de saída".to_string());
+    };
+    Ok(stream)
+}
+
+fn available_rates(device: AudioObjectID) -> Result<Vec<SampleRateRange>, String> {
+    let selector = kAudioDevicePropertyAvailableNominalSampleRates;
+    let ranges: Vec<AudioValueRange> =
+        get_property_array(device, &property_address(selector, SCOPE_GLOBAL))
+            .map_err(|s| format!("não consegui listar os sample rates: {}", os_status_text(s)))?;
+    let mut rates = Vec::new();
+    for range in ranges {
+        rates.push(SampleRateRange {
+            minimum: range.mMinimum,
+            maximum: range.mMaximum,
+        });
+    }
+    Ok(rates)
+}
+
+/// Os formatos físicos em PCM linear, na mesma ordem nas duas listas: a descrição que o núcleo negocia e o
+/// original, que volta ao device.
+fn linear_formats(
+    stream: AudioObjectID,
+) -> Result<(Vec<PhysicalFormatDesc>, Vec<AudioStreamBasicDescription>), String> {
+    let address = property_address(kAudioStreamPropertyAvailablePhysicalFormats, SCOPE_GLOBAL);
+    let formats: Vec<AudioStreamRangedDescription> =
+        get_property_array(stream, &address).map_err(|s| {
+            format!(
+                "não consegui listar os formatos físicos: {}",
+                os_status_text(s)
+            )
+        })?;
+
+    let mut described = Vec::new();
+    let mut originals = Vec::new();
+    for ranged in &formats {
+        let format = ranged.mFormat;
+        if format.mFormatID != kAudioFormatLinearPCM {
+            continue; // ignora passthrough tipo AC-3
+        }
+        let FormatFamily {
+            sample_type,
+            bits_per_channel,
+            channels,
+        } = format_family(&format);
+        described.push(PhysicalFormatDesc {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_possible_wrap,
+                reason = "um device publica dezenas de formatos"
+            )]
+            index: originals.len() as i32,
+            sample_rate: if format.mSampleRate > 0.0 {
+                format.mSampleRate
+            } else {
+                ranged.mSampleRateRange.mMinimum
+            },
+            sample_type,
+            bits_per_channel,
+            channels,
+            mixable: format.mFormatFlags & kAudioFormatFlagIsNonMixable == 0,
+            // Formatos de faixa contínua trazem mSampleRate zerado e a faixa aqui. Colapsá-la
+            // no mínimo faria o device recusar toda taxa válida que não fosse o extremo.
+            sample_rate_minimum: ranged.mSampleRateRange.mMinimum,
+            sample_rate_maximum: ranged.mSampleRateRange.mMaximum,
+        });
+        originals.push(format);
+    }
+    Ok((described, originals))
 }
 
 fn format_family(format: &AudioStreamBasicDescription) -> FormatFamily {
