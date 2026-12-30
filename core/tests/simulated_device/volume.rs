@@ -633,6 +633,79 @@ fn retomar_da_pausa_leva_ao_device_o_pedido_que_nao_chegou() {
     }
 }
 
+/// O pedido espera, e o device não diz em que volume está. Retomar sairia nos 45% dele com a tela em 10%, então o
+/// Play é recusado, e o pedido continua à espera para o seguinte.
+#[test]
+fn retomar_sem_ler_o_volume_nao_perde_o_pedido_que_espera() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        for recovers in [false, true] {
+            let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+            rig.engine
+                .set_output_mode(mode)
+                .expect("parado, a troca só escolhe");
+            rig.play(&track);
+            rig.pause();
+            rig.engine.status().set_device_suspect(true);
+            rig.engine.set_volume(0.1).expect("deveria guardar");
+            hal::lose_volume(Fault::VolumeUnreadable);
+            rig.engine.play().expect_err("não se sabe o volume");
+            if recovers {
+                rig.engine.recover();
+            }
+            assert_eq!(rig.engine.state(), PlayerState::Paused);
+            hal::recover_volume(Fault::VolumeUnreadable);
+
+            rig.engine.play().expect("deveria retomar");
+
+            let case = format!("{mode:?}, com `recover`: {recovers}");
+            assert_eq!(hal::settings().volume, Some(0.1), "{case}");
+            assert_eq!(rig.engine.status().volume(), Some(0.1), "{case}");
+        }
+    }
+}
+
+/// O device que anda de 10 em 10% recusa os 13% e para em 10%. Já não está acima da tela, e a faixa retoma.
+#[test]
+fn retomar_num_device_de_passo_grosso_aceita_o_volume_mais_baixo() {
+    let track = track_44_16();
+    let device = Device::headphones()
+        .with_volume(Some(0.4))
+        .with_faults(&[Fault::CoarseVolume]);
+    let rig = Rig::with(device);
+    rig.play(&track);
+    rig.pause();
+    rig.engine.status().set_device_suspect(true);
+    rig.engine.set_volume(0.13).expect("deveria guardar");
+
+    rig.engine.play().expect("deveria retomar");
+
+    assert_eq!(hal::settings().volume, Some(0.1));
+    assert_eq!(rig.engine.status().volume(), Some(0.1));
+}
+
+/// Sem os avisos do device, ninguém viu o volume subir na pausa. A tela o mostra antes do som.
+#[test]
+fn retomar_sem_os_avisos_do_device_mostra_o_volume_de_agora() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let device = Device::headphones()
+            .with_volume(Some(0.3))
+            .with_faults(&[Fault::ListenersRefused]);
+        let rig = Rig::with(device);
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.pause();
+        hal::turn_volume(0.9, false);
+
+        rig.engine.play().expect("deveria retomar");
+
+        assert_eq!(rig.engine.status().volume(), Some(0.9), "{mode:?}");
+    }
+}
+
 /// O DAC sem volume não tem como receber o pedido, e a pausa não pode ficar presa a ele.
 #[test]
 fn retomar_da_pausa_num_dac_sem_volume_ajustavel_nao_depende_do_slider() {

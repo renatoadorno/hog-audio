@@ -809,16 +809,9 @@ impl Engine {
             return;
         };
         self.adopt_live_volume(inner, device);
-        // Só depois da leitura: se ele sumiu até aqui, ou não disse o volume, nada tomou o lugar do pedido.
-        let has_volume = has_volume_control(device);
-        let answered = is_alive(device) && (!has_volume || self.probe.volume(device).0.is_some());
-        if !answered {
-            return;
-        }
-        if inner.volume_awaits_device() {
-            Self::settle_volume_request(inner);
-        }
-        if !has_volume {
+        // Sem o volume dele, nada toma o lugar do pedido, que espera como em toda perda. O que sumiu também diz que
+        // não tem volume.
+        if is_alive(device) && !has_volume_control(device) {
             self.status.set_volume(-1.0);
         }
     }
@@ -1223,6 +1216,10 @@ impl Engine {
             .as_ref()
             .filter(|_| inner.volume_awaits_device())
         else {
+            // Sem os avisos do device, ninguém viu o volume mudar na pausa.
+            if self.may_adopt_volume(inner, device) {
+                self.adopt_live_volume(inner, device);
+            }
             return Ok(());
         };
         #[expect(
@@ -1234,7 +1231,15 @@ impl Engine {
             self.return_to_device_volume(inner);
             return Ok(());
         }
-        self.write_volume(inner, scalar, None)
+        let live = || self.probe.volume(device).0;
+        if live().is_none() {
+            return Err("o device não diz em que volume está; tente de novo".to_string());
+        }
+        // O device de passo grosso recusa o pedido e pode parar abaixo dele. Já não está acima da tela.
+        self.write_volume(inner, scalar, None).or_else(|error| {
+            let low_enough = live().is_some_and(|live| live <= scalar);
+            if low_enough { Ok(()) } else { Err(error) }
+        })
     }
 
     /// A interface chama isto a cada poll: o fim da faixa é detectado pelo IOProc, que não
