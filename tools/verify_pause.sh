@@ -4,7 +4,7 @@
 # Prova que parar de ler não perde nem repete bytes. Quando quem lê o ring buffer para por 400 ms, a
 # produtora o enche, espera e continua do byte em que parou: o dump com essa parada no meio tem de sair
 # idêntico ao dump sem ela. Apesar do nome, o comando de pausa do player não passa por aqui; quem o prova é
-# core/tests/simulated_device/commands.rs.
+# core/crates/audio-simulated-device/tests/simulated_device/commands.rs.
 set -euo pipefail
 
 [[ $# -eq 1 ]] || { echo "uso: $0 <arquivo>" >&2; exit 2; }

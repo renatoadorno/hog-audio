@@ -3334,7 +3334,7 @@ mod tests {
         // Não precisa de hardware: um `HoggedDevice` que nunca passou por `acquire()` não tem
         // nada para `finish()` desfazer, e `finish()` devolve `Ok(())`. O que isto prova é que
         // `finish_with_error` não inventa sucesso nem troca o erro original por outra coisa
-        // nesse caminho. A volta que falha de verdade está em `tests/simulated_device/failures.rs`.
+        // nesse caminho. A volta que falha de verdade está no `failures.rs` do `audio-simulated-device`.
         let hogged = HoggedDevice::new();
         let engine = Engine::new();
         let erro = engine

@@ -2,9 +2,9 @@
 
 ## Onde a mudança entra
 
-O core é um workspace. O `audio-domain` fica em `crates/`; o resto do código, em `src/` e `tests/`, com o manifesto em
-`crates/hog-audio/`. **Teste novo em `tests/` pede um `[[test]]` nesse manifesto:** sem ele o teste não roda, e nada
-reprova.
+O core é um workspace. O `audio-domain` e o `audio-simulated-device`, só de testes, ficam em `crates/`; o resto do
+código, em `src/` e `tests/`, com o manifesto em `crates/hog-audio/`. **Teste novo em `core/tests/` pede um `[[test]]`
+nesse manifesto:** sem ele o teste não roda, e nada reprova.
 
 - **Regra nova:** no `audio-domain`, com teste ao lado. Ele não toca no hardware e não conhece o Core Audio nem o
   uniffi.
@@ -65,10 +65,10 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
   de teste direto em `playback.rs`, com um `AudioBufferList` sintético.
 - **Mexeu no `ring.rs`, no `playback.rs` ou no `status.rs`:** rode `mise run //core:miri`. Ele acusa a barreira que
   falta e o ponteiro inválido; no Apple Silicon, os testes comuns passam assim, ou só reprovam às vezes.
-- **`tests/simulated_device/` toca faixas inteiras sem tomar o device.** Mudança na partida, na soltura,
+- **O `audio-simulated-device` toca faixas inteiras sem tomar o device.** Mudança na partida, na soltura,
   num comando ou no fim da faixa ganha teste ali.
-- **Função nova do HAL no core reprova todos esses testes** até ser definida em `simulated_device/hal.rs`.
-  É a trava que os impede de tocar no device de verdade: não a afrouxe.
+- **Função nova do HAL no core reprova todos esses testes** até ser definida no `hal.rs` dele. É a trava que
+  os impede de tocar no device de verdade: não a afrouxe.
 - **O `coreaudiod` pode ficar lento,** e o teste do arrasto do slider passa do limite de 15 ms por
   pedido. Medido em 27/12/2026: 17,4 e 14,2 ms com o serviço no ar havia 5 dias, 4 ms depois de
   reiniciado; o que o deixou lento não foi isolado. Se o teste falhar, peça ao usuário para rodar

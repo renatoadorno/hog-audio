@@ -321,8 +321,8 @@ Their limit: all of them run in `--dump` mode, which goes through the decoder, t
 frame alignment, but does not run the real-time callback. `mise run check` covers it, without taking
 the audio device:
 - **`core/src/playback.rs`** calls `io_proc` directly, with a synthetic `AudioBufferList`.
-- **`core/tests/simulated_device/`** plays whole tracks on a simulated device and checks every byte
-  that leaves the callback, with pause, volume, mode switches and track changes along the way.
+- **`core/crates/audio-simulated-device/`** plays whole tracks on a simulated device and checks every
+  byte that leaves the callback, with pause, volume, mode switches and track changes along the way.
 
 None of them reaches what macOS does with the samples after the callback. That is why the screen does not
 promise bit-perfect because of them, but by the rule in [When it is bit-perfect](#when-it-is-bit-perfect).

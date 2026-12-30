@@ -309,8 +309,8 @@ O limite delas: todas rodam no modo `--dump`, que passa pelo decodificador, pelo
 pelo alinhamento de frame, mas não executa o callback de tempo real. Quem o cobre é o
 `mise run check`, sem ocupar o dispositivo de áudio:
 - **`core/src/playback.rs`** chama o `io_proc` diretamente, com um `AudioBufferList` sintético.
-- **`core/tests/simulated_device/`** toca faixas inteiras num dispositivo simulado e confere cada
-  byte que sai do callback, com pausa, volume, troca de modo e troca de faixa no meio.
+- **`core/crates/audio-simulated-device/`** toca faixas inteiras num dispositivo simulado e confere
+  cada byte que sai do callback, com pausa, volume, troca de modo e troca de faixa no meio.
 
 Nenhuma alcança o que o macOS faz com as amostras depois do callback. É por isso que a tela não promete
 bit-perfect por causa delas, e sim pela regra de [Quando é bit-perfect](#quando-é-bit-perfect).
