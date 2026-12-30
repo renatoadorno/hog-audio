@@ -226,10 +226,17 @@ public final class PlayerViewModel {
             guard !shuttingDown else { return }
             // A única falha possível é o player já estar encerrando.
             _ = try? await Task.detached { [player] in try player.recover() }.value
+            await reloadFormat()
             refresh()
         }
         serializedCommand = task
         pendingCommand = task
+    }
+
+    /// Todo comando que põe a faixa para tocar reabre o arquivo dela, que pode ter sido trocado no disco
+    /// desde a carga: a linha técnica mostra o que toca. Fora da main actor, porque espera o engine.
+    private func reloadFormat() async {
+        format = await Task.detached { [player] in player.loadedTrack() }.value
     }
 
     public func open(url: URL) {
@@ -607,6 +614,7 @@ public final class PlayerViewModel {
                         try player.play()
                     }
                 }
+                if shouldPlay { await reloadFormat() }
                 // Limpa uma falha anterior: sem isto, um play() que falhou deixaria a
                 // mensagem de erro presa na tela mesmo depois de um pause() bem-sucedido.
                 clearErrorFromBeforeCommand()
@@ -642,6 +650,7 @@ public final class PlayerViewModel {
                 try await timed("troca de modo", queuedAt: queuedAt) { [player] in
                     try player.setOutputMode(mode: target)
                 }
+                await reloadFormat()
                 clearErrorFromBeforeCommand()
             } catch {
                 errorMessage = "\(error)"

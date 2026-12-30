@@ -4,10 +4,7 @@
 
 use coreaudio_sys::AudioObjectID;
 
-use super::{
-    Engine, EngineInner, PlayFailure, VolumeOutcome, VolumeStart, begin_explicit_volume,
-    negotiate_on,
-};
+use super::{Engine, EngineInner, PlayFailure, VolumeOutcome, VolumeStart, begin_explicit_volume};
 use crate::device::{HoggedDevice, OutputDevice, process_name};
 use crate::recovery::{Problem, describe_shared};
 use crate::transitions::{Command, PlayerState, next_state};
@@ -191,21 +188,14 @@ impl Engine {
         Some(message)
     }
 
-    /// Negocia com `device` no modo escolhido e parte dele, de `from`.
+    /// Parte de `from` em `device`, no modo escolhido.
     pub(super) fn start_on(
         &self,
         inner: &mut EngineInner,
         device: OutputDevice,
         from: u64,
     ) -> Result<(), String> {
-        let file_format = inner
-            .source
-            .as_ref()
-            .map(crate::source::AudioSource::format)
-            .ok_or_else(|| "nenhum arquivo carregado".to_string())?;
-        let decision = negotiate_on(&device, &file_format, inner.mode)?;
         inner.device = Some(device);
-        inner.decision = Some(decision);
         self.start_common(inner, true, from)
             .map_err(PlayFailure::into_message)
     }

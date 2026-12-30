@@ -47,8 +47,8 @@ const VOLUME_TOLERANCE: f32 = 0.005;
 /// Sem listeners, o intervalo entre conferências ao vivo do device no poll.
 const LIVE_CHECK_WITHOUT_WATCH: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// O que a interface precisa saber sobre a faixa recém-carregada.
-#[derive(Debug)]
+/// O que a interface precisa saber sobre a faixa carregada.
+#[derive(Clone, Debug)]
 pub struct LoadedTrack {
     pub sample_rate: f64,
     /// `None` na faixa com perda, que não tem profundidade de bits.
@@ -219,6 +219,9 @@ struct EngineInner {
     source: Option<AudioSource>,
     device: Option<OutputDevice>,
     decision: Option<Decision>,
+    /// A faixa como estava no disco na última negociação, a da carga ou a da partida. `None` se ela ainda
+    /// não foi negociada.
+    track: Option<LoadedTrack>,
     client: Option<AudioStreamBasicDescription>,
     hogged: Option<HoggedDevice>,
     playback: Option<Arc<Playback>>,
@@ -282,6 +285,7 @@ impl Engine {
                 source: None,
                 device: None,
                 decision: None,
+                track: None,
                 client: None,
                 hogged: None,
                 playback: None,
@@ -430,7 +434,6 @@ impl Engine {
         self.timings.record(Phase::Open, opening);
         let source = opened.map_err(LoadFailure::Track)?;
         let file_format = source.format();
-        let codec = source.codec_name().to_string();
         let total_frames = source.total_frames();
 
         // Quando já há um device retido (uma faixa tocando ou pausada), a negociação usa o
@@ -457,6 +460,7 @@ impl Engine {
                     // perda pausa a faixa anterior, mas a carregada é outra e começa do zero.
                     inner.path = Some(path.to_string());
                     inner.source = Some(source);
+                    inner.track = None;
                     inner.start_frame = 0;
                     inner.state = PlayerState::Loaded;
                     self.status.set_track(total_frames, file_format.sample_rate);
@@ -492,7 +496,7 @@ impl Engine {
         self.timings.record(Phase::Release, releasing);
         Self::teardown(&mut inner);
 
-        let device_name = device.name.clone();
+        let track = describe_track(&source, &device);
         // Hoje inalcançável: `next_state(_, Load)` é catch-all `Ok` (ver `transitions.rs`), e
         // este `?` nunca dispara. Mas se `Load` um dia puder ser recusado nalgum estado, ele
         // dispararia *depois* de `teardown` já ter apagado a faixa anterior — exatamente o bug
@@ -505,20 +509,19 @@ impl Engine {
         inner.source = Some(source);
         inner.device = Some(device);
         inner.decision = Some(decision);
+        inner.track = Some(track.clone());
         inner.state = target;
 
         self.status.set_track(total_frames, file_format.sample_rate);
         self.status.set_state(target);
 
-        Ok(LoadedTrack {
-            sample_rate: file_format.sample_rate,
-            bit_depth: file_format.bit_depth(),
-            bitrate_kbps: file_format.bitrate_kbps(),
-            channels: file_format.channels,
-            codec,
-            device_name,
-            total_seconds: self.status.total_seconds(),
-        })
+        Ok(track)
+    }
+
+    /// A faixa carregada. O arquivo pode ser trocado no disco depois da carga, e o que toca é o que a
+    /// partida reabriu.
+    pub(crate) fn loaded_track(&self) -> Option<LoadedTrack> {
+        self.lock().track.clone()
     }
 
     pub(crate) fn append_tracks(&self, paths: Vec<String>) -> usize {
@@ -1192,16 +1195,24 @@ impl Engine {
         self.timings.record(Phase::Reopen, reopening);
         let file_format = source.format();
 
+        // Sempre com o arquivo que acabou de reabrir: ele pode ter sido trocado no disco desde a carga,
+        // e com a decisão antiga o decodificador converteria o rate dele em silêncio.
+        //
         // Depois de perder o device a negociação foi esquecida. Só um Play explícito chega aqui
         // assim, e é ele que escolhe o device padrão atual; a recusa dele é do device, não da
-        // faixa, que não pode ser marcada como falha por isso.
-        if inner.device.is_none() || inner.decision.is_none() {
-            let device = query_default_output_device().map_err(PlayFailure::Device)?;
-            let decision =
-                negotiate_on(&device, &file_format, mode).map_err(PlayFailure::Device)?;
-            inner.device = Some(device);
-            inner.decision = Some(decision);
-        }
+        // faixa, que não pode ser marcada como falha por isso. Com o device de antes, que já tinha
+        // aceitado a faixa, quem mudou foi o arquivo.
+        let (device, refused): (_, fn(String) -> PlayFailure) = match inner.device.clone() {
+            Some(device) => (device, PlayFailure::Track),
+            None => (
+                query_default_output_device().map_err(PlayFailure::Device)?,
+                PlayFailure::Device,
+            ),
+        };
+        let decision = negotiate_on(&device, &file_format, mode).map_err(refused)?;
+        inner.device = Some(device.clone());
+        inner.decision = Some(decision.clone());
+        inner.track = Some(describe_track(&source, &device));
 
         // Um volume pedido para outro device não vale neste: vira o teto. No compartilhado não
         // há teto, e o pedido só some: o volume fica o do sistema.
@@ -1224,17 +1235,6 @@ impl Engine {
         });
         // No compartilhado, o pedido explícito vale uma vez: aplicado, está consumido.
         let consumes_request = mode == OutputMode::Shared && inner.volume.is_some();
-
-        // Copiados para que `inner` fique livre: a sessão do compartilhado é gravada logo
-        // depois da aquisição, antes de qualquer outra falha poder acontecer.
-        let device = inner
-            .device
-            .clone()
-            .ok_or_else(|| PlayFailure::State("device não consultado".to_string()))?;
-        let decision = inner
-            .decision
-            .clone()
-            .ok_or_else(|| PlayFailure::State("formato não negociado".to_string()))?;
 
         let acquiring = Instant::now();
         // Registrados antes do acquire, para as esperas dele acordarem na notificação e nada
@@ -1580,6 +1580,7 @@ impl Engine {
     fn teardown(inner: &mut EngineInner) {
         inner.start_frame = 0;
         inner.source = None;
+        inner.track = None;
         inner.decision = None;
         inner.device = None;
         inner.client = None;
@@ -1661,6 +1662,23 @@ fn early_end(inner: &EngineInner) -> Option<String> {
     inner.playback.as_ref()?.early_end.get().cloned()
 }
 
+fn describe_track(source: &AudioSource, device: &OutputDevice) -> LoadedTrack {
+    let format = source.format();
+    LoadedTrack {
+        sample_rate: format.sample_rate,
+        bit_depth: format.bit_depth(),
+        bitrate_kbps: format.bitrate_kbps(),
+        channels: format.channels,
+        codec: source.codec_name().to_string(),
+        device_name: device.name.clone(),
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+        )]
+        total_seconds: source.total_frames() as f64 / format.sample_rate,
+    }
+}
+
 /// Onde a próxima partida começa. Só a faixa carregada guarda posição: tocar de novo depois do
 /// fim recomeça do zero.
 fn start_position(inner: &EngineInner) -> u64 {
@@ -1675,9 +1693,8 @@ fn volume_generation(watch: &WatchState) -> u64 {
     watch.generation(Watched::Volume) + watch.generation(Watched::Mute)
 }
 
-/// A negociação da carga e a do Play depois de perder o device são a mesma: a diferença é só
-/// como cada uma classifica a recusa. `Err` traz o motivo. No compartilhado o formato físico
-/// não é tocado, e só o atual entra.
+/// A negociação da carga e a da partida são a mesma: a diferença é só como cada uma classifica a
+/// recusa. `Err` traz o motivo. No compartilhado o formato físico não é tocado, e só o atual entra.
 fn negotiate_on(
     device: &OutputDevice,
     file_format: &format::FileFormat,

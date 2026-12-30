@@ -63,10 +63,16 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     var currentMode: OutputMode = .exclusive
     var modeFailure: Error?
 
-    private func track() -> TrackFormat {
-        TrackFormat(
-            sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, channels: 2,
-            codec: "flac", deviceName: "Fake", totalSeconds: 10)
+    // O formato do arquivo no disco. O teste o muda para trocar o arquivo depois da carga.
+    var fileFormat = TrackFormat(
+        sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, channels: 2,
+        codec: "flac", deviceName: "Fake", totalSeconds: 10)
+
+    private func track() -> TrackFormat { fileFormat }
+    func loadedTrack() -> TrackFormat? {
+        lock.lock()
+        defer { lock.unlock() }
+        return items.isEmpty ? nil : fileFormat
     }
     /// Como no engine, cada entrada nova ganha um id acima de todos os que já existem.
     private func newItem(_ path: String) -> QueueItem {

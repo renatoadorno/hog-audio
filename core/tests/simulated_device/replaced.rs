@@ -1,0 +1,170 @@
+//! O arquivo que muda no disco com a faixa já carregada: quem manda é o que a partida reabre.
+
+use std::sync::Arc;
+
+use hog_audio::api::{AudioPlayer, PlayerError};
+use hog_audio::output_mode::OutputMode;
+use hog_audio::transitions::PlayerState;
+
+use crate::device::{BLOCK, Device, Sample};
+use crate::hal;
+use crate::mac::{SimulatedMac, assert_whole};
+use crate::track::{Spec, Track};
+
+const FLOAT_FRAME: usize = 8;
+
+fn cd_track() -> Track {
+    Track::noise(Spec {
+        bits: 16,
+        ..Spec::stereo24(44_100, 5)
+    })
+}
+
+fn player_with(track: &Track) -> Arc<AudioPlayer> {
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    player
+}
+
+/// O que a linha técnica mostra da faixa.
+fn shown(player: &AudioPlayer) -> (f64, Option<u32>) {
+    let track = player.loaded_track().expect("há uma faixa carregada");
+    (track.sample_rate, track.bit_depth)
+}
+
+fn listen_to_end(mac: &SimulatedMac, player: &AudioPlayer) {
+    mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+}
+
+/// Com a negociação da carga, o decodificador converteria o rate da faixa nova sem avisar ninguém.
+#[test]
+fn o_arquivo_trocado_antes_do_play_toca_no_formato_novo() {
+    let track = cd_track();
+    let new = Track::noise(Spec::stereo24(96_000, 5));
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&track);
+
+    track.overwrite_file_with(&new);
+    assert_eq!(shown(&player), (44_100.0, Some(16)));
+    player.play().expect("deveria tocar");
+
+    assert_eq!(hal::settings().rate, 96_000.0);
+    assert_eq!(shown(&player), (96_000.0, Some(24)));
+    listen_to_end(&mac, &player);
+    assert_whole(&mac.heard(), &new.in_stereo(Sample::Float32));
+}
+
+#[test]
+fn o_arquivo_trocado_depois_do_fim_toca_de_novo_no_formato_novo() {
+    let track = cd_track();
+    let new = Track::noise(Spec::stereo24(96_000, 5));
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&track);
+    player.play().expect("deveria tocar");
+    listen_to_end(&mac, &player);
+    let start = mac.heard().len();
+
+    track.overwrite_file_with(&new);
+    player.play().expect("deveria tocar de novo");
+
+    assert_eq!(hal::settings().rate, 96_000.0);
+    assert_eq!(shown(&player), (96_000.0, Some(24)));
+    listen_to_end(&mac, &player);
+    assert_whole(&mac.heard()[start..], &new.in_stereo(Sample::Float32));
+}
+
+#[test]
+fn o_arquivo_trocado_antes_da_troca_de_modo_continua_no_formato_novo() {
+    const PLAYED: u32 = 10;
+    let track = cd_track();
+    let new = Track::noise(Spec::stereo24(96_000, 5));
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&track);
+    player.play().expect("deveria tocar");
+    mac.listen(PLAYED);
+    let start = mac.heard().len();
+
+    track.overwrite_file_with(&new);
+    player
+        .set_output_mode(OutputMode::Shared)
+        .expect("deveria trocar de modo");
+
+    assert_eq!(hal::settings().rate, 96_000.0);
+    assert_eq!(shown(&player), (96_000.0, Some(24)));
+    listen_to_end(&mac, &player);
+    let from = (PLAYED * BLOCK) as usize * FLOAT_FRAME;
+    assert_whole(
+        &mac.heard()[start..],
+        &new.in_stereo(Sample::Float32)[from..],
+    );
+}
+
+/// O device não mudou, e por isso a recusa é da faixa: ela fica marcada, como a que não carregou.
+#[test]
+fn o_arquivo_trocado_por_um_que_o_device_recusa_nao_toca_e_fica_marcado() {
+    let track = cd_track();
+    let new = Track::noise(Spec::stereo24(192_000, 5));
+    let _mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&track);
+
+    track.overwrite_file_with(&new);
+    let error = player.play().expect_err("o fone não toca 192 kHz");
+
+    let PlayerError::Load { message } = error else {
+        panic!("a recusa é da faixa: {error:?}");
+    };
+    assert!(message.contains("192000 Hz"), "{message}");
+    assert_eq!(player.queue_items()[0].failure, Some(message));
+    assert_eq!(hal::writes(), [], "o device nem foi tocado");
+}
+
+/// Pular para outra faixa abre o arquivo dela, solta o device e só então o reabre para tocar.
+#[test]
+fn o_arquivo_trocado_no_meio_da_navegacao_volta_com_o_formato_novo() {
+    let first = cd_track();
+    let second = Arc::new(cd_track());
+    let new = Track::noise(Spec::stereo24(96_000, 5));
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&first);
+    player.append_tracks(vec![second.path().to_string()]);
+    player.play().expect("deveria tocar");
+    mac.listen(1);
+
+    let replaced = Arc::clone(&second);
+    hal::when_hog_is_released(move || replaced.overwrite_file_with(&new));
+    let track = player.next_track().expect("deveria pular");
+
+    assert_eq!(hal::settings().rate, 96_000.0);
+    assert_eq!((track.sample_rate, track.bit_depth), (96_000.0, Some(24)));
+}
+
+/// Outro app tomou o device na hora de pular: a faixa nova já está na tela, e o formato da anterior não é o
+/// dela.
+#[test]
+fn a_faixa_que_perdeu_o_device_na_carga_nao_mostra_o_formato_da_anterior() {
+    let first = cd_track();
+    let second = Track::noise(Spec::stereo24(96_000, 5));
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&first);
+    player.append_tracks(vec![second.path().to_string()]);
+    player.play().expect("deveria tocar");
+    mac.listen(1);
+
+    hal::take_by_other_app();
+    player.next_track().expect_err("o device é de outro app");
+
+    assert_eq!(player.snapshot().current_index, Some(1));
+    assert!(player.loaded_track().is_none());
+}
+
+#[test]
+fn sem_faixa_carregada_nao_ha_formato() {
+    let track = cd_track();
+    let _mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&track);
+    assert!(player.loaded_track().is_some());
+
+    player.clear_queue().expect("deveria limpar a fila");
+
+    assert!(player.loaded_track().is_none());
+}

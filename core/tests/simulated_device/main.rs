@@ -13,5 +13,6 @@ mod hal;
 mod incomplete;
 mod isolation;
 mod mac;
+mod replaced;
 mod track;
 mod whole_track;

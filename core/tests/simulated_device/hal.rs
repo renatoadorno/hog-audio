@@ -64,7 +64,8 @@ struct World {
     devices: Vec<Device>,
     callbacks: Vec<Callback>,
     writes: Vec<Write>,
-    on_hog: Option<Box<dyn FnOnce() + Send>>,
+    /// O que corre logo depois da próxima escrita igual a esta.
+    after: Option<(Write, Box<dyn FnOnce() + Send>)>,
 }
 
 impl World {
@@ -107,16 +108,26 @@ pub(crate) fn install(devices: Vec<Device>) {
         devices,
         callbacks: Vec::new(),
         writes: Vec::new(),
-        on_hog: None,
+        after: None,
     });
 }
 
 /// Corre `action` quando o player tomar o device: o arquivo da faixa já está aberto, e ninguém leu
 /// música dele ainda.
 pub(crate) fn when_hog_is_taken(action: impl FnOnce() + Send + 'static) {
+    after(Write::TakeHog, action);
+}
+
+/// Corre `action` quando o player soltar o device: ao pular de faixa, o arquivo da nova já foi negociado,
+/// e a partida ainda vai reabri-lo.
+pub(crate) fn when_hog_is_released(action: impl FnOnce() + Send + 'static) {
+    after(Write::ReleaseHog, action);
+}
+
+fn after(write: Write, action: impl FnOnce() + Send + 'static) {
     let mut guard = world();
     let world = guard.as_mut().expect("o Mac simulado está instalado");
-    world.on_hog = Some(Box::new(action));
+    world.after = Some((write, Box::new(action)));
 }
 
 /// Sem um Mac instalado, toda chamada ao HAL é recusada.
@@ -246,9 +257,7 @@ fn write(object: AudioObjectID, request: &Request) -> Result<(), OSStatus> {
     };
     let result = device.write(request);
     world.writes.push(logged);
-    if logged == Write::TakeHog
-        && let Some(action) = world.on_hog.take()
-    {
+    if let Some((_, action)) = world.after.take_if(|(write, _)| *write == logged) {
         drop(guard);
         action();
     }
@@ -306,7 +315,7 @@ fn change_callbacks(
         devices,
         callbacks,
         writes,
-        on_hog: _,
+        after: _,
     }) = guard.as_mut()
     else {
         return BAD_OBJECT;
