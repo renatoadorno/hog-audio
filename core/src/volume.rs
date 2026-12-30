@@ -1,5 +1,5 @@
 //! Interpretação do volume pedido e regra do teto de segurança. Puro, sem Core Audio: a
-//! conversão entre porcentagem e decibéis depende da curva do amplificador e fica na camada
+//! conversão entre porcentagem e decibéis depende da curva do device e fica na camada
 //! que fala com o hardware, mas decidir o que foi pedido não precisa de device nenhum.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -100,7 +100,8 @@ pub fn parse_volume(text: &str) -> VolumeRequest {
         if decibels > 0.0 {
             return VolumeRequest::invalid(
                 VolumeUnit::Decibels,
-                "o amplificador atenua a partir de 0 dB; não há ganho acima disso".to_string(),
+                "o volume do device só atenua, a partir de 0 dB; não há ganho acima disso"
+                    .to_string(),
             );
         }
         return VolumeRequest::ok(VolumeUnit::Decibels, decibels);

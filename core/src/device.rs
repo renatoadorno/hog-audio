@@ -1067,7 +1067,7 @@ impl HoggedDevice {
         self.virtual_format_locked
     }
 
-    /// Converte pela curva do próprio amplificador. Só existe neste sentido: a conversão
+    /// Converte pela curva de volume do device. Só existe neste sentido: a conversão
     /// inversa publicada pelo HAL não corresponde ao que o device de fato aplica.
     pub fn decibels_to_scalar(&self, decibels: f64) -> Option<f32> {
         let address = property_address(kAudioDevicePropertyVolumeDecibelsToScalar, SCOPE_OUTPUT);
