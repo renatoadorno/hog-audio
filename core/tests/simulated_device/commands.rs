@@ -327,8 +327,42 @@ fn o_slider_mexido_antes_do_play_num_device_sem_volume_ajustavel_e_descartado() 
             rig.play(&track);
 
             assert_eq!(rig.engine.status().volume(), volume);
+            let warning = rig.engine.status().problem().expect("deveria avisar");
+            assert!(warning.contains("DAC simulado"), "{warning}");
         }
     }
+}
+
+/// Um device que sumiu não responde nada, nem se tem volume. O pedido é do ouvinte, e vale quando ele voltar: sem
+/// ele, a faixa sairia mais alta do que o slider mostra.
+#[test]
+fn o_volume_pedido_sobrevive_ao_device_que_sumiu_antes_do_play() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig.engine.set_volume(0.1).expect("deveria guardar");
+    hal::unplug();
+    rig.engine.play().expect_err("o device sumiu");
+
+    hal::plug_back();
+    rig.play(&track);
+
+    assert_eq!(hal::settings().volume, Some(0.1));
+}
+
+#[test]
+fn o_volume_pedido_no_instante_em_que_o_device_some_vale_na_volta() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+    rig.play(&track);
+    hal::unplug();
+    rig.engine.set_volume(0.1).expect_err("o device sumiu");
+    assert!(rig.engine.recover().is_some());
+
+    hal::plug_back();
+    rig.play(&track);
+
+    assert_eq!(hal::settings().volume, Some(0.1));
 }
 
 #[test]

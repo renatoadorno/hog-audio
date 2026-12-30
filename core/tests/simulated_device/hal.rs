@@ -141,12 +141,28 @@ fn after(write: Write, action: impl FnOnce() + Send + 'static) {
     world.after = Some((write, Box::new(action)));
 }
 
-/// Corre `action` quando o player conferir o volume que escreveu. É a última leitura do device antes da
+/// Corre `action` quando o player conferir o volume que escreveu. Vem depois do pré-buffer e antes da
 /// conferência do formato.
 pub(crate) fn when_volume_is_checked(action: impl FnOnce() + Send + 'static) {
     let mut guard = world();
     let world = guard.as_mut().expect("o Mac simulado está instalado");
     world.on_volume_check = Some(Box::new(action));
+}
+
+/// O ouvinte tira o device da tomada. O hog e os callbacks dele se perdem.
+pub(crate) fn unplug() {
+    lose_hog();
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    let device = &mut world.devices[0];
+    device.alive = false;
+    let gone = device.id;
+    world.callbacks.retain(|callback| callback.device != gone);
+}
+
+/// O mesmo device de volta, como estava.
+pub(crate) fn plug_back() {
+    turn(&[], |device| device.alive = true);
 }
 
 /// O device do ouvinte deixa de ter dono, como num reinício do `coreaudiod`.

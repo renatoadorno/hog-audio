@@ -20,7 +20,7 @@ use crate::device::{
     has_level_control, has_level_per_channel, has_mute_control, has_volume_control, live_balance,
     live_decibels, live_signals, process_name, query_default_output_device, without_mixing_flag,
 };
-use crate::device_watch::{WatchState, Watched};
+use crate::device_watch::{WatchState, Watched, is_alive};
 use crate::format::{self, Decision, Route, SampleRateRange};
 use crate::output_mode::OutputMode;
 use crate::playback::Playback;
@@ -220,6 +220,23 @@ impl RequestedVolume {
             source: VolumeSource::Listener,
         }
     }
+
+    /// Por que o pedido não serve a `device`. Pergunte com ele já tomado: um device que sumiu também responde
+    /// que não tem volume.
+    fn unfit_for(&self, device: &OutputDevice) -> Option<Unfit> {
+        if self.source == VolumeSource::Listener && !has_adjustable_volume(device.id) {
+            return Some(Unfit::NotAdjustable);
+        }
+        (!request_applies(self.uid.as_deref(), &device.uid)).then_some(Unfit::AskedElsewhere)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unfit {
+    /// O device não tem volume, ou só o ajusta no próprio aparelho.
+    NotAdjustable,
+    /// 80% num fone pode ser alto demais numa caixa.
+    AskedElsewhere,
 }
 
 struct EngineInner {
@@ -1114,7 +1131,7 @@ impl Engine {
 
     pub fn set_volume(&self, scalar: f32) -> Result<(), String> {
         let mut inner = self.lock();
-        // Guardado sempre, não só quando falta o device: se `hogged` está com o device na mão
+        // Guardado mesmo com o device na mão, e não só quando ele falta: se `hogged` está com ele
         // agora, a faixa pode terminar e a próxima aquisição começa chamando
         // `stop_and_release`, que restaura o volume pré-hog — sem este pedido persistido,
         // `apply_volume` rodaria com `inner.volume == None` e aplicaria só o teto sobre essa
@@ -1130,8 +1147,11 @@ impl Engine {
                 // confere na hora em vez de esperar 30 ms como a da aquisição. O slider chama
                 // isto a cada quadro do arrasto — ver `HoggedDevice::write_volume_now`.
                 if let Err(error) = hogged.set_volume_interactive(scalar) {
-                    // Guardado, o pedido que este device não cumpre recusaria toda partida seguinte.
-                    inner.volume = previous;
+                    // Guardado, o pedido que este device não cumpre recusaria toda partida seguinte. O do
+                    // device que sumiu continua valendo, para quando ele voltar.
+                    if is_alive(hogged.device_id()) {
+                        inner.volume = previous;
+                    }
                     return Err(error);
                 }
                 let current = hogged.read_volume().map(|(current, _)| current);
@@ -1336,32 +1356,6 @@ impl Engine {
         inner.decision = Some(decision.clone());
         inner.track = Some(describe_track(&source, &device));
 
-        let by_listener = inner
-            .volume
-            .as_ref()
-            .is_some_and(|requested| requested.source == VolumeSource::Listener);
-        if by_listener && !has_adjustable_volume(device.id) {
-            inner.volume = None;
-        }
-        // Um volume pedido para outro device não vale neste: vira o teto. No compartilhado não
-        // há teto, e o pedido só some: o volume fica o do sistema.
-        let volume_elsewhere = inner
-            .volume
-            .as_ref()
-            .is_some_and(|requested| !request_applies(requested.uid.as_deref(), &device.uid));
-        if volume_elsewhere {
-            inner.volume = None;
-        }
-        let volume_warning = (volume_elsewhere && mode == OutputMode::Exclusive).then(|| {
-            format!(
-                "a saída agora é {}: o volume pedido era para outro device e voltou ao teto de {:.0}%",
-                device.name,
-                inner.ceiling * 100.0
-            )
-        });
-        // No compartilhado, o pedido explícito vale uma vez: aplicado, está consumido.
-        let consumes_request = mode == OutputMode::Shared && inner.volume.is_some();
-
         let acquiring = Instant::now();
         // Registrados antes do acquire, para as esperas dele acordarem na notificação e nada
         // que mude depois passar despercebido. Falhar aqui não impede de tocar: sem listeners,
@@ -1405,7 +1399,31 @@ impl Engine {
         // publicação no `SharedStatus` fica para o fim da função — ver o comentário perto de
         // `self.status.set_volume` mais abaixo.
         let applying_volume = Instant::now();
-        let request = inner.volume.as_ref().map(|requested| &requested.request);
+        let unfit = inner
+            .volume
+            .as_ref()
+            .and_then(|requested| requested.unfit_for(&device));
+        let request = inner
+            .volume
+            .as_ref()
+            .filter(|_| unfit.is_none())
+            .map(|requested| &requested.request);
+        // No compartilhado, o pedido explícito vale uma vez: aplicado, está consumido. O que não serve a este
+        // device só é esquecido se a faixa tocar: numa partida que falha, o ouvinte não perde o que pediu.
+        let forgets_request = unfit.is_some() || mode == OutputMode::Shared;
+        let volume_warning = unfit.and_then(|reason| match (reason, mode) {
+            (Unfit::NotAdjustable, _) => Some(format!(
+                "o player não ajusta o volume de {}: vale o do próprio device",
+                device.name
+            )),
+            // No compartilhado não há teto: o volume fica o do sistema.
+            (Unfit::AskedElsewhere, OutputMode::Shared) => None,
+            (Unfit::AskedElsewhere, OutputMode::Exclusive) => Some(format!(
+                "a saída agora é {}: o volume pedido era para outro device e voltou ao teto de {:.0}%",
+                device.name,
+                inner.ceiling * 100.0
+            )),
+        });
         let volume_started = match mode {
             OutputMode::Exclusive => {
                 begin_apply_volume(&mut hogged, &device, request, inner.ceiling)
@@ -1622,7 +1640,7 @@ impl Engine {
             volume,
         };
         inner.volume_outcome = Some(outcome);
-        if consumes_request {
+        if forgets_request {
             inner.volume = None;
         }
         inner.origin_frame = from_frame;
