@@ -215,6 +215,7 @@ pub(crate) enum Fault {
     /// Cada canal tem volume, além do que é do device inteiro.
     VolumeAlsoPerChannel,
     MuteUnreadable,
+    DecibelsUnreadable,
     /// O device não avisa ninguém do que muda nele.
     ListenersRefused,
     /// `noErr`, e o volume continua o mesmo.
@@ -603,6 +604,7 @@ impl Device {
             .filter(|_| !self.has(Fault::VolumeUnreadable));
         let level = match selector {
             kAudioDevicePropertyVolumeScalar => volume,
+            kAudioDevicePropertyVolumeDecibels if self.has(Fault::DecibelsUnreadable) => None,
             kAudioDevicePropertyVolumeDecibels => volume.map(|scalar| -63.5 * (1.0 - scalar)),
             kAudioDevicePropertyStereoPan => self.balance,
             kAudioDevicePropertyMute => {

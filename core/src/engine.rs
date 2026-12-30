@@ -1082,7 +1082,9 @@ impl Engine {
                 let current = hogged.read_volume().map(|(current, _)| current);
                 let (device, shared) = (hogged.device_id(), hogged.is_shared());
                 self.status.set_volume(current.unwrap_or(scalar));
-                self.refresh_volume_level(device, current);
+                // O `read_volume` também falha se só os decibéis não se leem.
+                let level = current.or_else(|| self.probe.volume(device).0);
+                self.refresh_volume_level(device, level);
                 shared
             }
             None => {

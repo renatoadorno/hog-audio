@@ -322,6 +322,21 @@ fn o_volume_mexido_na_tela_muda_o_veredito_sem_esperar_o_poll() {
     assert_eq!(status.verdict(), Some(VOLUME_OF_HEADPHONES));
 }
 
+/// Os decibéis só servem ao relatório da CLI. Sem eles, o volume ainda se lê.
+#[test]
+fn o_device_que_nao_diz_os_decibeis_continua_com_veredito() {
+    let device = at_full_volume(Device::dac()).with_faults(&[Fault::DecibelsUnreadable]);
+    let rig = without_ceiling(device);
+    let status = rig.engine.status();
+    rig.play(&short_track());
+
+    rig.engine.set_volume(0.5).expect("deveria ajustar");
+    assert_eq!(status.verdict(), Some(unknown(Doubt::ExternalVolume)));
+
+    rig.engine.set_volume(1.0).expect("deveria ajustar");
+    assert_eq!(status.verdict(), Some(BitPerfect));
+}
+
 /// Sob suspeita, o pedido do slider fica guardado e não chega ao device. A tela já mostra 100%, mas o fone
 /// continua onde estava.
 #[test]
