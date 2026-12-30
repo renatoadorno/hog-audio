@@ -405,7 +405,8 @@ pub fn negotiate(file: &FileFormat, route: Route, caps: &DeviceCaps) -> Decision
     d.play = true;
     d.sample_rate = file.sample_rate;
     d.physical_format_index = best.index;
-    d.duplicate_mono_to_stereo = file.channels == 1 && best.channels >= 2;
+    // Com mais canais, o decodificador põe o mono só no primeiro.
+    d.duplicate_mono_to_stereo = file.channels == 1 && best.channels == 2;
     d.reason = format!(
         "{} Hz / {} bits {}",
         rate_text(file.sample_rate),
@@ -1164,15 +1165,18 @@ mod tests {
         }
     }
 
-    /// O mono sai igual em dois canais; no formato de um só, quem decide onde ele toca é o device.
+    /// O mono sai igual em dois canais. Num formato de um só, quem decide onde ele toca é o device; num de
+    /// oito, ele sai no primeiro.
     #[test]
     fn o_mono_so_e_duplicado_se_o_formato_escolhido_tiver_dois_canais() {
-        let caps = caps_at_96k(vec![with_channels(int_format(0, 96000.0, 24), 1)]);
+        for channels in [1, 2, 8] {
+            let caps = caps_at_96k(vec![with_channels(int_format(0, 96000.0, 24), channels)]);
 
-        let d = negotiate(&file(96000.0, 24, 1), &caps);
+            let d = negotiate(&file(96000.0, 24, 1), &caps);
 
-        assert!(d.play, "{}", d.reason);
-        assert!(!d.duplicate_mono_to_stereo);
+            assert!(d.play, "{}", d.reason);
+            assert_eq!(d.duplicate_mono_to_stereo, channels == 2, "{channels}");
+        }
     }
 
     #[test]
