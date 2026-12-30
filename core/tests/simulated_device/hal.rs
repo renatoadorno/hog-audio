@@ -8,7 +8,13 @@
 //! - ligar o device com um callback nulo dá certo e não chama ninguém (`AudioHardware.h`);
 //! - parar o device espera o callback que estiver correndo.
 //!
-//! O que ele supõe, por ser o pior caso: entre a ordem de parar e a parada, o device pede mais um bloco.
+//! O que ele supõe: entre a ordem de parar e a parada, o device pede mais um bloco, que ninguém ouve. É o
+//! pior caso da pausa, em que a música desse bloco se perderia.
+//!
+//! Na troca de modo tocando, o pior caso é outro, e daqui não se vê: o bloco soa e se repete, porque a
+//! posição foi lida antes de parar. Ler a posição só depois da parada também não serve: sem o bloco que
+//! ninguém ouviu, falta música. Nos dois casos serve o que a pausa faz: calar o callback, esperar o device
+//! tocar o que recebeu e só então ler a posição.
 //!
 //! O que ele não imita: fora esse bloco, o callback só corre ao mesmo tempo que um comando em
 //! `listen_during` e `listen_in_real_time`, e parar ou destruir o callback sempre dá certo.
