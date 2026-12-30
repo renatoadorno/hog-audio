@@ -51,7 +51,11 @@ public final class PlayerViewModel {
     private let outputModePreference: OutputModePreference
     private let loadEntry: @Sendable (String) async -> QueueEntryInfo
     @ObservationIgnored private var metadata: TrackMetadata?
-    @ObservationIgnored private var format: TrackFormat?
+    @ObservationIgnored private var format: TrackFormat? {
+        didSet { trackChanging = false }
+    }
+    /// Um comando está trocando a faixa: o core já pode responder pela nova, e `format` ainda é o da antiga.
+    @ObservationIgnored private var trackChanging = false
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var lastQueueVersion: UInt64?
     @ObservationIgnored private var advancing = false
@@ -166,8 +170,11 @@ public final class PlayerViewModel {
             lastQueueVersion = snapshot.queueVersion
             syncEntries()
         }
+        var shown = snapshot
+        // Sem isto, a linha técnica diria "AAC" e "bit-perfect" até o comando voltar.
+        if trackChanging { shown.verdict = nil }
         display = displayState(
-            snapshot: snapshot,
+            snapshot: shown,
             metadata: shownMetadata(for: snapshot.currentIndex),
             format: format
         )
@@ -429,6 +436,7 @@ public final class PlayerViewModel {
             guard !shuttingDown else { return }
             let steps = request.steps
             guard steps != 0 else { return }
+            trackChanging = true
             do {
                 let loaded = try await timed("navegação \(steps)", queuedAt: queuedAt) {
                     [player] in try player.navigate(steps: steps)
@@ -452,6 +460,7 @@ public final class PlayerViewModel {
             await previous?.value
             guard !shuttingDown else { return }
             let removedCurrent = currentItemID == id
+            trackChanging = removedCurrent
             do {
                 // Removida a atual, o engine já carregou quem assumiu a posição e devolve o
                 // formato dela.
@@ -507,6 +516,7 @@ public final class PlayerViewModel {
         queuedAt: ContinuousClock.Instant,
         _ select: @escaping @Sendable () throws -> TrackFormat
     ) async {
+        trackChanging = true
         do {
             let loaded = try await timed(command, queuedAt: queuedAt, select)
             apply(loaded: loaded)
@@ -598,6 +608,7 @@ public final class PlayerViewModel {
             }
             await previous?.value
             guard !shuttingDown else { return }
+            trackChanging = true
             do {
                 let advanced: TrackFormat? = try await timed("auto-avanço", queuedAt: queuedAt) {
                     [player] in try player.advance()

@@ -45,6 +45,8 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     var advances = 0
     var advanceDelay: TimeInterval = 0
     var selectionDelay: TimeInterval = 0
+    // Segura a seleção depois de a faixa nova já estar no snapshot, como no engine.
+    var selectionGate: DispatchSemaphore?
     // O relógio da faixa: é o que avança a cada tique do poll enquanto toca.
     var elapsed: Double = 0
     // A perda do device: o snapshot levanta a suspeita e o `recover` confirma, como no engine.
@@ -116,6 +118,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     }
     func selectTrack(index: UInt32) throws -> TrackFormat {
         if selectionDelay > 0 { Thread.sleep(forTimeInterval: selectionDelay) }
+        defer { selectionGate?.wait() }
         lock.lock()
         defer { lock.unlock() }
         guard Int(index) < items.count else { throw PlayerError.State(message: "índice inválido") }
@@ -747,6 +750,35 @@ private func headphonesVerdict(deviceVolume: Float?) -> Verdict {
     model.refresh()
 
     #expect(model.volume == 1)
+}
+
+/// O core já responde pela faixa nova, e o formato na tela ainda é o da antiga: juntos, diriam "AAC" e
+/// "bit-perfect" na mesma linha.
+@Test @MainActor func naTrocaDeFaixaOVereditoEsperaOFormatoDaFaixaNova() async {
+    let (model, fake) = playingWithVolume(1)
+    fake.fileFormat = TrackFormat(
+        sampleRate: 44100, bitDepth: nil, bitrateKbps: 339, channels: 2,
+        codec: "aac", deviceName: "Fake", totalSeconds: 10)
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    fake.fileFormat = TrackFormat(
+        sampleRate: 96000, bitDepth: 24, bitrateKbps: nil, channels: 2,
+        codec: "flac", deviceName: "Fake", totalSeconds: 10)
+
+    let gate = DispatchSemaphore(value: 0)
+    fake.selectionGate = gate
+    model.selectTrack(id: 2)
+    let troca = model.pendingCommand
+    while fake.currentIndex != 1 { await Task.yield() }
+    fake.state = .playing
+    fake.verdict = { _ in .bitPerfect }
+    model.refresh()
+    #expect(model.display.technicalLine == "44.1 kHz · AAC 339 kbps · hog ativo")
+    #expect(!model.display.outputModeHelp.contains("bit-perfect"))
+
+    gate.signal()
+    await troca?.value
+    #expect(model.display.technicalLine == "96 kHz · 24 bit · flac · hog ativo · bit-perfect")
 }
 
 @Test @MainActor func oMudoDoDeviceApareceNaTela() {
