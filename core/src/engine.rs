@@ -1928,7 +1928,7 @@ fn write_all_to_ring(playback: &Playback, stop: &AtomicBool, bytes: &[u8]) -> bo
     true
 }
 
-/// Modo bit-perfect: do decodificador para o ring, sem tocar em nenhum byte. `Err` quando a leitura
+/// Sem afinação: do decodificador para o ring, sem tocar em nenhum byte. `Err` quando a leitura
 /// falha no meio.
 fn produce_direct(
     source: &mut AudioSource,
