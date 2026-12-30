@@ -143,6 +143,10 @@ pub(crate) enum Fault {
     LatencyAbsurd,
     /// O device não tem margem de segurança, e por isso não a publica.
     NoSafetyOffset,
+    /// O device não diz o tamanho de bloco de sempre.
+    BlockUnreadable,
+    /// O device publica o maior bloco, e a leitura falha.
+    LargestBlockUnreadable,
 }
 
 /// O que a partida muda e a soltura tem de devolver.
@@ -310,6 +314,8 @@ impl Device {
     /// A propriedade existe, mesmo que a leitura dela falhe.
     pub(crate) fn publishes(&mut self, object: AudioObjectID, selector: u32) -> bool {
         selector == kAudioDevicePropertyVolumeScalar && self.has(Fault::VolumeUnreadable)
+            || selector == kAudioDevicePropertyUsesVariableBufferFrameSizes
+                && self.has(Fault::LargestBlockUnreadable)
             || self.read(object, selector).is_ok()
     }
 
@@ -394,7 +400,15 @@ impl Device {
                 self.settle_a_little();
                 Ok(self.settings.rate.to_ne_bytes().to_vec())
             }
+            kAudioDevicePropertyBufferFrameSize if self.has(Fault::BlockUnreadable) => {
+                Err(UNKNOWN_PROPERTY)
+            }
             kAudioDevicePropertyBufferFrameSize => Ok(BLOCK.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyUsesVariableBufferFrameSizes
+                if self.has(Fault::LargestBlockUnreadable) =>
+            {
+                Err(ILLEGAL_OPERATION)
+            }
             kAudioDevicePropertyUsesVariableBufferFrameSizes => {
                 let largest = self.largest_block.ok_or(UNKNOWN_PROPERTY)?;
                 Ok(largest.to_ne_bytes().to_vec())

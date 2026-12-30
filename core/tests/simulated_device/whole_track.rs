@@ -3,7 +3,7 @@
 use crate::device::{CallbackFormat, Device, Fault, Sample};
 use crate::hal;
 use crate::mac::{
-    BLOCK, Pace, Rig, assert_same, assert_whole, wait_for_full_ring, without_silence,
+    BLOCK, Pace, Rig, assert_only_silence_after, assert_same, assert_whole, wait_for_full_ring,
 };
 use crate::track::{Container, Spec, Track};
 
@@ -131,8 +131,7 @@ fn device_que_guarda_dois_segundos_toca_tudo_antes_de_parar() {
     rig.play(&track);
     rig.listen_to_end();
 
-    let music = track.in_stereo(Sample::Float32);
-    assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
+    assert_only_silence_after(&rig.mac.played(), &track.in_stereo(Sample::Float32));
 }
 
 /// Nesse device, o tamanho de bloco de sempre é o menor. O que ele pode guardar sem tocar é o maior.
@@ -144,25 +143,31 @@ fn no_device_de_bloco_variavel_o_fim_conta_o_maior_bloco() {
     rig.play(&track);
     rig.listen_to_end();
 
-    let music = track.in_stereo(Sample::Float32);
-    assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
+    assert_only_silence_after(&rig.mac.played(), &track.in_stereo(Sample::Float32));
 }
 
 /// Um dado que falta não apaga o que o device já disse: a folga fixa é menor do que o meio segundo que
-/// ele declara guardar.
+/// ele declara guardar. E sem saber o maior bloco, o menor não basta.
 #[test]
 fn uma_leitura_que_falha_nao_encurta_a_espera_do_fim() {
+    const HALF_A_SECOND: u32 = 44_100 / 2;
     let track = Track::noise(Spec::stereo24(44_100, 5));
-    let device = Device::headphones()
-        .with_latency(44_100 / 2)
-        .with_faults(&[Fault::NoSafetyOffset]);
-    let rig = Rig::with(device);
+    let slow = Device::headphones().with_latency(HALF_A_SECOND);
+    let variable = Device::headphones().with_largest_block(BLOCK * 2);
+    for device in [
+        slow.clone().with_faults(&[Fault::NoSafetyOffset]),
+        slow.with_largest_block(BLOCK * 2)
+            .with_faults(&[Fault::BlockUnreadable]),
+        variable.with_faults(&[Fault::LargestBlockUnreadable]),
+    ] {
+        eprintln!("{device:?}");
+        let rig = Rig::with(device);
 
-    rig.play(&track);
-    rig.listen_to_end();
+        rig.play(&track);
+        rig.listen_to_end();
 
-    let music = track.in_stereo(Sample::Float32);
-    assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
+        assert_only_silence_after(&rig.mac.played(), &track.in_stereo(Sample::Float32));
+    }
 }
 
 /// Um device que diz guardar horas de música não segura a faixa seguinte.

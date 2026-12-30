@@ -892,7 +892,7 @@ impl HoggedDevice {
         /// Acima disto o valor é absurdo: o device que guardasse horas nunca deixaria a faixa acabar.
         /// A folga é para uma saída sem fio, que pode guardar segundos (nenhuma foi medida). No fim da
         /// faixa quem conta é o callback, e a espera não trava nada; a pausa tem o prazo dela, em
-        /// `wait_for_drain`.
+        /// `drain_limit`.
         const MOST_SECONDS: f64 = 5.0;
         #[expect(
             clippy::cast_possible_truncation,
@@ -901,34 +901,32 @@ impl HoggedDevice {
         )]
         let frames_in = |seconds: f64| (self.stream_format.mSampleRate * seconds) as u64;
 
-        let read = |object, selector, scope| {
-            get_property::<u32>(object, &property_address(selector, scope)).map(u64::from)
+        let mut supposed = 0;
+        let mut read = |object, address: &AudioObjectPropertyAddress| {
+            if let Ok(frames) = get_property::<u32>(object, address) {
+                return u64::from(frames);
+            }
+            supposed = frames_in(UNKNOWN_SECONDS);
+            0
         };
 
         let (device, stream) = (self.device_id, self.stream_id);
-        let block = read(device, kAudioDevicePropertyBufferFrameSize, SCOPE_GLOBAL);
+        let block = property_address(kAudioDevicePropertyBufferFrameSize, SCOPE_GLOBAL);
+        let mut block = read(device, &block);
         // No device de bloco variável, o tamanho acima é o do menor bloco, e este, o do maior
         // (`AudioHardware.h`). Os outros não o publicam, e isso não é falha de leitura.
-        let largest_block = read(
-            device,
-            kAudioDevicePropertyUsesVariableBufferFrameSizes,
-            SCOPE_GLOBAL,
-        )
-        .unwrap_or(0);
-
-        let mut known = 0;
-        let mut supposed = 0;
-        for frames in [
-            block.map(|block| block.max(largest_block)),
-            read(device, kAudioDevicePropertySafetyOffset, SCOPE_OUTPUT),
-            read(device, kAudioDevicePropertyLatency, SCOPE_OUTPUT),
-            read(stream, kAudioStreamPropertyLatency, SCOPE_GLOBAL),
-        ] {
-            match frames {
-                Ok(frames) => known += frames,
-                Err(_) => supposed = frames_in(UNKNOWN_SECONDS),
-            }
+        let largest = kAudioDevicePropertyUsesVariableBufferFrameSizes;
+        let largest = property_address(largest, SCOPE_GLOBAL);
+        if has_property(device, &largest) {
+            block = block.max(read(device, &largest));
         }
+        let safety = property_address(kAudioDevicePropertySafetyOffset, SCOPE_OUTPUT);
+        let device_latency = property_address(kAudioDevicePropertyLatency, SCOPE_OUTPUT);
+        let stream_latency = property_address(kAudioStreamPropertyLatency, SCOPE_GLOBAL);
+        let known = block
+            + read(device, &safety)
+            + read(device, &device_latency)
+            + read(stream, &stream_latency);
         known.max(supposed).min(frames_in(MOST_SECONDS))
     }
 
