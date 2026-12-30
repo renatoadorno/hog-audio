@@ -1,6 +1,7 @@
 //! As faixas dos testes. O teste sorteia as amostras, grava o WAV à mão e sabe, sem decodificar nada,
 //! os bytes que o device tem de receber.
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -179,7 +180,14 @@ impl Track {
         )]
         let at = (bytes.len() as f64 * part) as usize;
         damage(&mut bytes, at);
-        std::fs::write(&self.path, bytes).expect("gravar a faixa danificada");
+        // Sem esvaziar o arquivo antes, como faria o `fs::write`: a produtora pode estar lendo dele.
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&self.path)
+            .expect("abrir a faixa para danificar");
+        file.write_all(&bytes).expect("gravar a faixa danificada");
+        file.set_len(bytes.len() as u64)
+            .expect("encurtar a faixa danificada");
     }
 
     /// Zera a duração que o FLAC declara, como faz quem o grava sem saber quando vai acabar.
