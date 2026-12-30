@@ -372,6 +372,7 @@ pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
             },
             bits_per_channel: f.mBitsPerChannel,
             channels: f.mChannelsPerFrame,
+            mixable: f.mFormatFlags & kAudioFormatFlagIsNonMixable == 0,
             // Formatos de faixa contínua trazem mSampleRate zerado e a faixa aqui. Colapsá-la
             // no mínimo faria o device recusar toda taxa válida que não fosse o extremo.
             sample_rate_minimum: ranged.mSampleRateRange.mMinimum,

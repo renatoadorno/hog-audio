@@ -21,8 +21,22 @@ pub struct PhysicalFormatDesc {
     pub sample_type: SampleType,
     pub bits_per_channel: u32,
     pub channels: u32,
+    /// Num formato misturável o HAL põe o mixer na frente, e o callback recebe float32. Nos outros, o
+    /// callback recebe o próprio formato físico.
+    pub mixable: bool,
     pub sample_rate_minimum: f64,
     pub sample_rate_maximum: f64,
+}
+
+impl PhysicalFormatDesc {
+    /// O tipo da amostra que o callback vai receber, e os bits dela.
+    fn callback_sample(&self) -> (SampleType, u32) {
+        if self.mixable {
+            (SampleType::Float, FLOAT32_BITS)
+        } else {
+            (self.sample_type, self.bits_per_channel)
+        }
+    }
 }
 
 /// Devices podem publicar rates discretos (minimum == maximum) ou faixas contínuas.
@@ -217,6 +231,8 @@ enum Obstacle {
     Rate,
     Channels,
     Bits,
+    /// Guarda a faixa, mas o callback receberia uma amostra que não ocupa bytes inteiros.
+    CallbackLayout,
 }
 
 fn obstacle(fmt: &PhysicalFormatDesc, file: &FileFormat) -> Option<Obstacle> {
@@ -229,17 +245,35 @@ fn obstacle(fmt: &PhysicalFormatDesc, file: &FileFormat) -> Option<Obstacle> {
     if !preserves_every_bit(fmt.sample_type, fmt.bits_per_channel, file.resolution) {
         return Some(Obstacle::Bits);
     }
+    let (_, bits) = fmt.callback_sample();
+    if !fills_whole_bytes(bits) {
+        return Some(Obstacle::CallbackLayout);
+    }
     None
+}
+
+/// Fora disso o lugar da amostra no container fica ambíguo, e o palpite errado vira ruído.
+fn fills_whole_bytes(bits: u32) -> bool {
+    bits.is_multiple_of(8)
 }
 
 /// Por que nenhum formato do device serve. `obstacles` traz o de cada um.
 fn refusal(file: &FileFormat, obstacles: &[Obstacle]) -> String {
     let rate = rate_text(file.sample_rate);
     let channels = file.channels;
-    if obstacles.iter().max() == Some(&Obstacle::Channels) {
-        return format!(
-            "nenhum formato físico do device em {rate} Hz leva os {channels} canais do arquivo"
-        );
+    match obstacles.iter().max() {
+        Some(Obstacle::Channels) => {
+            return format!(
+                "nenhum formato físico do device em {rate} Hz leva os {channels} canais do arquivo"
+            );
+        }
+        Some(Obstacle::CallbackLayout) => {
+            return format!(
+                "o formato físico do device em {rate} Hz que serviria à faixa não tem bits múltiplos de \
+                 8, e o player não sabe entregar nele"
+            );
+        }
+        None | Some(Obstacle::Rate | Obstacle::Bits) => {}
     }
     // Um formato com menos canais pode ter os bits que faltaram nos outros.
     let place = if obstacles.contains(&Obstacle::Channels) {
@@ -491,7 +525,7 @@ pub fn validate_interleaved_format(
     if bytes_per_frame == 0 {
         return fail("formato sem tamanho de frame".to_string());
     }
-    if !bits_per_channel.is_multiple_of(8) {
+    if !fills_whole_bytes(bits_per_channel) {
         return fail(format!(
             "profundidade de {bits_per_channel} bits não é múltipla de 8; o layout no buffer seria ambíguo"
         ));
@@ -533,6 +567,7 @@ mod tests {
             sample_type: SampleType::Integer,
             bits_per_channel: bits,
             channels: 2,
+            mixable: true,
             sample_rate_minimum: 0.0,
             sample_rate_maximum: 0.0,
         }
@@ -545,8 +580,16 @@ mod tests {
             sample_type: SampleType::Float,
             bits_per_channel: 32,
             channels: 2,
+            mixable: true,
             sample_rate_minimum: 0.0,
             sample_rate_maximum: 0.0,
+        }
+    }
+
+    fn non_mixable(format: PhysicalFormatDesc) -> PhysicalFormatDesc {
+        PhysicalFormatDesc {
+            mixable: false,
+            ..format
         }
     }
 
@@ -855,6 +898,33 @@ mod tests {
 
         assert!(!d.play);
         assert_eq!(d.reason, "arquivo tem 6 canais; o device oferece 2");
+    }
+
+    /// Com o callback em float32 quem converte para os 20 bits é o HAL, e a conta é exata.
+    #[test]
+    fn os_20_bits_so_servem_num_formato_misturavel() {
+        let twenty = int_format(0, 96000.0, 20);
+        let twenty_four = non_mixable(int_format(1, 96000.0, 24));
+        for bits in [16, 20] {
+            let track = file(96000.0, bits, 2);
+            for (formats, index) in [
+                (vec![twenty, twenty_four], 0),
+                (vec![non_mixable(twenty), twenty_four], 1),
+            ] {
+                let d = negotiate(&track, &caps_at_96k(formats));
+
+                assert!(d.play, "{}", d.reason);
+                assert_eq!(d.physical_format_index, index);
+            }
+
+            let refused = negotiate(&track, &caps_at_96k(vec![non_mixable(twenty)]));
+            assert!(!refused.play);
+            assert!(
+                refused.reason.contains("não tem bits múltiplos de 8"),
+                "{}",
+                refused.reason
+            );
+        }
     }
 
     fn with_channels(format: PhysicalFormatDesc, channels: u32) -> PhysicalFormatDesc {

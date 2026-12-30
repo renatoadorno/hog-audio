@@ -24,6 +24,16 @@ fn plays_in(device: Device, track: &Track, chosen: Layout) -> Rig {
     rig
 }
 
+/// A recusa vem na carga, antes de alguém mexer no device.
+fn load_is_refused(device: Device, track: &Track, reason: &str) {
+    let rig = Rig::with(device);
+
+    let refused = rig.engine.load(track.path());
+
+    assert_eq!(refused.expect_err("nenhum formato serve"), reason);
+    assert_eq!(hal::writes(), []);
+}
+
 fn track_16() -> Track {
     Track::noise(Spec {
         bits: 16,
@@ -95,6 +105,33 @@ fn os_20_bits_de_um_formato_misturavel_servem_a_uma_faixa_de_16() {
     let rig = plays_in(dac_with(&[twenty]), &track, twenty);
 
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+}
+
+/// Num formato não misturável o callback recebe os próprios 20 bits, que o player não sabe entregar.
+#[test]
+fn os_20_bits_que_a_partida_recusaria_nao_sao_escolhidos() {
+    let track = track_16();
+    let twenty = Layout::non_mixable(Sample::Int20In32);
+    for other in [
+        Layout::non_mixable(Sample::Int24),
+        Layout::mixable(Sample::Int20In32),
+    ] {
+        let rig = plays_in(dac_with(&[twenty, other]), &track, other);
+
+        let delivered = if other.sample == Sample::Int24 {
+            Sample::Int24
+        } else {
+            Sample::Float32
+        };
+        assert_whole(&rig.mac.heard(), &track.in_stereo(delivered));
+    }
+
+    load_is_refused(
+        dac_with(&[twenty]),
+        &track,
+        "o formato físico do device em 48000 Hz que serviria à faixa não tem bits múltiplos de 8, e o \
+         player não sabe entregar nele",
+    );
 }
 
 /// As duas variantes guardam os 24 bits. Entre iguais vale a ordem do device.
