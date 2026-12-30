@@ -12,6 +12,9 @@
     )
 )]
 
+// O engine já chama este crate pelo nome de fora, para mudar de crate sem ser editado.
+extern crate self as audio_hal;
+
 // As regras moram no `audio-domain`, e quem está neste crate as alcança como se fossem dele.
 pub use audio_domain::{
     bit_perfect, format, output_mode, queue, recovery, requested_volume, status, transitions,

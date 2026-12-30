@@ -6,8 +6,8 @@
 //! exatamente o defeito que um teste não pode ter.
 //!
 //! Fica na biblioteca, e não sob `#[cfg(test)]`, porque o teste de integração
-//! (`tests/volume_latency.rs`) não enxerga o que é compilado só para os testes internos — e
-//! uma política que não alcança todos os testes não é uma política.
+//! (`tests/volume_latency.rs`, no `audio-engine`) não enxerga o que é compilado só para os testes
+//! internos — e uma política que não alcança todos os testes não é uma política.
 
 /// Caminho de uma fixture a partir da pasta do crate, que é de onde o `cargo test` roda. Todo crate fica em
 /// `core/crates/`, então o mesmo caminho serve a qualquer um.

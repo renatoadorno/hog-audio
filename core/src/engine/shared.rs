@@ -2,13 +2,13 @@
 //! exclusivo, com outra aquisição, outra soltura, outro volume e outro veredito. A perda do
 //! device aqui pausa na mesma posição, em vez de parar.
 
-use coreaudio_sys::AudioObjectID;
+use audio_hal::ffi::AudioObjectID;
 
 use super::{Engine, EngineInner, PlayFailure, VolumeOutcome, VolumeStart, begin_explicit_volume};
-use crate::device::{HoggedDevice, OutputDevice, process_name};
-use crate::recovery::{Problem, describe_shared};
-use crate::transitions::{Command, PlayerState, next_state};
-use crate::volume::VolumeRequest;
+use audio_domain::recovery::{Problem, describe_shared};
+use audio_domain::transitions::{Command, PlayerState, next_state};
+use audio_domain::volume::VolumeRequest;
+use audio_hal::device::{HoggedDevice, OutputDevice, process_name};
 
 /// O rate do device antes do player, lido na primeira aquisição no compartilhado, e o que o
 /// player pôs por último. A soltura final compara os dois com o device ao vivo.
@@ -57,7 +57,7 @@ impl Engine {
         let Some(session) = inner.shared_session.take() else {
             return Ok(());
         };
-        crate::device::restore_shared_rate(
+        audio_hal::device::restore_shared_rate(
             session.device,
             session.original_rate,
             session.imposed_rate,
@@ -268,9 +268,9 @@ mod tests {
 
     use super::super::testing::*;
     use super::super::{Engine, LoadFailure};
-    use crate::device_watch::Watched;
-    use crate::recovery::LiveSignals;
-    use crate::transitions::PlayerState;
+    use audio_domain::recovery::LiveSignals;
+    use audio_domain::transitions::PlayerState;
+    use audio_hal::device_watch::Watched;
 
     #[test]
     fn rate_trocado_por_fora_pausa_sem_soltar_o_device() {
@@ -427,7 +427,7 @@ mod tests {
             ..shared_signals()
         });
 
-        let resultado = engine.load_classified(&crate::fixtures::path("t96_24.flac"));
+        let resultado = engine.load_classified(&audio_hal::fixtures::path("t96_24.flac"));
 
         assert!(matches!(resultado, Err(LoadFailure::DeviceLost(_))));
         assert!(!engine.holds_device_for_test());
@@ -440,7 +440,7 @@ mod tests {
         );
         assert_eq!(
             engine.loaded_path_for_test(),
-            Some(crate::fixtures::path("t96_24.flac"))
+            Some(audio_hal::fixtures::path("t96_24.flac"))
         );
     }
 
@@ -633,13 +633,13 @@ mod tests {
         assert_eq!(engine.lock().start_frame, ORIGIN + DELIVERED);
     }
 
-    fn loud_device() -> crate::device::OutputDevice {
-        crate::device::OutputDevice {
-            id: coreaudio_sys::kAudioObjectUnknown,
-            stream_id: coreaudio_sys::kAudioObjectUnknown,
+    fn loud_device() -> audio_hal::device::OutputDevice {
+        audio_hal::device::OutputDevice {
+            id: audio_hal::ffi::kAudioObjectUnknown,
+            stream_id: audio_hal::ffi::kAudioObjectUnknown,
             name: "caixas".to_string(),
             uid: "caixas".to_string(),
-            caps: crate::format::DeviceCaps::default(),
+            caps: audio_domain::format::DeviceCaps::default(),
             physical_formats: Vec::new(),
             nominal_rate: 44_100.0,
             volume: 0.9,
@@ -653,7 +653,7 @@ mod tests {
     #[test]
     fn sem_pedido_o_compartilhado_nao_escreve_volume_nem_aplica_o_teto() {
         let device = loud_device();
-        let mut held = crate::device::HoggedDevice::new();
+        let mut held = audio_hal::device::HoggedDevice::new();
 
         let inicio = super::begin_apply_shared_volume(&mut held, &device, None)
             .expect("sem pedido, nada é escrito");
@@ -663,7 +663,7 @@ mod tests {
         };
         assert_eq!(outcome.scalar, 0.9, "fica o volume do sistema");
         assert!(!outcome.lowered_by_ceiling);
-        let pedido = crate::volume::parse_volume("20");
+        let pedido = audio_domain::volume::parse_volume("20");
         assert!(
             super::begin_apply_shared_volume(&mut held, &device, Some(&pedido)).is_err(),
             "com pedido, o compartilhado escreve"
@@ -672,11 +672,11 @@ mod tests {
 
     /// O rate do device agora, lido direto do HAL.
     fn device_rate(device: u32) -> f64 {
-        crate::ffi::get_property::<f64>(
+        audio_hal::ffi::get_property::<f64>(
             device,
-            &crate::ffi::property_address(
-                coreaudio_sys::kAudioDevicePropertyNominalSampleRate,
-                coreaudio_sys::kAudioObjectPropertyScopeGlobal,
+            &audio_hal::ffi::property_address(
+                audio_hal::ffi::kAudioDevicePropertyNominalSampleRate,
+                audio_hal::ffi::kAudioObjectPropertyScopeGlobal,
             ),
         )
         .expect("ler o rate do device")
@@ -689,18 +689,18 @@ mod tests {
     /// Uma faixa cujo rate é diferente do atual, para a troca de rate acontecer de verdade.
     fn track_at_other_rate(current_rate: f64) -> (String, f64) {
         if same_rate(current_rate, 44_100.0) {
-            (crate::fixtures::path("t96_24.flac"), 96_000.0)
+            (audio_hal::fixtures::path("t96_24.flac"), 96_000.0)
         } else {
-            (crate::fixtures::path("t44_16.flac"), 44_100.0)
+            (audio_hal::fixtures::path("t44_16.flac"), 44_100.0)
         }
     }
 
     fn playing_shared() -> (Engine, u32, f64, f64) {
-        let device = crate::device::query_default_output_device().expect("device");
+        let device = audio_hal::device::query_default_output_device().expect("device");
         let (track, track_rate) = track_at_other_rate(device.nominal_rate);
         let engine = Engine::new();
         engine
-            .set_output_mode(crate::output_mode::OutputMode::Shared)
+            .set_output_mode(audio_domain::output_mode::OutputMode::Shared)
             .expect("sem device, só registra");
         engine.load(&track).expect("deveria carregar");
         engine.play().expect("deveria tocar no compartilhado");
@@ -710,12 +710,12 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; troca o rate dele por alguns segundos"]
     fn no_compartilhado_o_hog_fica_sem_dono_e_o_rate_e_o_da_faixa() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         let (engine, device, rate_original, rate_da_faixa) = playing_shared();
         std::thread::sleep(std::time::Duration::from_millis(300));
 
         assert_eq!(
-            crate::device::hog_owner(device),
+            audio_hal::device::hog_owner(device),
             Some(-1),
             "ninguém tem o hog"
         );
@@ -736,17 +736,17 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; troca o rate dele por alguns segundos"]
     fn a_soltura_final_nao_devolve_o_rate_que_outro_app_trocou() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         let (engine, device, rate_original, rate_da_faixa) = playing_shared();
         let rate_de_outro = [48_000.0, 88_200.0]
             .into_iter()
             .find(|&rate| !same_rate(rate, rate_original) && !same_rate(rate, rate_da_faixa))
             .expect("um terceiro rate");
-        let endereco = crate::ffi::property_address(
-            coreaudio_sys::kAudioDevicePropertyNominalSampleRate,
-            coreaudio_sys::kAudioObjectPropertyScopeGlobal,
+        let endereco = audio_hal::ffi::property_address(
+            audio_hal::ffi::kAudioDevicePropertyNominalSampleRate,
+            audio_hal::ffi::kAudioObjectPropertyScopeGlobal,
         );
-        crate::ffi::set_property(device, &endereco, &rate_de_outro);
+        audio_hal::ffi::set_property(device, &endereco, &rate_de_outro);
         std::thread::sleep(std::time::Duration::from_millis(500));
 
         engine
@@ -754,7 +754,7 @@ mod tests {
             .expect("a soltura final não deveria falhar");
         let depois = device_rate(device);
 
-        crate::ffi::set_property(device, &endereco, &rate_original);
+        audio_hal::ffi::set_property(device, &endereco, &rate_original);
         std::thread::sleep(std::time::Duration::from_millis(500));
         assert!(
             same_rate(depois, rate_de_outro),

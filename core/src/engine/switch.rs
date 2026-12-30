@@ -3,9 +3,9 @@
 //! novo. A troca nunca muda o volume que se ouve.
 
 use super::{Engine, EngineInner, RequestedVolume};
-use crate::device::HoggedDevice;
-use crate::output_mode::OutputMode;
-use crate::transitions::PlayerState;
+use audio_domain::output_mode::OutputMode;
+use audio_domain::transitions::PlayerState;
+use audio_hal::device::HoggedDevice;
 
 impl Engine {
     /// Escolhe o modo e troca na hora. `Err` quando o modo novo recusou a faixa que tocava: o
@@ -120,7 +120,7 @@ mod tests {
 
     use super::super::testing::*;
     use super::super::{Engine, PlayerState};
-    use crate::output_mode::OutputMode;
+    use audio_domain::output_mode::OutputMode;
 
     const OTHER_OUTPUT: u32 = 77;
 
@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn carregado_o_modo_novo_vale_no_proximo_play() {
         let engine = Engine::new();
-        engine.load_without_device_for_test(&crate::fixtures::path("t44_16.flac"));
+        engine.load_without_device_for_test(&audio_hal::fixtures::path("t44_16.flac"));
 
         engine
             .set_output_mode(OutputMode::Shared)
@@ -255,11 +255,11 @@ mod tests {
     }
 
     fn device_volume(device: u32) -> f32 {
-        crate::ffi::get_property::<f32>(
+        audio_hal::ffi::get_property::<f32>(
             device,
-            &crate::ffi::property_address(
-                coreaudio_sys::kAudioDevicePropertyVolumeScalar,
-                coreaudio_sys::kAudioObjectPropertyScopeOutput,
+            &audio_hal::ffi::property_address(
+                audio_hal::ffi::kAudioDevicePropertyVolumeScalar,
+                audio_hal::ffi::kAudioObjectPropertyScopeOutput,
             ),
         )
         .expect("ler o volume do device")
@@ -295,16 +295,16 @@ mod tests {
     #[test]
     #[ignore = "toma o device em exclusivo por um instante, sem som; mede a volta da saída padrão"]
     fn a_saida_padrao_volta_ao_device_depois_de_soltar_o_hog() {
-        use crate::device::{
+        use audio_hal::device::{
             DEFAULT_OUTPUT_RETURN_LIMIT, query_default_output_device, wait_for_default_output,
         };
         use std::time::{Duration, Instant};
-        crate::device::testing::wait_for_settled_output();
-        let watch = crate::device_watch::default_output_watch().expect("deveria registrar");
+        audio_hal::device::testing::wait_for_settled_output();
+        let watch = audio_hal::device_watch::default_output_watch().expect("deveria registrar");
         let device = query_default_output_device().expect("device");
         let engine = Engine::new();
         engine
-            .load(&crate::fixtures::path("t44_16.flac"))
+            .load(&audio_hal::fixtures::path("t44_16.flac"))
             .expect("deveria carregar");
         engine.start_offline().expect("deveria tomar o device");
         let desviada = query_default_output_device().map(|device| device.id).ok();
@@ -330,8 +330,8 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toca e troca de modo duas vezes"]
     fn trocar_de_modo_tocando_mantem_o_device_a_posicao_e_o_volume() {
-        crate::device::testing::wait_for_settled_output();
-        let device = crate::device::query_default_output_device().expect("device");
+        audio_hal::device::testing::wait_for_settled_output();
+        let device = audio_hal::device::query_default_output_device().expect("device");
         if device.volume < 0.0 {
             eprintln!("pulando: device sem controle de volume");
             return;
@@ -339,21 +339,25 @@ mod tests {
         let me = std::process::id().cast_signed();
         let engine = Engine::new();
         engine
-            .load(&crate::fixtures::path("t44_longo.flac"))
+            .load(&audio_hal::fixtures::path("t44_longo.flac"))
             .expect("deveria carregar");
         engine.play().expect("deveria tocar no exclusivo");
         std::thread::sleep(std::time::Duration::from_millis(400));
         let volume = device_volume(device.id);
-        assert_eq!(crate::device::hog_owner(device.id), Some(me));
+        assert_eq!(audio_hal::device::hog_owner(device.id), Some(me));
 
         switch_and_check(&engine, OutputMode::Shared, device.id, volume);
-        assert_eq!(crate::device::hog_owner(device.id), Some(-1), "o hog saiu");
+        assert_eq!(
+            audio_hal::device::hog_owner(device.id),
+            Some(-1),
+            "o hog saiu"
+        );
         assert!(!engine.status().hog_held());
         std::thread::sleep(std::time::Duration::from_millis(400));
 
         switch_and_check(&engine, OutputMode::Exclusive, device.id, volume);
         assert_eq!(
-            crate::device::hog_owner(device.id),
+            audio_hal::device::hog_owner(device.id),
             Some(me),
             "o hog voltou"
         );
@@ -361,11 +365,11 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(400));
 
         let fechou = engine.shutdown();
-        let endereco = crate::ffi::property_address(
-            coreaudio_sys::kAudioDevicePropertyVolumeScalar,
-            coreaudio_sys::kAudioObjectPropertyScopeOutput,
+        let endereco = audio_hal::ffi::property_address(
+            audio_hal::ffi::kAudioDevicePropertyVolumeScalar,
+            audio_hal::ffi::kAudioObjectPropertyScopeOutput,
         );
-        crate::ffi::set_property(device.id, &endereco, &device.volume);
+        audio_hal::ffi::set_property(device.id, &endereco, &device.volume);
         fechou.expect("a soltura final deveria funcionar");
     }
 

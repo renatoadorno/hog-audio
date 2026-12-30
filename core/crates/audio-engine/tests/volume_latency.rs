@@ -9,8 +9,8 @@
 #![cfg(test)]
 #![expect(clippy::cast_precision_loss, reason = "são 20 pedidos")]
 
+use audio_engine::engine::Engine;
 use audio_hal::device::settled_default_output;
-use audio_hal::engine::Engine;
 use audio_hal::fixtures;
 use std::time::Instant;
 

@@ -7,34 +7,33 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use coreaudio_sys::{AudioObjectID, AudioStreamBasicDescription};
+use audio_domain::tuning::curve::Curve;
+use audio_domain::tuning::design::{DEFAULT_TAPS, design};
+use audio_domain::tuning::process::Processor;
+use audio_domain::tuning::quantize::{OutputFormat, Quantizer};
 
-use crate::tuning::curve::Curve;
-use crate::tuning::design::{DEFAULT_TAPS, design};
-use crate::tuning::process::Processor;
-use crate::tuning::quantize::{OutputFormat, Quantizer};
-
-use crate::bit_perfect::{SoundPath, VolumeLevel, is_full};
-use crate::device::{
+use crate::timings::{Phase, PhaseTimings, TimingLog};
+use audio_domain::bit_perfect::{SoundPath, VolumeLevel, is_full};
+use audio_domain::format::{self, Decision, Route, SampleRateRange};
+use audio_domain::output_mode::OutputMode;
+use audio_domain::queue::TrackFailure;
+use audio_domain::recovery::{LiveSignals, Problem, describe, shared_verdict, verdict};
+use audio_domain::requested_volume::{
+    self, RequestedVolume, Target, VolumeAccess, VolumeAnswer, may_adopt,
+};
+use audio_domain::status::SharedStatus;
+use audio_domain::transitions::{Command, PlayerState, next_state};
+use audio_domain::volume::{VolumeRequest, VolumeUnit, apply_ceiling};
+use audio_hal::device::{
     HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_adjustable_volume,
     has_level_control, has_level_per_channel, has_mute_control, has_volume_control, live_balance,
     live_decibels, live_signals, live_volume, process_name, query_default_output_device,
     without_mixing_flag,
 };
-use crate::device_watch::{WatchState, Watched, is_alive};
-use crate::format::{self, Decision, Route, SampleRateRange};
-use crate::output_mode::OutputMode;
-use crate::playback::Playback;
-use crate::queue::TrackFailure;
-use crate::recovery::{LiveSignals, Problem, describe, shared_verdict, verdict};
-use crate::requested_volume::{
-    self, RequestedVolume, Target, VolumeAccess, VolumeAnswer, may_adopt,
-};
-use crate::source::{AudioSource, fits_in_track};
-use crate::status::SharedStatus;
-use crate::timings::{Phase, PhaseTimings, TimingLog};
-use crate::transitions::{Command, PlayerState, next_state};
-use crate::volume::{VolumeRequest, VolumeUnit, apply_ceiling};
+use audio_hal::device_watch::{WatchState, Watched, is_alive};
+use audio_hal::ffi::{AudioObjectID, AudioStreamBasicDescription};
+use audio_hal::playback::Playback;
+use audio_hal::source::{AudioSource, fits_in_track};
 
 mod shared;
 mod switch;
@@ -170,18 +169,18 @@ impl DeviceProbe for HalProbe {
         let watch = self.default_output_watch();
         if let Some(device) = returning_to {
             // Se ela não voltar no prazo, fica a que o usuário escolheu.
-            crate::device::wait_for_default_output(
+            audio_hal::device::wait_for_default_output(
                 device,
                 watch.as_deref(),
-                crate::device::DEFAULT_OUTPUT_RETURN_LIMIT,
+                audio_hal::device::DEFAULT_OUTPUT_RETURN_LIMIT,
             );
         }
-        let id = crate::device::settled_default_output(watch.as_deref())?;
-        crate::device::query_output_device(id).ok()
+        let id = audio_hal::device::settled_default_output(watch.as_deref())?;
+        audio_hal::device::query_output_device(id).ok()
     }
 
     fn default_output_watch(&self) -> Option<Arc<WatchState>> {
-        crate::device_watch::default_output_watch().ok()
+        audio_hal::device_watch::default_output_watch().ok()
     }
 }
 
@@ -698,7 +697,7 @@ impl Engine {
         }
         inner.queue.remove(index);
         let (current, reload) =
-            crate::queue::after_removal(inner.current_index, index, inner.queue.len());
+            audio_domain::queue::after_removal(inner.current_index, index, inner.queue.len());
         let removed_current = inner.current_index == Some(index);
         inner.current_index = current;
         self.status.set_queue_state(current, inner.queue.len());
@@ -733,7 +732,7 @@ impl Engine {
     pub(crate) fn hold_for_test(
         &self,
         state: PlayerState,
-        baseline: crate::recovery::Baseline,
+        baseline: audio_domain::recovery::Baseline,
         watch: Arc<WatchState>,
         path: &str,
     ) {
@@ -1446,7 +1445,7 @@ impl Engine {
         // Registrados antes do acquire, para as esperas dele acordarem na notificação e nada
         // que mude depois passar despercebido. Falhar aqui não impede de tocar: sem listeners,
         // as esperas conferem no intervalo e o poll confere o device de tempos em tempos.
-        let watch = crate::device_watch::watch(device.id, device.stream_id).ok();
+        let watch = audio_hal::device_watch::watch(device.id, device.stream_id).ok();
         // Tiradas antes do acquire: uma mudança por fora durante o prefill não pode se perder.
         // As notificações do nosso próprio acquire custam só uma conferência no poll.
         let seen_generations = watch
@@ -1528,7 +1527,7 @@ impl Engine {
         self.timings.record(Phase::Volume, applying_volume);
 
         let stream = hogged.stream_format();
-        if stream.mFormatID != coreaudio_sys::kAudioFormatLinearPCM {
+        if stream.mFormatID != audio_hal::ffi::kAudioFormatLinearPCM {
             return Err(PlayFailure::Device(inner.finish_with_error(
                 hogged,
                 "o device não está em PCM linear; não vou alimentá-lo".to_string(),
@@ -1724,7 +1723,7 @@ impl Engine {
             lossy: file_format.bit_depth().is_none(),
             tuned: inner.tuning.is_some(),
             mode,
-            output: crate::device::output_kind(device_id),
+            output: audio_hal::device::output_kind(device_id),
             channels,
             volume,
         };
@@ -2065,9 +2064,9 @@ struct TunedProduction {
 /// filtro trabalha; o que sai dele volta para o formato do device no `Quantizer`.
 fn float_delivery_for(client: &AudioStreamBasicDescription) -> AudioStreamBasicDescription {
     let mut delivery = *client;
-    delivery.mFormatFlags = coreaudio_sys::kAudioFormatFlagIsFloat
-        | coreaudio_sys::kAudioFormatFlagIsPacked
-        | coreaudio_sys::kAudioFormatFlagsNativeEndian;
+    delivery.mFormatFlags = audio_hal::ffi::kAudioFormatFlagIsFloat
+        | audio_hal::ffi::kAudioFormatFlagIsPacked
+        | audio_hal::ffi::kAudioFormatFlagsNativeEndian;
     delivery.mBitsPerChannel = 32;
     delivery.mBytesPerFrame = 4 * client.mChannelsPerFrame;
     delivery.mBytesPerPacket = delivery.mBytesPerFrame;
@@ -2078,7 +2077,7 @@ fn float_delivery_for(client: &AudioStreamBasicDescription) -> AudioStreamBasicD
 /// O formato de destino da requantização, lido do que o device de fato publica — nunca
 /// deduzido de `bitsPerChannel / 8`, porque amostras de 24 bits moram em containers de 32.
 fn output_format_for(client: &AudioStreamBasicDescription) -> OutputFormat {
-    let is_float = client.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsFloat != 0;
+    let is_float = client.mFormatFlags & audio_hal::ffi::kAudioFormatFlagIsFloat != 0;
     OutputFormat {
         sample_type: if is_float {
             format::SampleType::Float
@@ -2255,12 +2254,12 @@ pub(crate) fn client_format_for(
     file_rate: f64,
 ) -> (AudioStreamBasicDescription, bool) {
     let non_interleaved =
-        stream.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsNonInterleaved != 0;
+        stream.mFormatFlags & audio_hal::ffi::kAudioFormatFlagIsNonInterleaved != 0;
     let mut client = without_mixing_flag(stream);
     if format::same_rate(stream.mSampleRate, file_rate) {
         client.mSampleRate = file_rate;
     }
-    client.mFormatFlags &= !coreaudio_sys::kAudioFormatFlagIsNonInterleaved;
+    client.mFormatFlags &= !audio_hal::ffi::kAudioFormatFlagIsNonInterleaved;
     client.mFramesPerPacket = 1;
     client.mBytesPerFrame = if non_interleaved {
         stream.mBytesPerFrame * stream.mChannelsPerFrame
@@ -2275,7 +2274,7 @@ pub(crate) fn assert_same_delivery(
     effective: &AudioStreamBasicDescription,
     client: &AudioStreamBasicDescription,
 ) -> Result<(), String> {
-    let float = coreaudio_sys::kAudioFormatFlagIsFloat;
+    let float = audio_hal::ffi::kAudioFormatFlagIsFloat;
     if effective.mBitsPerChannel != client.mBitsPerChannel
         || effective.mBytesPerFrame != client.mBytesPerFrame
         || effective.mChannelsPerFrame != client.mChannelsPerFrame
@@ -2504,14 +2503,14 @@ pub mod testing {
     }
 
     /// O id do device retido nos testes: o de um `HoggedDevice` que nunca passou por aquisição.
-    pub const TEST_DEVICE: AudioObjectID = coreaudio_sys::kAudioObjectUnknown;
+    pub const TEST_DEVICE: AudioObjectID = audio_hal::ffi::kAudioObjectUnknown;
 
     /// Uma saída sem formato atual legível: a negociação do compartilhado a recusa antes de
     /// qualquer chamada ao HAL.
     pub fn test_output(id: AudioObjectID, name: &str) -> OutputDevice {
         OutputDevice {
             id,
-            stream_id: coreaudio_sys::kAudioObjectUnknown,
+            stream_id: audio_hal::ffi::kAudioObjectUnknown,
             name: name.to_string(),
             uid: name.to_string(),
             caps: format::DeviceCaps::default(),
@@ -2600,11 +2599,11 @@ pub mod testing {
 
     pub const TEST_PID: i32 = 4242;
 
-    pub fn test_format() -> crate::recovery::PhysicalFormat {
-        crate::recovery::PhysicalFormat {
+    pub fn test_format() -> audio_domain::recovery::PhysicalFormat {
+        audio_domain::recovery::PhysicalFormat {
             sample_rate: 44_100.0,
-            format_id: coreaudio_sys::kAudioFormatLinearPCM,
-            flags: coreaudio_sys::kAudioFormatFlagIsFloat,
+            format_id: audio_hal::ffi::kAudioFormatLinearPCM,
+            flags: audio_hal::ffi::kAudioFormatFlagIsFloat,
             bits_per_channel: 32,
             channels: 2,
             bytes_per_frame: 8,
@@ -2629,7 +2628,7 @@ pub mod testing {
 
     /// Um engine que retém um device de mentira, com a sonda e os listeners na mão do teste.
     pub fn engine_holding(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
-        engine_holding_with_track(state, &crate::fixtures::path("t44_16.flac"))
+        engine_holding_with_track(state, &audio_hal::fixtures::path("t44_16.flac"))
     }
 
     /// Uma sonda que começa com estes sinais, com o volume em 50%, sem mudo, e com a saída
@@ -2669,7 +2668,7 @@ pub mod testing {
         {
             let mut inner = engine.lock();
             inner.hogged = Some(HoggedDevice::with_shared_baseline_for_test(
-                crate::recovery::SharedBaseline {
+                audio_domain::recovery::SharedBaseline {
                     nominal_rate: 44_100.0,
                     physical: test_format(),
                 },
@@ -2692,11 +2691,11 @@ pub mod testing {
     }
 
     fn test_track() -> String {
-        crate::fixtures::path("t44_16.flac")
+        audio_hal::fixtures::path("t44_16.flac")
     }
 
-    fn test_baseline() -> crate::recovery::Baseline {
-        crate::recovery::Baseline {
+    fn test_baseline() -> audio_domain::recovery::Baseline {
+        audio_domain::recovery::Baseline {
             pid: TEST_PID,
             nominal_rate: 44_100.0,
             physical: test_format(),
@@ -2716,8 +2715,8 @@ pub mod testing {
             inner.device = Some(test_output(TEST_DEVICE, "device de teste"));
             let client = AudioStreamBasicDescription {
                 mSampleRate: 44_100.0,
-                mFormatID: coreaudio_sys::kAudioFormatLinearPCM,
-                mFormatFlags: coreaudio_sys::kAudioFormatFlagIsFloat,
+                mFormatID: audio_hal::ffi::kAudioFormatLinearPCM,
+                mFormatFlags: audio_hal::ffi::kAudioFormatFlagIsFloat,
                 mBytesPerPacket: 8,
                 mFramesPerPacket: 1,
                 mBytesPerFrame: 8,
@@ -2802,7 +2801,7 @@ mod tests {
     #[test]
     fn a_posicao_de_inicio_vale_ate_o_fim_exato_da_faixa() {
         let engine = Engine::new();
-        engine.load_without_device_for_test(&crate::fixtures::path("t44_16.flac"));
+        engine.load_without_device_for_test(&audio_hal::fixtures::path("t44_16.flac"));
         let total = 6 * 44_100;
 
         assert!(engine.set_start_frame(total + 1).is_err());
@@ -2943,7 +2942,7 @@ mod tests {
         let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Playing);
         let playback = engine.lock().playback.clone().expect("playback de teste");
         playback.begin_pause();
-        crate::playback::testing::request_block(&playback, &mut [0u8; 64]);
+        audio_hal::playback::testing::request_block(&playback, &mut [0u8; 64]);
 
         let started = Instant::now();
         wait_for_drain(&playback, 0.0);
@@ -3224,7 +3223,7 @@ mod tests {
         assert_eq!(engine.status().frames_rendered(), 0);
         assert_eq!(
             engine.loaded_path_for_test(),
-            Some(crate::fixtures::path("t44_16.flac"))
+            Some(audio_hal::fixtures::path("t44_16.flac"))
         );
     }
 
@@ -3266,7 +3265,7 @@ mod tests {
         let (engine, sonda, _watch) = engine_holding(PlayerState::Finished);
         sonda.set_signals(dead_device_signals());
 
-        let resultado = engine.load_classified(&crate::fixtures::path("t96_24.flac"));
+        let resultado = engine.load_classified(&audio_hal::fixtures::path("t96_24.flac"));
 
         assert!(matches!(resultado, Err(LoadFailure::DeviceLost(_))));
         assert!(!engine.holds_device_for_test());
@@ -3319,8 +3318,8 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real"]
     fn load_de_flac_valido_vai_para_loaded() {
-        crate::device::testing::wait_for_settled_output();
-        let path = crate::fixtures::path("t96_24.flac");
+        audio_hal::device::testing::wait_for_settled_output();
+        let path = audio_hal::fixtures::path("t96_24.flac");
         let engine = Engine::new();
         let track = engine.load(&path).expect("deveria carregar");
 
@@ -3338,10 +3337,10 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real"]
     fn load_de_aac_negocia_float32_no_rate_do_arquivo() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         let engine = Engine::new();
         let track = engine
-            .load(&crate::fixtures::path("t44_aac.m4a"))
+            .load(&audio_hal::fixtures::path("t44_aac.m4a"))
             .expect("deveria carregar o AAC");
 
         assert_eq!(engine.state(), PlayerState::Loaded);
@@ -3351,7 +3350,7 @@ mod tests {
         assert_eq!(report.negotiated.mSampleRate, 44_100.0);
         assert_eq!(report.negotiated.mBitsPerChannel, 32);
         assert_ne!(
-            report.negotiated.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsFloat,
+            report.negotiated.mFormatFlags & audio_hal::ffi::kAudioFormatFlagIsFloat,
             0
         );
     }
@@ -3359,9 +3358,9 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real"]
     fn carregar_de_novo_substitui_a_faixa_anterior() {
-        crate::device::testing::wait_for_settled_output();
-        let a = crate::fixtures::path("t96_24.flac");
-        let b = crate::fixtures::path("t44_16.flac");
+        audio_hal::device::testing::wait_for_settled_output();
+        let a = audio_hal::fixtures::path("t96_24.flac");
+        let b = audio_hal::fixtures::path("t44_16.flac");
         let engine = Engine::new();
         engine.load(&a).expect("deveria carregar o primeiro");
         let track = engine.load(&b).expect("deveria carregar o segundo");
@@ -3372,11 +3371,11 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real"]
     fn negociacao_recusada_preserva_a_faixa_carregada() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         // 192 kHz não está entre os rates do device built-in: a negociação recusa antes de
         // qualquer teardown acontecer.
-        let anterior = crate::fixtures::path("t96_24.flac");
-        let recusado = crate::fixtures::path("t192_24.flac");
+        let anterior = audio_hal::fixtures::path("t96_24.flac");
+        let recusado = audio_hal::fixtures::path("t192_24.flac");
         let engine = Engine::new();
         engine
             .load(&anterior)
@@ -3403,7 +3402,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn carregar_segunda_faixa_com_device_retido_nao_troca_de_hardware() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         // Sob hog mode, o macOS aponta "o device de saída padrão" para outro hardware — o
         // mesmo efeito documentado no README (seção Volume) e que fez o teste de mutação da
         // Correção 1 desta onda ter que sair do nível de `Engine`. Sem a correção que reusa
@@ -3413,8 +3412,8 @@ mod tests {
         // conectado, isso é observável de forma direta: o id/nome do device muda de "Fones de
         // Ouvido Externos" para "Alto-falantes (MacBook Air)" quando `load()` volta a
         // consultar o default enquanto o fone está retido.
-        let primeira = crate::fixtures::path("t96_24.flac");
-        let segunda = crate::fixtures::path("t44_16.flac");
+        let primeira = audio_hal::fixtures::path("t96_24.flac");
+        let segunda = audio_hal::fixtures::path("t44_16.flac");
 
         let engine = Engine::new();
         engine
@@ -3466,8 +3465,8 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn ciclo_play_pause_play_shutdown() {
-        crate::device::testing::wait_for_settled_output();
-        let path = crate::fixtures::path("t96_24.flac");
+        audio_hal::device::testing::wait_for_settled_output();
+        let path = audio_hal::fixtures::path("t96_24.flac");
         let engine = Engine::new();
         engine.load(&path).expect("deveria carregar");
 
@@ -3501,7 +3500,7 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn tocar_de_novo_apos_o_fim_nao_duplica_a_posse_do_device() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         // Verificação estrutural, não de fumaça: sob o defeito antigo, o Drop do
         // HoggedDevice velho reverte hog mode e sample rate por baixo da sessão nova, e toda
         // chamada envolvida retorna noErr — estado do engine (Playing, tempo avançando,
@@ -3510,13 +3509,12 @@ mod tests {
         // kAudioDevicePropertyHogMode e kAudioDevicePropertyNominalSampleRate no meio da
         // segunda reprodução, antes do shutdown (que solta o device de propósito e apagaria o
         // sintoma).
-        use crate::ffi::{get_property, property_address};
-        use coreaudio_sys::{
-            kAudioDevicePropertyHogMode, kAudioDevicePropertyNominalSampleRate,
-            kAudioObjectPropertyScopeGlobal, pid_t,
+        use audio_hal::ffi::{
+            get_property, kAudioDevicePropertyHogMode, kAudioDevicePropertyNominalSampleRate,
+            kAudioObjectPropertyScopeGlobal, pid_t, property_address,
         };
 
-        let path = crate::fixtures::path("t44_16.flac");
+        let path = audio_hal::fixtures::path("t44_16.flac");
         let engine = Engine::new();
         engine.load(&path).expect("deveria carregar");
 
@@ -3592,13 +3590,13 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos e mexe no volume"]
     fn volume_baixado_durante_a_reproducao_sobrevive_ao_fim_da_faixa() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         // Reproduz o bug: o usuário baixa o volume enquanto o device está retido (`hogged` é
         // `Some`), a faixa termina, e o player toca de novo. Sem persistir o pedido em
         // `inner.volume` nesse ramo, `stop_and_release` restaura o volume pré-hog e a
         // aquisição seguinte aplica só o teto sobre essa leitura — o volume escolhido pelo
         // usuário some, e pode até subir.
-        let path = crate::fixtures::path("t96_24.flac");
+        let path = audio_hal::fixtures::path("t96_24.flac");
 
         let engine = Engine::new();
         engine.load(&path).expect("deveria carregar");
@@ -3662,14 +3660,14 @@ mod tuning_tests {
     )]
 
     use super::*;
-    use crate::tuning::curve::CurvePoint;
+    use audio_domain::tuning::curve::CurvePoint;
 
     fn client_float32(channels: u32) -> AudioStreamBasicDescription {
         AudioStreamBasicDescription {
             mSampleRate: 48000.0,
-            mFormatID: coreaudio_sys::kAudioFormatLinearPCM,
-            mFormatFlags: coreaudio_sys::kAudioFormatFlagIsFloat
-                | coreaudio_sys::kAudioFormatFlagIsPacked,
+            mFormatID: audio_hal::ffi::kAudioFormatLinearPCM,
+            mFormatFlags: audio_hal::ffi::kAudioFormatFlagIsFloat
+                | audio_hal::ffi::kAudioFormatFlagIsPacked,
             mBytesPerPacket: 4 * channels,
             mFramesPerPacket: 1,
             mBytesPerFrame: 4 * channels,
@@ -3681,7 +3679,7 @@ mod tuning_tests {
 
     fn client_int24_in_32(channels: u32) -> AudioStreamBasicDescription {
         let mut client = client_float32(channels);
-        client.mFormatFlags = coreaudio_sys::kAudioFormatFlagIsSignedInteger;
+        client.mFormatFlags = audio_hal::ffi::kAudioFormatFlagIsSignedInteger;
         client.mBitsPerChannel = 24;
         client
     }
@@ -3704,7 +3702,7 @@ mod tuning_tests {
         assert_eq!(delivery.mBytesPerFrame, 8);
         assert_eq!(delivery.mChannelsPerFrame, 2);
         assert_eq!(delivery.mSampleRate, 48000.0);
-        assert!(delivery.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsFloat != 0);
+        assert!(delivery.mFormatFlags & audio_hal::ffi::kAudioFormatFlagIsFloat != 0);
     }
 
     /// O cabeçalho da Apple diz que essa marca só vale para falar com o HAL (`CoreAudioBaseTypes.h`): um
@@ -3713,7 +3711,7 @@ mod tuning_tests {
     fn a_marca_de_nao_misturavel_nao_vai_ao_decodificador() {
         let known = client_int24_in_32(2);
         let stream = AudioStreamBasicDescription {
-            mFormatFlags: known.mFormatFlags | coreaudio_sys::kAudioFormatFlagIsNonMixable,
+            mFormatFlags: known.mFormatFlags | audio_hal::ffi::kAudioFormatFlagIsNonMixable,
             ..known
         };
 
@@ -3740,7 +3738,7 @@ mod tuning_tests {
         assert!(different(|f| f.mChannelsPerFrame = 1));
         assert!(different(|f| f.mSampleRate = 44100.0));
         assert!(different(|f| {
-            f.mFormatFlags = coreaudio_sys::kAudioFormatFlagIsFloat;
+            f.mFormatFlags = audio_hal::ffi::kAudioFormatFlagIsFloat;
         }));
     }
 
@@ -3814,7 +3812,7 @@ mod tuning_tests {
                 "não comporta",
             ),
         ] {
-            let path = crate::fixtures::path("t44_16.flac");
+            let path = audio_hal::fixtures::path("t44_16.flac");
             let mut source = AudioSource::open(&path).expect("abrir");
             source.set_client_format(&client).expect("formato");
             let status = Arc::new(SharedStatus::new());
@@ -3833,7 +3831,7 @@ mod tuning_tests {
     fn curva_impossivel_de_realizar_e_recusada_na_montagem() {
         let mut client = client_float32(2);
         client.mBitsPerChannel = 20; // fora do byte: o quantizador não tem o que fazer
-        client.mFormatFlags = coreaudio_sys::kAudioFormatFlagIsSignedInteger;
+        client.mFormatFlags = audio_hal::ffi::kAudioFormatFlagIsSignedInteger;
 
         assert!(build_tuning(&curve(&[(20.0, 0.0), (20000.0, 0.0)]), &client).is_err());
     }
