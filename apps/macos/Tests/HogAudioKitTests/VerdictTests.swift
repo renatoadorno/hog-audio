@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import HogAudioBindings
 import Testing
 
@@ -174,6 +174,37 @@ private let reasons = [
                 for text in [d.technicalLine, d.outputModeHelp, d.outputModeLabel] {
                     #expect(!text.contains("bit-perfect"), "\(text)")
                 }
+            }
+        }
+    }
+}
+
+/// O motivo é o fim da linha, e é o que sumiria primeiro. A fonte é a do `ContentView`; ao lado da linha
+/// ficam o cadeado aberto, de 13 pt, e o espaço de 6.
+@Test func naJanelaMinimaALinhaInteiraCabe() {
+    let font = NSFont.monospacedSystemFont(
+        ofSize: NSFont.preferredFont(forTextStyle: .caption2).pointSize, weight: .regular)
+    let available = PlayerLayout.coverSide(in: PlayerLayout.minWindow) - 13 - 6
+    let widest = [
+        TrackFormat(
+            sampleRate: 176400, bitDepth: 24, bitrateKbps: nil, channels: 2,
+            codec: "flac", deviceName: "DAC", totalSeconds: 208.7),
+        lossyTrack,
+    ]
+    // No compartilhado o core só responde com um destes, e com underrun a resposta é sempre "não é".
+    let inShared: [Verdict] = [
+        .altered(cause: .lossyTrack), .altered(cause: .tuned), .altered(cause: .sharedMode),
+    ]
+    for verdict in reasons.map(\.verdict) + [.bitPerfect, .altered(cause: .sharedMode)] {
+        let underruns: UInt64 = if case .altered = verdict { 12 } else { 0 }
+        let modes: [OutputMode] = inShared.contains(verdict) ? [.exclusive, .shared] : [.exclusive]
+        for format in widest {
+            for mode in modes {
+                let line = display(
+                    snap(verdict, mode: mode, underruns: underruns), format: format
+                ).technicalLine
+                let width = (line as NSString).size(withAttributes: [.font: font]).width
+                #expect(width * PlayerLayout.technicalLineMinScale <= available, "\(line)")
             }
         }
     }

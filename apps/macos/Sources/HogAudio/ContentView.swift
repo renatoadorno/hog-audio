@@ -131,6 +131,7 @@ struct ContentView: View {
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(PlayerLayout.technicalLineMinScale)
                 }
                 outputModeButton
             }
