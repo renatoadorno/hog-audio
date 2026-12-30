@@ -2,8 +2,8 @@
 
 ## Onde a mudança entra
 
-- **Regra nova:** nos módulos puros (`format`, `bit_perfect`, `volume`, `transitions`, `queue`, `recovery` e
-  `tuning/`, que não tocam no hardware), com teste ao lado.
+- **Regra nova:** nos módulos puros (`format`, `bit_perfect`, `volume`, `requested_volume`, `transitions`,
+  `queue`, `recovery` e `tuning/`, que não tocam no hardware), com teste ao lado.
 - **Texto com "bit-perfect" para o ouvinte:** só em `bit_perfect` (ADR 0008). Um teste reprova a palavra
   noutro módulo.
 - **Efeito no hardware, em arquivo ou em thread:** em `device`, `source` e `engine`, que só aplicam a

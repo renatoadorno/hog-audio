@@ -100,7 +100,10 @@ impl Engine {
         let Some(scalar) = live.or_else(|| self.status.volume()) else {
             return;
         };
-        inner.volume = Some(RequestedVolume::read_from(scalar, inner.device.as_ref()));
+        inner.volume = Some(RequestedVolume::read_from_device(
+            scalar,
+            inner.device_uid(),
+        ));
     }
 }
 
