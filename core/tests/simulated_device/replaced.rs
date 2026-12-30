@@ -9,7 +9,7 @@ use hog_audio::transitions::PlayerState;
 use crate::device::{BLOCK, CallbackFormat, Device, Sample};
 use crate::hal;
 use crate::mac::{Rig, SimulatedMac, assert_whole};
-use crate::track::{Spec, Track};
+use crate::track::{Container, Spec, Track};
 
 const FLOAT_FRAME: usize = 8;
 
@@ -116,6 +116,29 @@ fn o_arquivo_trocado_antes_da_troca_de_modo_continua_no_formato_novo() {
         &mac.heard()[start..],
         &new.in_stereo(Sample::Float32)[from..],
     );
+}
+
+/// Sem a duração do arquivo novo, a partida não tem como saber que ele acaba antes da posição. O ouvinte fica
+/// sabendo quando não sai nada.
+#[test]
+fn o_arquivo_trocado_por_um_curto_e_sem_duracao_avisa_na_troca_de_modo() {
+    let track = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Flac);
+    let short = Track::noise(Spec::stereo24(44_100, 2)).stored_as(Container::Flac);
+    short.hide_duration();
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&track);
+    player.play().expect("deveria tocar");
+    mac.listen(short.spec.frames / BLOCK + 2);
+
+    track.overwrite_file_with(&short);
+    player
+        .set_output_mode(OutputMode::Shared)
+        .expect("deveria trocar de modo");
+    listen_to_end(&mac, &player);
+
+    let problem = player.last_problem().expect("deveria avisar");
+    assert!(problem.contains(track.file_name()), "{problem}");
+    assert_eq!(player.queue_items()[0].failure, Some(problem));
 }
 
 /// O device não mudou, e por isso a recusa é da faixa: ela fica marcada, como a que não carregou.

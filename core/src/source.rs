@@ -15,6 +15,8 @@ pub struct AudioSource {
     total_frames: i64,
     codec_name: String,
     client_bytes_per_frame: u32,
+    /// O frame do arquivo em que a leitura começou.
+    start: i64,
     /// O frame do arquivo que a próxima leitura entrega.
     position: i64,
 }
@@ -294,6 +296,7 @@ impl AudioSource {
             total_frames,
             codec_name,
             client_bytes_per_frame: 0,
+            start: 0,
             position: 0,
         })
     }
@@ -381,19 +384,21 @@ impl AudioSource {
                 "o decodificador posicionou a faixa no frame {position}, e não em {frame}"
             ));
         }
+        self.start = frame;
         self.position = frame;
         Ok(())
     }
 
     /// O aviso de que a leitura acabou antes da hora, com o motivo quando ela falhou. `None` quando a
     /// faixa saiu inteira ou quando não há com o que comparar: a duração da faixa com perda pode ser
-    /// estimada, e há arquivo que não declara nenhuma.
-    pub fn early_end(&self, failure: Option<&str>) -> Option<String> {
+    /// estimada, e há arquivo que não declara nenhuma. Deste ainda se sabe quando ele já tinha acabado
+    /// onde a leitura começou.
+    pub fn early_end(mut self, failure: Option<&str>) -> Option<String> {
         #[expect(
             clippy::cast_precision_loss,
             reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
         )]
-        let time = |frames: i64| duration_text(frames as f64 / self.format.sample_rate);
+        let time = move |frames: i64| duration_text(frames as f64 / self.format.sample_rate);
         if let Some(failure) = failure {
             return Some(format!(
                 "“{}” parou em {}: {failure}",
@@ -401,12 +406,32 @@ impl AudioSource {
                 time(self.position)
             ));
         }
-        let missing = missing_frames(self.format.resolution, self.total_frames, self.position)?;
+        let (start, reached) = (self.start, self.position);
+        if reached == start && self.ends_before(start) {
+            return Some(format!(
+                "“{}” acaba antes de {}, de onde deveria tocar",
+                self.file_name,
+                time(start)
+            ));
+        }
+        let missing = missing_frames(self.format.resolution, self.total_frames, reached)?;
         Some(format!(
             "“{}” tocou com {} a menos do que declara: o arquivo pode estar danificado",
             self.file_name,
             time(missing)
         ))
+    }
+
+    /// Se a faixa acaba antes de `start`, de onde a leitura partiu e não trouxe nada. Só na que não declara
+    /// a duração: nas outras, o `seek` já recusou a posição. Partir do fim exato também não traz nada, mas
+    /// aí a música saiu inteira. Quem separa os dois é o frame anterior.
+    fn ends_before(&mut self, start: i64) -> bool {
+        if self.total_frames > 0 || start == 0 {
+            return false;
+        }
+        let mut last = vec![0u8; self.client_bytes_per_frame as usize];
+        let read = self.seek(start - 1).and_then(|()| self.read(&mut last, 1));
+        read != Ok(1)
     }
 
     /// Lê até `frames` para dentro de `dst`. Devolve quantos frames leu; 0 significa fim.

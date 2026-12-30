@@ -12,7 +12,8 @@ use hog_audio::tuning::design::DEFAULT_TAPS;
 use crate::device::{Device, Sample};
 use crate::hal;
 use crate::mac::{
-    Rig, SimulatedMac, assert_same, assert_whole, wait_for_full_ring, without_silence,
+    Rig, SimulatedMac, assert_only_silence_after, assert_same, assert_whole, wait_for_full_ring,
+    without_silence,
 };
 use crate::track::{Container, Spec, Track};
 
@@ -142,6 +143,50 @@ fn faixa_inteira_que_comecou_no_meio_nao_avisa() {
 
     assert_eq!(rig.engine.status().problem(), None);
     assert_eq!(rig.engine.early_end(), None);
+}
+
+/// Sem a duração, ninguém recusa a posição antes de tocar, e a faixa acaba muda. O decodificador aceita
+/// qualquer frame e só diz que não há o que ler.
+#[test]
+fn sem_duracao_declarada_comecar_depois_do_fim_avisa() {
+    let track = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Flac);
+    track.hide_duration();
+    for start in [track.spec.frames + 1, track.spec.frames * 10] {
+        let rig = play_from(&track, start);
+
+        assert_only_silence_after(&rig.mac.heard(), &[]);
+        let problem = rig.engine.status().problem().expect("deveria avisar");
+        let asked = format!("{:.2} s", f64::from(start) / 44_100.0).replace('.', ",");
+        assert!(
+            problem.contains(track.file_name()) && problem.contains(&asked),
+            "esperava {asked:?}: {problem}"
+        );
+        assert_eq!(rig.engine.early_end(), Some(problem));
+    }
+}
+
+/// É de onde parte quem troca de modo enquanto o device toca os últimos blocos: a música já saiu inteira.
+#[test]
+fn sem_duracao_declarada_comecar_no_fim_exato_nao_avisa() {
+    let track = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Flac);
+    track.hide_duration();
+
+    let rig = play_from(&track, track.spec.frames);
+
+    assert_eq!(rig.engine.status().problem(), None);
+    assert_eq!(rig.engine.early_end(), None);
+}
+
+/// Toca de `start` até o fim.
+fn play_from(track: &Track, start: u32) -> Rig {
+    let rig = Rig::with(Device::headphones());
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig.engine
+        .set_start_frame(u64::from(start))
+        .expect("não há fim para passar dele");
+    rig.engine.play().expect("deveria tocar");
+    rig.listen_to_end();
+    rig
 }
 
 /// Pular a faixa no meio também a deixa incompleta, e isso não é problema nenhum. O texto do aviso some na

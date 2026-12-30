@@ -27,7 +27,10 @@ faltou:
 
 - **Erro de leitura é erro, e não fim.** Vale também para o filtro e o quantizador do modo afinado.
 - **Na faixa sem perda com duração declarada,** o que saiu é comparado com ela. Na faixa com perda só o erro
-  conta, porque a duração pode ser estimada. Sem duração declarada, não há o que comparar.
+  conta, porque a duração pode ser estimada.
+- **Sem duração declarada,** não há com o que comparar. O player só avisa quando a partida começa depois do fim
+  real, e não sai nada. Isso acontece com um `--start-at` grande demais e com a posição guardada de um arquivo
+  que foi trocado por outro mais curto.
 - **A tela avisa, a faixa fica marcada na fila e a próxima começa** (decisão do usuário, em 29/12/2026). O
   aviso sai quando o som acaba. A CLI sai com erro.
 
@@ -91,7 +94,8 @@ muda o auto-avanço e fica até a faixa sair da fila.
 - **WAV, CAF e W64 cortados não avisam:** o macOS ajusta a duração declarada ao que restou do arquivo.
 - **ALAC com bits trocados não avisa:** o decodificador entrega todos os frames, sem erro.
 - **Arquivo trocado com a faixa no meio.** A posição se guarda em frames: num arquivo de outro rate ela cai
-  noutro instante, e num mais curto a partida é recusada até a faixa ser carregada de novo. O selo de
+  noutro instante, e num mais curto a partida é recusada até a faixa ser carregada de novo. Se o mais curto não
+  declara a duração, a partida é aceita, não sai nada, e a faixa acaba com o aviso. O selo de
   qualidade e a duração na linha da fila são os de quando a faixa entrou nela.
 - **A troca de modo, a mudança de saída e a parada por rate trocado** param o device sem esperar. O que ele
   guardava, alguns milissegundos, pode se perder.
