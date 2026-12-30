@@ -11,6 +11,8 @@ pub struct RequestedVolume {
     /// O UID do device em que ele foi pedido. `None` vale para qualquer um.
     uid: Option<String>,
     source: VolumeSource,
+    /// O device já o assumiu.
+    delivered: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +31,7 @@ impl RequestedVolume {
             request,
             uid: None,
             source: VolumeSource::CommandLine,
+            delivered: false,
         }
     }
 
@@ -52,7 +55,19 @@ impl RequestedVolume {
             },
             uid: uid.map(str::to_string),
             source,
+            delivered: false,
         }
+    }
+
+    pub fn mark_delivered(&mut self) {
+        self.delivered = true;
+    }
+
+    /// O slider pediu isto ao device de UID `uid`, e não deu para escrever: ele sumiu, ou estava sob suspeita. A
+    /// tela mostra o pedido, e o device continua em outro volume.
+    pub fn awaits(&self, uid: Option<&str>) -> bool {
+        let asked_here = uid.is_some_and(|uid| request_applies(self.uid.as_deref(), uid));
+        self.source == VolumeSource::Listener && !self.delivered && asked_here
     }
 }
 
@@ -182,13 +197,13 @@ pub fn plan(requested: Option<&RequestedVolume>, target: Target<'_>) -> Result<V
 }
 
 /// O volume lido do device pode virar o pedido da próxima partida. Com outro app no device, não: o volume é dele, e
-/// a faixa partiria nele sem teto. Sob suspeita, só se for mais baixo que o da tela: o que o slider pediu ainda não
-/// chegou ao device, e não se sabe qual dos dois é o último.
+/// a faixa partiria nele sem teto. Se o pedido do slider ainda não chegou ao device (`awaits`), só o que for mais
+/// baixo que o da tela: não se sabe qual dos dois é o último.
 pub fn may_adopt(
     live: Option<f32>,
     shown: Option<f32>,
     problem: Option<Problem>,
-    suspect: bool,
+    awaits: bool,
 ) -> bool {
     match problem {
         None | Some(Problem::FormatChanged | Problem::RateChanged) => {}
@@ -197,7 +212,7 @@ pub fn may_adopt(
     let Some(live) = live else {
         return false;
     };
-    !suspect || shown.is_none_or(|shown| live < shown)
+    !awaits || shown.is_none_or(|shown| live < shown)
 }
 
 #[cfg(test)]
@@ -241,6 +256,19 @@ mod tests {
                 assert_eq!(plan(Some(&requested), target), Ok(expected), "{mode:?}");
             }
         }
+    }
+
+    #[test]
+    fn so_espera_chegar_o_que_o_slider_pediu_a_este_device() {
+        let [mut asked, read] = from_headphones();
+        assert!(asked.awaits(Some(HEADPHONES)));
+        assert!(!asked.awaits(Some(DAC)), "é de outro device");
+        assert!(!asked.awaits(None), "não há device em uso");
+        assert!(!read.awaits(Some(HEADPHONES)), "veio do device");
+        assert!(!by_command_line().awaits(Some(HEADPHONES)));
+
+        asked.mark_delivered();
+        assert!(!asked.awaits(Some(HEADPHONES)), "já chegou");
     }
 
     /// Só o slider avisa: o volume que o player leu do device ninguém pediu.

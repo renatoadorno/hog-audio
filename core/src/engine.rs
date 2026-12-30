@@ -263,6 +263,13 @@ impl EngineInner {
         self.device.as_ref().map(|device| device.uid.as_str())
     }
 
+    /// O device retido ainda não recebeu o que o slider pediu.
+    fn volume_awaits_device(&self) -> bool {
+        self.volume
+            .as_ref()
+            .is_some_and(|requested| requested.awaits(self.device_uid()))
+    }
+
     /// Consome o `HoggedDevice` e concatena ao erro original o que a restauração relatar, para que
     /// um erro entre `acquire()` e a atribuição a `inner.hogged` nunca engula o outro — ver o
     /// comentário em `start_playback` sobre por que um `?` solto ali é o bug.
@@ -799,14 +806,16 @@ impl Engine {
             return;
         };
         self.adopt_live_volume(inner, device);
-        // Só depois da leitura: se ele sumiu até aqui, o pedido espera a volta dele, como em toda perda.
-        if !is_alive(device) {
+        // Só depois da leitura: se ele sumiu até aqui, ou não disse o volume, nada tomou o lugar do pedido.
+        let has_volume = has_volume_control(device);
+        let answered = is_alive(device) && (!has_volume || self.probe.volume(device).0.is_some());
+        if !answered {
             return;
         }
-        if holding_shared(inner) {
-            inner.volume = None;
+        if inner.volume_awaits_device() {
+            Self::settle_volume_request(inner);
         }
-        if !has_volume_control(device) {
+        if !has_volume {
             self.status.set_volume(-1.0);
         }
     }
@@ -962,12 +971,11 @@ impl Engine {
 
     fn may_adopt_volume(&self, inner: &EngineInner, device: AudioObjectID) -> bool {
         let (live, _) = self.probe.volume(device);
-        let suspect = self.status.device_suspect();
         may_adopt(
             live,
             self.status.volume(),
             self.live_problem(inner),
-            suspect,
+            inner.volume_awaits_device(),
         )
     }
 
@@ -990,13 +998,14 @@ impl Engine {
         }) {
             return;
         }
-        // No compartilhado o volume é o do sistema: mudado por fora, a tela só acompanha.
-        if !holding_shared(inner) {
-            inner.volume = Some(RequestedVolume::read_from_device(
-                scalar,
-                inner.device_uid(),
-            ));
-        }
+        // No compartilhado o volume é o do sistema: mudado por fora, a tela só acompanha, e o pedido que não
+        // tinha chegado ao device perde a vez.
+        inner.volume = if holding_shared(inner) {
+            None
+        } else {
+            let uid = inner.device_uid();
+            Some(RequestedVolume::read_from_device(scalar, uid))
+        };
         self.status.set_volume(scalar);
     }
 
@@ -1072,6 +1081,8 @@ impl Engine {
             PlayerState::Paused if holding_shared(&inner) => self.resume_shared(&mut inner)?,
             PlayerState::Paused => match self.live_problem(&inner) {
                 None => {
+                    self.deliver_volume(&mut inner)
+                        .map_err(PlayFailure::Device)?;
                     if let Some(playback) = inner.playback.as_ref() {
                         playback.end_pause();
                     }
@@ -1145,45 +1156,82 @@ impl Engine {
         let previous = inner.volume.replace(requested);
         // Sob suspeita, o device pode já ser de outro app: o pedido fica guardado para a
         // próxima aquisição, sem escrever nele.
-        let suspect = self.status.device_suspect();
-        let applied_shared = match inner.hogged.as_mut().filter(|_| !suspect) {
-            Some(hogged) => {
-                // Interativa: o device já está configurado e estável aqui, então esta escrita
-                // confere na hora em vez de esperar 30 ms como a da aquisição. O slider chama
-                // isto a cada quadro do arrasto — ver `HoggedDevice::write_volume_now`.
-                if let Err(error) = hogged.set_volume_interactive(scalar) {
-                    // Guardado, o pedido que este device não cumpre recusaria toda partida seguinte. O do
-                    // device que sumiu continua valendo, para quando ele voltar, e por isso aparece na tela.
-                    let device = hogged.device_id();
-                    if is_alive(device) {
-                        inner.volume = previous;
-                        // Um device de passo grosso muda, mas para em outro valor.
-                        if self.may_adopt_volume(&inner, device) {
-                            self.adopt_live_volume(&mut inner, device);
-                        }
-                    } else {
-                        self.status.set_volume(scalar);
-                    }
-                    return Err(error);
-                }
-                let current = hogged.read_volume().map(|(current, _)| current);
-                let (device, shared) = (hogged.device_id(), hogged.is_shared());
-                self.status.set_volume(current.unwrap_or(scalar));
-                // O mudo não muda com o slider, e lê-lo pesaria em cada quadro do arrasto.
-                self.refresh_volume_level(device, current, Some(self.status.muted()));
-                shared
-            }
-            None => {
-                self.status.set_volume(scalar);
-                false
-            }
-        };
-        // No compartilhado o pedido aplicado está consumido: a próxima faixa não o escreve de
-        // novo por cima do que o teclado mudar até lá.
-        if applied_shared {
-            inner.volume = None;
+        if inner.hogged.is_none() || self.status.device_suspect() {
+            self.status.set_volume(scalar);
+            return Ok(());
         }
+        self.write_volume(&mut inner, scalar, previous)
+    }
+
+    /// Escreve no device retido o pedido que já está em `inner.volume`. `previous` é o que vale se ele recusar.
+    fn write_volume(
+        &self,
+        inner: &mut EngineInner,
+        scalar: f32,
+        previous: Option<RequestedVolume>,
+    ) -> Result<(), String> {
+        let Some(hogged) = inner.hogged.as_mut() else {
+            return Ok(());
+        };
+        let device = hogged.device_id();
+        // Interativa: o device já está configurado e estável aqui, então esta escrita
+        // confere na hora em vez de esperar 30 ms como a da aquisição. O slider chama
+        // isto a cada quadro do arrasto — ver `HoggedDevice::write_volume_now`.
+        if let Err(error) = hogged.set_volume_interactive(scalar) {
+            // Guardado, o pedido que este device não cumpre recusaria toda partida seguinte. O do
+            // device que sumiu continua valendo, para quando ele voltar, e por isso aparece na tela.
+            if is_alive(device) {
+                inner.volume = previous;
+                // Um device de passo grosso muda, mas para em outro valor.
+                if self.may_adopt_volume(inner, device) {
+                    self.adopt_live_volume(inner, device);
+                }
+            } else {
+                self.status.set_volume(scalar);
+            }
+            return Err(error);
+        }
+        let current = hogged.read_volume().map(|(current, _)| current);
+        self.status.set_volume(current.unwrap_or(scalar));
+        // O mudo não muda com o slider, e lê-lo pesaria em cada quadro do arrasto.
+        self.refresh_volume_level(device, current, Some(self.status.muted()));
+        Self::settle_volume_request(inner);
         Ok(())
+    }
+
+    /// O device assumiu o pedido. No compartilhado, ele está consumido: a próxima faixa não o escreve de novo por
+    /// cima do que o teclado mudar até lá.
+    fn settle_volume_request(inner: &mut EngineInner) {
+        if holding_shared(inner) {
+            inner.volume = None;
+        } else if let Some(requested) = inner.volume.as_mut() {
+            requested.mark_delivered();
+        }
+    }
+
+    /// Retomar da pausa não passa pela partida, e o pedido que não chegou ao device tem de chegar antes do som. Se o
+    /// device está mais baixo, ou não tem como recebê-lo, a tela é que volta ao volume dele.
+    fn deliver_volume(&self, inner: &mut EngineInner) -> Result<(), String> {
+        let Some(device) = inner.hogged.as_ref().map(HoggedDevice::device_id) else {
+            return Ok(());
+        };
+        let Some(requested) = inner
+            .volume
+            .as_ref()
+            .filter(|_| inner.volume_awaits_device())
+        else {
+            return Ok(());
+        };
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "o HAL recebe o volume em `f32`"
+        )]
+        let scalar = requested.request.value as f32;
+        if !has_adjustable_volume(device) || self.may_adopt_volume(inner, device) {
+            self.return_to_device_volume(inner);
+            return Ok(());
+        }
+        self.write_volume(inner, scalar, None)
     }
 
     /// A interface chama isto a cada poll: o fim da faixa é detectado pelo IOProc, que não
@@ -1653,6 +1701,10 @@ impl Engine {
         inner.volume_outcome = Some(outcome);
         if plan.forgets {
             inner.volume = None;
+        } else if plan.applies
+            && let Some(requested) = inner.volume.as_mut()
+        {
+            requested.mark_delivered();
         }
         inner.origin_frame = from_frame;
         inner.start_frame = 0;

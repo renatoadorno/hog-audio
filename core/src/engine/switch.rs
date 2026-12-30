@@ -97,13 +97,16 @@ impl Engine {
             .filter(|hogged| self.may_adopt_volume(inner, hogged.device_id()))
             .and_then(HoggedDevice::read_volume)
             .map(|(scalar, _)| scalar);
+        // Sem o do device, vale o da tela: o pedido que já está guardado, com a origem dele, ou o volume em que a
+        // faixa partiu.
+        if live.is_none() && inner.volume.is_some() {
+            return;
+        }
         let Some(scalar) = live.or_else(|| self.status.volume()) else {
             return;
         };
-        inner.volume = Some(RequestedVolume::read_from_device(
-            scalar,
-            inner.device_uid(),
-        ));
+        let uid = inner.device_uid();
+        inner.volume = Some(RequestedVolume::read_from_device(scalar, uid));
     }
 }
 

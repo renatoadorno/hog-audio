@@ -520,6 +520,112 @@ fn sob_suspeita_a_partida_usa_o_mais_baixo_entre_o_slider_e_o_device() {
     }
 }
 
+/// Na pausa o device continua com o player, e retomar não passa pela partida. O pedido que não chegou a ele tem de
+/// chegar antes do som.
+#[test]
+fn retomar_da_pausa_leva_ao_device_o_pedido_que_nao_chegou() {
+    let track = track_44_16();
+    let while_blinking: fn(&Rig, f32) = |rig, slider| {
+        hal::while_not_answering(|| {
+            rig.engine
+                .set_volume(slider)
+                .expect_err("o device não responde");
+        });
+    };
+    let under_suspicion: fn(&Rig, f32) = |rig, slider| {
+        rig.engine.status().set_device_suspect(true);
+        rig.engine.set_volume(slider).expect("deveria guardar");
+    };
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        for (how, ask) in [("piscando", while_blinking), ("suspeito", under_suspicion)] {
+            for slider in [0.1, 0.8] {
+                let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+                rig.engine
+                    .set_output_mode(mode)
+                    .expect("parado, a troca só escolhe");
+                rig.play(&track);
+                rig.pause();
+                ask(&rig, slider);
+
+                rig.engine.play().expect("deveria retomar");
+
+                let case = format!("{mode:?}, {how}, slider em {slider}");
+                let lowest = Some(slider.min(0.45));
+                assert_eq!(hal::settings().volume, lowest, "{case}");
+                assert_eq!(rig.engine.status().volume(), lowest, "{case}");
+            }
+        }
+    }
+}
+
+/// O DAC sem volume não tem como receber o pedido, e a pausa não pode ficar presa a ele.
+#[test]
+fn retomar_da_pausa_num_dac_sem_volume_ajustavel_nao_depende_do_slider() {
+    let track = track_44_16();
+    for dac in dacs_without_a_volume_to_adjust() {
+        let volume = dac.settled().volume;
+        let rig = Rig::with(dac);
+        rig.play(&track);
+        rig.pause();
+        rig.engine.status().set_device_suspect(true);
+        rig.engine.set_volume(0.1).expect("deveria guardar");
+
+        rig.engine.play().expect("deveria retomar");
+
+        assert_eq!(rig.engine.status().volume(), volume);
+    }
+}
+
+/// O pedido não chegou ao device, e depois alguém mexeu no volume por fora: vale o último, que é o da tela.
+#[test]
+fn o_volume_mexido_por_fora_vence_o_pedido_que_nao_chegou() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.3)));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        hal::while_not_answering(|| {
+            rig.engine
+                .set_volume(0.9)
+                .expect_err("o device não responde");
+        });
+        hal::turn_volume(0.2, false);
+        rig.engine.poll_finished();
+        assert_eq!(rig.engine.status().volume(), Some(0.2), "{mode:?}");
+
+        rig.play(&track);
+
+        assert_eq!(hal::settings().volume, Some(0.2), "{mode:?}");
+    }
+}
+
+/// Resolvida a suspeita, a tela volta ao volume do device. Se ele não o diz naquela hora, a tela continua no pedido, e
+/// a faixa seguinte também.
+#[test]
+fn sem_ler_o_volume_no_fim_da_suspeita_o_pedido_continua_valendo() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.engine.status().set_device_suspect(true);
+        rig.engine.set_volume(0.1).expect("deveria guardar");
+        hal::lose_volume(Fault::VolumeUnreadable);
+        assert_eq!(rig.engine.recover(), None, "o device continua do player");
+        assert_eq!(rig.engine.status().volume(), Some(0.1), "{mode:?}");
+        hal::recover_volume(Fault::VolumeUnreadable);
+
+        rig.play(&track);
+
+        assert_eq!(hal::settings().volume, Some(0.1), "{mode:?}");
+        assert_eq!(rig.engine.status().volume(), Some(0.1), "{mode:?}");
+    }
+}
+
 /// O player ainda não viu que o device é de outro app, e o slider se mexe. A recusa relê o volume, que é o dele.
 #[test]
 fn a_escrita_recusada_num_device_de_outro_app_nao_adota_o_volume_dele() {
