@@ -64,6 +64,30 @@ impl FileFormat {
             Resolution::Lossy { bitrate_kbps } => bitrate_kbps,
         }
     }
+
+    /// A faixa como sai do filtro do modo afinado, que trabalha em float32: de um inteiro maior, sobram os
+    /// bits que o float32 guarda exatos.
+    #[must_use]
+    pub fn through_float32(&self) -> Self {
+        let resolution = match self.resolution {
+            Resolution::Lossless {
+                sample_type: SampleType::Integer,
+                bits,
+            } => Resolution::Lossless {
+                sample_type: SampleType::Integer,
+                bits: bits.min(FLOAT_EXACT_BITS),
+            },
+            Resolution::Lossless {
+                sample_type: SampleType::Float,
+                bits: _,
+            }
+            | Resolution::Lossy { bitrate_kbps: _ } => self.resolution,
+        };
+        Self {
+            resolution,
+            ..*self
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]

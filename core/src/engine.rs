@@ -1348,9 +1348,9 @@ impl Engine {
         // continua sendo exatamente o formato do device, e nenhum byte é tocado entre o
         // decodificador e o DAC.
         let tuning = inner.tuning.clone();
-        let delivery = match tuning {
-            Some(_) => float_delivery_for(&client),
-            None => client,
+        let (delivery, delivered) = match tuning {
+            Some(_) => (float_delivery_for(&client), file_format.through_float32()),
+            None => (client, file_format),
         };
 
         if let Err(error) = source.set_client_format(&delivery) {
@@ -1450,10 +1450,10 @@ impl Engine {
         self.timings.record(Phase::Prefill, prefilling);
 
         // A conferência do device vem por último: nada mais o configura, e só o start falta para sair som.
-        // No compartilhado quem converte é o macOS, e a tela não promete bit-perfect (ADR 0005).
+        // No compartilhado a conversão é aceita, e a tela não promete bit-perfect (ADR 0005).
         let confirming_volume = Instant::now();
         let confirmed = finish_apply_volume(&hogged, volume_start).and_then(|outcome| match mode {
-            OutputMode::Exclusive => hogged.confirm_assumed(&file_format).map(|()| outcome),
+            OutputMode::Exclusive => hogged.confirm_assumed(&delivered).map(|()| outcome),
             OutputMode::Shared => Ok(outcome),
         });
         let outcome = match confirmed {

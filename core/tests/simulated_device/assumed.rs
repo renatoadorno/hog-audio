@@ -1,6 +1,7 @@
 //! O que o device assumiu depois de responder `noErr`. No modo exclusivo, um device que obrigaria alguém a
 //! converter a faixa é recusado antes de tocar, com o que ela pede e o que ele assumiu.
 
+use hog_audio::api::{AudioPlayer, PlayerError};
 use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, CurvePoint};
@@ -8,7 +9,7 @@ use hog_audio::tuning::curve::{Curve, CurvePoint};
 use crate::device::{CallbackFormat, Device, Fault, Format, Sample};
 use crate::failures::play_fails_and_gives_back;
 use crate::hal::{self, Write};
-use crate::mac::{Rig, assert_whole};
+use crate::mac::{Rig, SimulatedMac, assert_whole};
 use crate::track::{Spec, Track};
 
 /// Acima do teto de 50%, para a partida ter de escrever o volume.
@@ -176,13 +177,16 @@ fn o_inteiro_de_32_bits_so_toca_se_o_callback_receber_os_32() {
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Int32));
 }
 
+fn flat_curve() -> Curve {
+    let flat = [20.0, 20_000.0].map(|hz| CurvePoint { hz, db: 0.0 });
+    Curve::from_points(flat.to_vec()).expect("a curva é válida")
+}
+
 #[test]
 fn no_modo_afinado_a_conferencia_e_a_mesma() {
-    let flat = [20.0, 20_000.0].map(|hz| CurvePoint { hz, db: 0.0 });
-    let curve = Curve::from_points(flat.to_vec()).expect("a curva é válida");
     let track = track_96_24();
     let rig = Rig::with(dac().with_faults(&[Fault::PhysicalFormatIgnored]));
-    rig.engine.set_tuning(Some(curve));
+    rig.engine.set_tuning(Some(flat_curve()));
     rig.engine.load(track.path()).expect("deveria carregar");
 
     play_is_refused(
@@ -192,7 +196,37 @@ fn no_modo_afinado_a_conferencia_e_a_mesma() {
     );
 }
 
-/// No compartilhado quem converte é o macOS, e a tela não promete bit-perfect (ADR 0005).
+/// O filtro trabalha em float32: dos 32 bits do arquivo, 24 saem dele, e o callback em float32 guarda todos.
+#[test]
+fn a_afinacao_de_um_inteiro_de_32_bits_toca_num_callback_float32() {
+    let track = track_44_32();
+    let rig = Rig::with(Device::new("DAC simulado", &[44_100.0], &[Sample::Int32]));
+    rig.engine.set_tuning(Some(flat_curve()));
+
+    rig.play(&track);
+    rig.listen_to_end();
+
+    assert_eq!(rig.engine.state(), PlayerState::Finished);
+}
+
+/// A faixa pode tocar noutro device: marcada, a fila a pularia.
+#[test]
+fn a_faixa_recusada_pelo_que_o_device_assumiu_nao_fica_marcada() {
+    let track = track_96_24();
+    let _mac = SimulatedMac::with(dac().with_faults(&[Fault::PhysicalFormatIgnored]));
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+
+    let error = player.play().expect_err("o device ficou em 16 bits");
+
+    let PlayerError::Device { message } = error else {
+        panic!("a recusa é do device: {error:?}");
+    };
+    assert!(message.contains("inteiro de 16 bits"), "{message}");
+    assert_eq!(player.queue_items()[0].failure, None);
+}
+
+/// No compartilhado a conversão é aceita, e a tela não promete bit-perfect (ADR 0005).
 #[test]
 fn no_compartilhado_o_callback_com_menos_bits_continua_tocando() {
     let track = track_96_24();
