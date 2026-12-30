@@ -60,6 +60,16 @@ unsafe impl PropertyValue for CFStringRef {}
 #[cfg(test)]
 unsafe impl PropertyValue for CFRunLoopRef {}
 
+/// Um valor que também se escreve no HAL. Ponteiro não entra: o HAL o seguiria, e nada garante que ele aponte para
+/// alguma coisa.
+pub trait WritableValue: PropertyValue {}
+
+impl WritableValue for u32 {}
+impl WritableValue for i32 {}
+impl WritableValue for f32 {}
+impl WritableValue for f64 {}
+impl WritableValue for AudioStreamBasicDescription {}
+
 /// O que as leituras devolvem quando o HAL responde com um tamanho que não é o do tipo pedido.
 const WRONG_SIZE: OSStatus = kAudioHardwareBadPropertySizeError.cast_signed();
 
@@ -92,7 +102,7 @@ pub fn get_property<T: PropertyValue>(
     Ok(unsafe { value.assume_init() })
 }
 
-pub fn set_property<T: PropertyValue>(
+pub fn set_property<T: WritableValue>(
     object: AudioObjectID,
     address: &AudioObjectPropertyAddress,
     value: &T,

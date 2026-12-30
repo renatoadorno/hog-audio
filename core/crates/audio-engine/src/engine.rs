@@ -1428,8 +1428,8 @@ impl Engine {
     }
 
     /// Incondicional: sem nada retido, vira no-op. O fim da faixa e a pausa só param o callback, e o
-    /// `HoggedDevice` antigo pode continuar com o device. Com ele vivo, a partida seria recusada: o hog ainda é
-    /// deste processo.
+    /// `HoggedDevice` antigo pode continuar com o device. Com ele vivo, a partida no exclusivo seria recusada,
+    /// porque o hog ainda é deste processo; no compartilhado, ela deixaria dois callbacks no mesmo device.
     fn release_previous(&self, inner: &mut EngineInner) {
         let releasing = Instant::now();
         #[expect(

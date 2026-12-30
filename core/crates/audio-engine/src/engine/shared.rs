@@ -77,6 +77,9 @@ impl Engine {
     /// A soltura final do compartilhado: devolve o rate de antes do player se o device ainda
     /// estiver no rate que ele pôs. A volta que falha fica guardada, e a próxima soltura final a tenta de novo:
     /// esquecida, o `shutdown` diria que deu certo. Devolve o erro mais antigo.
+    ///
+    /// Cada device que aceita o rate e não o assume segura o lock por até 2 s, que é o prazo de `wait_for_rate`. Só
+    /// há mais de um quando uma volta anterior já falhou.
     pub(super) fn end_shared_session(inner: &mut EngineInner) -> Result<(), String> {
         let mut sessions = std::mem::take(&mut inner.unreturned_rates);
         sessions.extend(inner.shared_session.take());
