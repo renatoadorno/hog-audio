@@ -1600,6 +1600,15 @@ impl Drop for Engine {
 /// Espera o device tocar o que já recebeu, com o callback mandando silêncio. Se ele sumiu ou parou de
 /// pedir, desiste no prazo: a pausa segura o engine, e não pode travá-lo.
 fn wait_for_drain(playback: &Playback, sample_rate: f64) {
+    let limit = drain_limit(playback.frames_in_flight, sample_rate);
+    let started = Instant::now();
+    while !playback.has_drained() && started.elapsed() < limit {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// Até quando a pausa espera que saiam os `in_flight` frames que o device guarda.
+fn drain_limit(in_flight: u64, sample_rate: f64) -> std::time::Duration {
     use std::time::Duration;
     /// O silêncio sai em blocos. Se o device guarda pouco mais que um, são três até a música sair.
     const TIMES_IN_FLIGHT: u32 = 3;
@@ -1610,17 +1619,13 @@ fn wait_for_drain(playback: &Playback, sample_rate: f64) {
         clippy::cast_precision_loss,
         reason = "são poucos segundos de frames, no máximo"
     )]
-    let in_flight = playback.frames_in_flight as f64 / sample_rate;
-    let limit = Duration::try_from_secs_f64(in_flight).map_or(LONGEST, |in_flight| {
+    let in_flight = in_flight as f64 / sample_rate;
+    Duration::try_from_secs_f64(in_flight).map_or(LONGEST, |in_flight| {
         in_flight
             .saturating_mul(TIMES_IN_FLIGHT)
             .saturating_add(SLACK)
             .min(LONGEST)
-    });
-    let started = Instant::now();
-    while !playback.has_drained() && started.elapsed() < limit {
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    })
 }
 
 /// O device retido é do modo compartilhado.
@@ -2570,6 +2575,25 @@ mod tests {
         wait_for_drain(&playback, 0.0);
 
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    /// No device de verdade o silêncio sai no ritmo do som, e um prazo curto demais cortaria a música. O
+    /// device simulado não acusa: ele pede os blocos muito mais depressa.
+    #[test]
+    fn o_prazo_da_pausa_cobre_o_que_o_device_guarda_ate_um_segundo() {
+        for (in_flight, sample_rate, milliseconds) in [
+            (720, 48_000.0, 145),      // guarda 15 ms, como o fone do Mac
+            (9_600, 48_000.0, 700),    // 200 ms
+            (24_000, 48_000.0, 1_000), // 500 ms
+            (240_000, 48_000.0, 1_000),
+            (720, 0.0, 1_000),
+        ] {
+            assert_eq!(
+                drain_limit(in_flight, sample_rate),
+                std::time::Duration::from_millis(milliseconds),
+                "{in_flight} frames a {sample_rate} Hz"
+            );
+        }
     }
 
     #[test]
