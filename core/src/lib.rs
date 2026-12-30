@@ -15,7 +15,7 @@
 uniffi::setup_scaffolding!();
 
 // As regras moram no `audio-domain`, e quem está neste crate as alcança como se fossem dele.
-pub use audio_domain::{format, output_mode, queue, transitions, volume};
+pub use audio_domain::{format, output_mode, queue, transitions, tuning, volume};
 
 pub mod api;
 pub mod bit_perfect;
@@ -32,4 +32,3 @@ pub mod ring;
 pub mod source;
 pub mod status;
 pub mod timings;
-pub mod tuning;

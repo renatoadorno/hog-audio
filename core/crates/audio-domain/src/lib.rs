@@ -7,4 +7,5 @@ pub mod format;
 pub mod output_mode;
 pub mod queue;
 pub mod transitions;
+pub mod tuning;
 pub mod volume;

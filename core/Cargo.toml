@@ -48,6 +48,9 @@ allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 redundant_clone = "warn"
 
+# O módulo com submódulos fica em `nome.rs`, ao lado da pasta dele.
+mod_module_files = "deny"
+
 # Ruído do pedantic.
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
