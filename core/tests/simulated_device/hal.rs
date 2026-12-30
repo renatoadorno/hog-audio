@@ -162,8 +162,8 @@ pub(crate) fn when_volume_is_checked(action: impl FnOnce() + Send + 'static) {
     world.on_volume_check = Some(Box::new(action));
 }
 
-/// Corre `action` quando o player acabar de conferir se o device ainda serve: o formato físico é a última
-/// leitura dessa conferência.
+/// Corre `action` quando o player acabar de perguntar se o device ainda serve: o formato físico é a última
+/// leitura que ele faz para isso.
 pub(crate) fn when_device_was_checked(action: impl FnOnce() + Send + 'static) {
     after_read(&[kAudioStreamPropertyPhysicalFormat], action);
 }

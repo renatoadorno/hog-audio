@@ -436,10 +436,10 @@ fn o_volume_pedido_sob_suspeita_nao_espera_o_play_depois_do_rate_trocado() {
     assert_eq!(hal::settings().volume, Some(0.3));
 }
 
-/// A conferência passou, e o device some logo depois dela. O que o ouvinte pediu durante a suspeita não pode se
+/// A suspeita não se confirmou, e o device some logo depois. O que o ouvinte pediu durante ela não pode se
 /// perder ali: ele baixou para 10%, e a faixa voltaria nos 45% do device.
 #[test]
-fn o_device_que_some_logo_depois_da_conferencia_nao_apaga_o_pedido() {
+fn o_device_que_some_no_fim_da_suspeita_nao_apaga_o_pedido() {
     let track = track_44_16();
     for mode in [OutputMode::Exclusive, OutputMode::Shared] {
         let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
@@ -451,7 +451,7 @@ fn o_device_que_some_logo_depois_da_conferencia_nao_apaga_o_pedido() {
         rig.engine.set_volume(0.1).expect("deveria guardar");
         hal::when_device_was_checked(hal::unplug);
 
-        assert_eq!(rig.engine.recover(), None, "{mode:?}: a conferência passou");
+        assert_eq!(rig.engine.recover(), None, "{mode:?}: ainda estava lá");
         assert_eq!(rig.engine.status().volume(), Some(0.1), "{mode:?}");
         assert!(rig.engine.recover().is_some(), "{mode:?}: agora ele sumiu");
         assert_eq!(rig.engine.status().volume(), Some(0.1), "{mode:?}");
@@ -462,7 +462,7 @@ fn o_device_que_some_logo_depois_da_conferencia_nao_apaga_o_pedido() {
     }
 }
 
-/// Outro app tomou o device no fim da faixa, ou no meio dela, e o pôs em 100%. O volume é dele: se virasse pedido, a
+/// Outro app tomou o device no fim da faixa e o pôs em 100%. O volume é dele: se virasse pedido, a
 /// faixa seguinte partiria em 100%, sem teto e sem o ouvinte pedir.
 #[test]
 fn o_volume_de_quem_tomou_o_device_nao_vira_pedido() {
@@ -510,10 +510,10 @@ fn a_troca_de_modo_nao_leva_o_volume_de_quem_tomou_o_device() {
     assert_eq!(shown, Some(0.3));
 }
 
-/// Sob suspeita, o pedido do slider não chega ao device. Se a próxima partida vier antes da conferência, ela tem de
+/// Sob suspeita, o pedido do slider não chega ao device. Se a próxima partida vier antes do `recover`, ela tem de
 /// usar os 10% que a tela mostra, e não os 45% que o device ainda tem.
 #[test]
-fn a_partida_antes_da_conferencia_usa_o_volume_pedido_sob_suspeita() {
+fn a_partida_ainda_sob_suspeita_usa_o_volume_pedido_nela() {
     let track = track_44_16();
     let pause_with_another_rate: fn(&Rig) = |rig| {
         rig.pause();
