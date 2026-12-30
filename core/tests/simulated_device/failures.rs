@@ -10,7 +10,7 @@ use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, CurvePoint};
 use hog_audio::volume::{VolumeRequest, VolumeUnit};
 
-use crate::device::{Device, Fault, Format, Sample};
+use crate::device::{Device, Fault, Format, Sample, Settings};
 use crate::hal::{self, Write};
 use crate::mac::{Rig, playback_leftovers};
 use crate::track::{Spec, Track};
@@ -355,6 +355,42 @@ fn o_shutdown_nao_diz_que_deu_certo_com_o_device_noutro_formato() {
         hal::adjust_by_hand(before);
         assert_eq!(rig.engine.shutdown(), Ok(()), "o device já voltou");
     }
+}
+
+/// O formato novo é escolha de quem o pôs, e não sobra do player.
+#[test]
+fn o_erro_da_volta_some_quando_o_usuario_escolhe_outro_formato() {
+    let track = track_96_24();
+    let faults = [Fault::StartRefused, Fault::OriginalFormatRefused];
+    let rig = Rig::with(device_for(OutputMode::Exclusive).with_faults(&faults));
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig.engine.play().expect_err("a partida deveria falhar");
+
+    hal::adjust_by_hand(Settings {
+        rate: 48_000.0,
+        ..hal::settings()
+    });
+
+    assert_eq!(rig.engine.shutdown(), Ok(()));
+}
+
+/// O volume o ouvinte vê e ajusta. O aviso repetido é para o formato, que ninguém vê.
+#[test]
+fn a_volta_que_falha_so_no_volume_e_contada_uma_vez() {
+    let device = device_for(OutputMode::Exclusive).with_faults(&[Fault::VolumeNeverRises]);
+    let rig = Rig::with(device);
+    rig.play(&track_96_24());
+
+    let error = rig
+        .engine
+        .shutdown()
+        .expect_err("o volume ficou em 50%, e era 90%");
+
+    assert!(
+        error.contains("não consegui devolver o volume original"),
+        "{error}"
+    );
+    assert_eq!(rig.engine.shutdown(), Ok(()));
 }
 
 /// A faixa seguinte toma por original o formato que a anterior deixou, e a volta dela dá certo.

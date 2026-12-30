@@ -137,6 +137,8 @@ pub(crate) enum Fault {
     VolumeIgnored,
     /// O mesmo, só na primeira escrita: o que o HAL faz logo depois de reconfigurar o formato.
     FirstVolumeIgnored,
+    /// `noErr`, e o volume só desce.
+    VolumeNeverRises,
     /// O device some na hora em que o volume é escrito.
     GoneOnVolume,
     CallbackRefused,
@@ -581,10 +583,9 @@ impl Device {
                 .retain(|fault| *fault != Fault::FirstVolumeIgnored);
             return Ok(());
         }
-        if self.settings.volume.is_none() {
-            return Err(UNKNOWN_PROPERTY);
-        }
-        if !self.has(Fault::VolumeIgnored) {
+        let volume = self.settings.volume.ok_or(UNKNOWN_PROPERTY)?;
+        let stuck = scalar > volume && self.has(Fault::VolumeNeverRises);
+        if !stuck && !self.has(Fault::VolumeIgnored) {
             self.settings.volume = Some(scalar);
         }
         Ok(())

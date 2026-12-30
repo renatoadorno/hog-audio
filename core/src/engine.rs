@@ -198,7 +198,7 @@ struct EngineInner {
     track: Option<LoadedTrack>,
     client: Option<AudioStreamBasicDescription>,
     hogged: Option<HoggedDevice>,
-    /// Os devices que não voltaram ao que eram, para o `shutdown` não dizer que deu certo.
+    /// Os devices que ficaram noutro formato, para o `shutdown` não dizer que deu certo.
     unrestored: Vec<Unrestored>,
     playback: Option<Arc<Playback>>,
     producer: Option<JoinHandle<()>>,
@@ -257,8 +257,8 @@ impl EngineInner {
         }
     }
 
-    /// O erro da volta que falhou mais cedo, se o device dela continua diferente do que era. Os que já
-    /// voltaram saem da lista; os outros ficam, porque nem toda resposta do `shutdown` chega à tela.
+    /// O erro da volta que falhou mais cedo, se o device dela continua como ficou. Os que alguém já ajustou
+    /// saem da lista; os outros ficam, porque nem toda resposta do `shutdown` chega à tela.
     fn still_unrestored(&mut self) -> Result<(), String> {
         let mut oldest = Ok(());
         self.unrestored.retain(|device| {
@@ -1750,11 +1750,12 @@ fn negotiate_on(
     }
 }
 
-/// Devolve o device ao que era. O que falhar fica em `unrestored`, para o `shutdown` conferir.
+/// Devolve o device ao que era. O que ficar noutro formato entra em `unrestored`, para o `shutdown`
+/// conferir.
 fn give_back(hogged: &mut HoggedDevice, unrestored: &mut Vec<Unrestored>) -> Result<(), String> {
     let restored = hogged.finish();
     if let Err(error) = &restored {
-        unrestored.push(hogged.unrestored(error.clone()));
+        unrestored.extend(hogged.unrestored(error.clone()));
     }
     restored
 }

@@ -472,37 +472,39 @@ pub fn live_signals(device: AudioObjectID, stream: AudioObjectID) -> LiveSignals
         &property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL),
     )
     .ok();
-    let physical = get_property::<AudioStreamBasicDescription>(
-        stream,
-        &property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL),
-    )
-    .ok()
-    .map(|format| PhysicalFormat::from_asbd(&format));
     LiveSignals {
         alive,
         hog_owner: hog_owner(device),
         nominal_rate,
-        physical,
+        physical: live_physical(stream),
     }
 }
 
-/// Um device cuja volta ao estado de antes do player falhou.
+fn live_physical(stream: AudioObjectID) -> Option<PhysicalFormat> {
+    get_property::<AudioStreamBasicDescription>(
+        stream,
+        &property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL),
+    )
+    .ok()
+    .map(|format| PhysicalFormat::from_asbd(&format))
+}
+
+/// Um device que ficou no rate ou no formato que o player pôs, porque a volta falhou.
 #[derive(Debug)]
 pub struct Unrestored {
-    device_id: AudioObjectID,
     stream_id: AudioObjectID,
-    original_physical: PhysicalFormat,
+    /// O formato físico em que ele ficou, que inclui o rate.
+    left_in: PhysicalFormat,
     error: String,
 }
 
 impl Unrestored {
-    /// O erro da volta, enquanto o formato físico, que inclui o rate, for outro. `None` se alguém já ajustou
-    /// o device ou se ele sumiu.
+    /// O erro da volta, enquanto o device continuar como ficou. `None` se alguém já o ajustou ou se ele
+    /// sumiu.
     pub fn pending_error(&self) -> Option<&str> {
-        let differs = live_signals(self.device_id, self.stream_id)
-            .physical
-            .is_some_and(|format| !format.same_as(&self.original_physical));
-        differs.then_some(self.error.as_str())
+        let unchanged =
+            live_physical(self.stream_id).is_some_and(|format| format.same_as(&self.left_in));
+        unchanged.then_some(self.error.as_str())
     }
 }
 
@@ -1246,14 +1248,18 @@ impl HoggedDevice {
         }
     }
 
-    /// Para quem vai conferir o device depois de `finish` falhar com `error`.
-    pub fn unrestored(&self, error: String) -> Unrestored {
-        Unrestored {
-            device_id: self.device_id,
-            stream_id: self.stream_id,
-            original_physical: PhysicalFormat::from_asbd(&self.original_physical),
-            error,
+    /// Como o device ficou depois de `finish` falhar com `error`. `None` se o formato voltou e o que falhou
+    /// foi outra coisa, ou se ele sumiu.
+    pub fn unrestored(&self, error: String) -> Option<Unrestored> {
+        let left_in = live_physical(self.stream_id)?;
+        if left_in.same_as(&PhysicalFormat::from_asbd(&self.original_physical)) {
+            return None;
         }
+        Some(Unrestored {
+            stream_id: self.stream_id,
+            left_in,
+            error,
+        })
     }
 
     fn restore(&mut self) {
