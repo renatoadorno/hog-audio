@@ -420,6 +420,50 @@ fn o_volume_que_o_teto_segurava_vale_por_qualquer_caminho_ate_o_compartilhado() 
     }
 }
 
+/// Cada saída tem o seu: o teto que segurou o DAC, ou o que o slider pediu nele, não apaga o que segurou o fone.
+#[test]
+fn o_volume_que_o_teto_segurava_no_fone_sobrevive_a_um_dac_com_volume() {
+    let track = track_44_16();
+    for slider_on_dac in [None, Some(0.2)] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+        rig.play(&track);
+        rig.engine.shutdown().expect("deveria soltar");
+        hal::switch_output_to(Device::dac().with_volume(Some(0.9)));
+        rig.play(&track);
+        if let Some(slider) = slider_on_dac {
+            rig.engine.set_volume(slider).expect("deveria baixar");
+        }
+        rig.engine.shutdown().expect("deveria soltar");
+        hal::switch_output_back();
+
+        rig.engine
+            .set_output_mode(OutputMode::Shared)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+
+        assert_eq!(hal::settings().volume, Some(0.5), "{slider_on_dac:?}");
+    }
+}
+
+/// O volume que o teto segurava também é uma promessa: sem ler o do device, a faixa poderia partir em 90%.
+#[test]
+fn sem_ler_o_volume_o_compartilhado_nao_parte_acima_do_que_o_teto_segurava() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+    rig.play(&track);
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("parado, a troca só escolhe");
+    hal::lose_volume(Fault::VolumeUnreadable);
+
+    rig.engine.play().expect_err("não se sabe o volume");
+    hal::recover_volume(Fault::VolumeUnreadable);
+    rig.engine.play().expect("o volume voltou");
+
+    assert_eq!(hal::settings().volume, Some(0.5));
+}
+
 /// O volume mudou na pausa sem o device avisar. A troca de modo o leva, e a tela passa a mostrá-lo antes do Play.
 #[test]
 fn a_troca_de_modo_na_pausa_mostra_o_volume_que_leva() {

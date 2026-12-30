@@ -213,8 +213,9 @@ struct EngineInner {
     producer: Option<JoinHandle<()>>,
     stop_producer: Arc<AtomicBool>,
     volume: Option<RequestedVolume>,
-    /// O volume que se ouvia no exclusivo, quando soltar o device devolveu um mais alto: era o teto que o segurava.
-    held_by_ceiling: Option<RequestedVolume>,
+    /// O volume que se ouvia no exclusivo, um por device, quando soltá-lo devolveu um mais alto: era o teto que o
+    /// segurava.
+    held_by_ceiling: Vec<RequestedVolume>,
     tuning: Option<Curve>,
     /// O frame do arquivo em que o próximo Play a partir de Loaded começa, ou o de quem ficou
     /// pausado sem device.
@@ -349,7 +350,7 @@ impl Engine {
                 producer: None,
                 stop_producer: Arc::new(AtomicBool::new(false)),
                 volume: None,
-                held_by_ceiling: None,
+                held_by_ceiling: Vec::new(),
                 tuning: None,
                 start_frame: 0,
                 origin_frame: 0,
@@ -1480,12 +1481,16 @@ impl Engine {
         };
         // No compartilhado não há teto, e a troca de modo não muda o volume que se ouve (ADR 0005). Se o ouvinte já
         // baixou o do device, vale o dele.
-        let held_by_ceiling = inner.held_by_ceiling.as_ref().filter(|held| {
+        let held_by_ceiling = inner.held_by_ceiling.iter().find(|held| {
             mode == OutputMode::Shared
                 && held.is_for(&device.uid)
-                && volume_live.is_some_and(|live| f64::from(live) > held.request.value)
+                && volume_live.is_none_or(|live| f64::from(live) > held.request.value)
         });
-        let requested = inner.volume.as_ref().or(held_by_ceiling);
+        let asked_here = inner
+            .volume
+            .as_ref()
+            .filter(|requested| requested.is_for(&device.uid));
+        let requested = asked_here.or(held_by_ceiling).or(inner.volume.as_ref());
         let target = Target {
             uid: &device.uid,
             name: &device.name,
@@ -1735,7 +1740,7 @@ impl Engine {
         }
         inner
             .held_by_ceiling
-            .take_if(|held| held.is_for(&device.uid));
+            .retain(|held| !held.is_for(&device.uid));
         inner.origin_frame = from_frame;
         inner.start_frame = 0;
         inner.rate_changed_outside = false;
@@ -1830,7 +1835,7 @@ impl Engine {
         if let Some(device) = exclusive
             && let Some(held) = self.volume_that_was_held(inner, device)
         {
-            inner.held_by_ceiling = Some(held);
+            inner.held_by_ceiling.push(held);
         }
         if inner
             .hogged
