@@ -213,6 +213,8 @@ struct EngineInner {
     producer: Option<JoinHandle<()>>,
     stop_producer: Arc<AtomicBool>,
     volume: Option<RequestedVolume>,
+    /// O volume que se ouvia no exclusivo, quando soltar o device devolveu um mais alto: era o teto que o segurava.
+    held_by_ceiling: Option<RequestedVolume>,
     tuning: Option<Curve>,
     /// O frame do arquivo em que o próximo Play a partir de Loaded começa, ou o de quem ficou
     /// pausado sem device.
@@ -347,6 +349,7 @@ impl Engine {
                 producer: None,
                 stop_producer: Arc::new(AtomicBool::new(false)),
                 volume: None,
+                held_by_ceiling: None,
                 tuning: None,
                 start_frame: 0,
                 origin_frame: 0,
@@ -1461,10 +1464,18 @@ impl Engine {
         // publicação no `SharedStatus` fica para o fim da função — ver o comentário perto de
         // `self.status.set_volume` mais abaixo.
         let applying_volume = Instant::now();
+        let (volume_live, _) = live_volume(device.id);
         let volume_now = VolumeAnswer {
             adjustable: has_adjustable_volume(device.id),
-            readable: live_volume(device.id).0.is_some(),
+            readable: volume_live.is_some(),
         };
+        // No compartilhado não há teto, e a troca de modo não muda o volume que se ouve (ADR 0005). Se o ouvinte já
+        // baixou o do device, vale o dele.
+        let held_by_ceiling = inner.held_by_ceiling.as_ref().filter(|held| {
+            mode == OutputMode::Shared
+                && volume_live.is_some_and(|live| f64::from(live) > held.request.value)
+        });
+        let requested = inner.volume.as_ref().or(held_by_ceiling);
         let target = Target {
             uid: &device.uid,
             name: &device.name,
@@ -1472,15 +1483,13 @@ impl Engine {
             mode,
             ceiling: inner.ceiling,
         };
-        let plan = match requested_volume::plan(inner.volume.as_ref(), target) {
+        let plan = match requested_volume::plan(requested, target) {
             Ok(plan) => plan,
             Err(error) => {
                 return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         };
-        let request = inner
-            .volume
-            .as_ref()
+        let request = requested
             .filter(|_| plan.applies)
             .map(|requested| &requested.request);
         let volume_started = begin_volume(mode, &mut hogged, &device, request, inner.ceiling);
@@ -1710,6 +1719,7 @@ impl Engine {
         {
             requested.mark_delivered();
         }
+        inner.held_by_ceiling = None;
         inner.origin_frame = from_frame;
         inner.start_frame = 0;
         inner.rate_changed_outside = false;
@@ -1799,6 +1809,9 @@ impl Engine {
             Some(hogged) => give_back(hogged, &mut inner.unrestored),
             None => Ok(()),
         };
+        if let Some(device) = acquired {
+            inner.held_by_ceiling = self.volume_that_was_held(inner, device);
+        }
         if inner
             .hogged
             .as_ref()
@@ -1815,6 +1828,17 @@ impl Engine {
         inner.watch = None;
         inner.watchdog = None;
         restore
+    }
+
+    /// O volume da tela, se soltar `device` o deixou mais alto do que ela mostra.
+    fn volume_that_was_held(
+        &self,
+        inner: &EngineInner,
+        device: AudioObjectID,
+    ) -> Option<RequestedVolume> {
+        let shown = self.status.volume()?;
+        let (live, _) = self.probe.volume(device);
+        (live? > shown).then(|| RequestedVolume::read_from_device(shown, inner.device_uid()))
     }
 
     /// Descarta os campos da faixa carregada. Não toca no device: quem chama decide se e

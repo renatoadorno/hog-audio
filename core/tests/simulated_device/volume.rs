@@ -346,6 +346,36 @@ fn o_volume_que_sobe_enquanto_a_faixa_se_prepara_ainda_encontra_o_teto() {
     }
 }
 
+/// Soltar o device devolve o volume de antes do player, que o teto tinha baixado. A tela continua em 50%, e no
+/// compartilhado não há teto: a faixa partiria em 90%.
+#[test]
+fn trocar_de_modo_entre_as_faixas_nao_desfaz_o_teto() {
+    let track = track_44_16();
+    let load: fn(&Rig, &Track) = |rig, track| {
+        rig.engine.load(track.path()).expect("deveria carregar");
+    };
+    let close: fn(&Rig, &Track) = |rig, _| rig.engine.shutdown().expect("deveria soltar");
+    for (case, release) in [("carga", load), ("fila limpa", close)] {
+        for (before, now, starts_at) in [(0.9, 0.9, 0.5), (0.9, 0.2, 0.2), (0.3, 0.45, 0.45)] {
+            let rig = Rig::with(Device::headphones().with_volume(Some(before)));
+            rig.play(&track);
+            release(&rig, &track);
+            assert_eq!(hal::settings().volume, Some(before), "{case}: devolvido");
+            // O ouvinte mexe, ou não, com nada tocando.
+            hal::turn_volume(now, false);
+
+            rig.engine
+                .set_output_mode(OutputMode::Shared)
+                .expect("parado, a troca só escolhe");
+            rig.play(&track);
+
+            let case = format!("{case}: {before} antes do player, {now} agora");
+            assert_eq!(hal::settings().volume, Some(starts_at), "{case}");
+            assert_eq!(rig.engine.status().volume(), Some(starts_at), "{case}");
+        }
+    }
+}
+
 /// Na carga o volume não se lia, e o device parecia não ter nenhum. No Play ele se lê, e o teto vale.
 #[test]
 fn o_volume_que_so_se_le_depois_da_carga_tambem_respeita_o_teto() {
