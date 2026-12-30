@@ -14,5 +14,6 @@ mod incomplete;
 mod isolation;
 mod mac;
 mod replaced;
+mod resolutions;
 mod track;
 mod whole_track;

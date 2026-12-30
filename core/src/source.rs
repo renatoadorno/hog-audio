@@ -52,11 +52,11 @@ fn four_cc(value: u32) -> String {
         .to_string()
 }
 
-/// A profundidade que o arquivo declara, ou 0 quando ele não tem uma. FLAC e ALAC deixam
-/// `mBitsPerChannel` zerado e a guardam nos format flags; noutros codecs os flags significam
-/// outra coisa (no AAC, o tipo de objeto MPEG-4) e não podem ser lidos assim.
+/// A profundidade que o arquivo declara, ou 0 quando ele não tem uma. `mBitsPerChannel` só é resolução no
+/// PCM linear: no µ-law e no A-law é o tamanho do código. FLAC e ALAC a guardam nos format flags; noutros
+/// codecs os flags significam outra coisa (no AAC, o tipo de objeto MPEG-4) e não podem ser lidos assim.
 fn declared_bit_depth(format_id: u32, flags: u32, bits_per_channel: u32) -> u32 {
-    if bits_per_channel != 0 {
+    if format_id == kAudioFormatLinearPCM {
         return bits_per_channel;
     }
     if reads_depth_from_flags(format_id) {
@@ -658,6 +658,22 @@ mod tests {
     fn flags_do_aac_nao_viram_profundidade_de_bits() {
         assert_eq!(declared_bit_depth(kAudioFormatMPEG4AAC, 2, 0), 0);
         assert_eq!(declared_bit_depth(kAudioFormatMPEGLayer3, 0, 0), 0);
+    }
+
+    // O µ-law e o A-law declaram 8 bits por canal, que é o tamanho do código. Lidos como resolução, a tela
+    // os mostrava como faixa sem perda de 8 bits.
+    #[test]
+    fn os_8_bits_do_mu_law_e_do_a_law_nao_sao_resolucao() {
+        for (format_id, name) in [(kAudioFormatULaw, "ulaw"), (kAudioFormatALaw, "alaw")] {
+            assert_eq!(
+                classify(format_id, 0, 8),
+                Err(format!(
+                    "{name}: sem profundidade de bits e fora dos codecs com perda suportados \
+                     (AAC-LC e MP3)"
+                ))
+            );
+        }
+        assert_eq!(classify(kAudioFormatLinearPCM, 0, 8), Ok(Kind::Lossless(8)));
     }
 
     #[test]

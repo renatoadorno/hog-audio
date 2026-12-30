@@ -17,6 +17,9 @@ pub(crate) enum Container {
     Caf,
     /// Com perda: as amostras que saem não são as do teste.
     Aac,
+    /// Os códigos de telefonia, também com perda, cada um num container.
+    MuLawWav,
+    ALawCaf,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -86,6 +89,8 @@ impl Track {
             Container::Aiff => ("aiff", "AIFF", format!("BEI{bits}")),
             Container::Caf => ("caf", "caff", format!("LEI{bits}")),
             Container::Aac => ("m4a", "m4af", "aac".to_string()),
+            Container::MuLawWav => ("wav", "WAVE", "ulaw".to_string()),
+            Container::ALawCaf => ("caf", "caff", "alaw".to_string()),
         };
         let path = new_path(extension);
         let converted = Command::new("/usr/bin/afconvert")
