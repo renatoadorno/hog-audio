@@ -6,7 +6,7 @@ use hog_audio::api::{AudioPlayer, PlayerError};
 use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 
-use crate::device::{BLOCK, Device, Sample};
+use crate::device::{BLOCK, CallbackFormat, Device, Sample};
 use crate::hal;
 use crate::mac::{Rig, SimulatedMac, assert_whole};
 use crate::track::{Spec, Track};
@@ -52,6 +52,25 @@ fn o_arquivo_trocado_antes_do_play_toca_no_formato_novo() {
     assert_eq!(shown(&player), (96_000.0, Some(24)));
     listen_to_end(&mac, &player);
     assert_whole(&mac.heard(), &new.in_stereo(Sample::Float32));
+}
+
+/// O fone só tem float32, e nele não se vê qual formato físico a partida escolheu. Aqui o rate é o mesmo, e o
+/// formato da carga cortaria a faixa nova para 16 bits.
+#[test]
+fn num_dac_inteiro_o_arquivo_trocado_toca_na_resolucao_nova() {
+    let track = cd_track();
+    let new = Track::noise(Spec::stereo24(44_100, 5));
+    let dac = Device::dac().with_callback_format(CallbackFormat::SameAsPhysical);
+    let mac = SimulatedMac::with(dac);
+    let player = player_with(&track);
+
+    track.overwrite_file_with(&new);
+    player.play().expect("deveria tocar");
+
+    assert_eq!(hal::settings().physical, Sample::Int24);
+    assert_eq!(shown(&player), (44_100.0, Some(24)));
+    listen_to_end(&mac, &player);
+    assert_whole(&mac.heard(), &new.in_stereo(Sample::Int24));
 }
 
 #[test]
