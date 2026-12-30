@@ -5,7 +5,7 @@
 use coreaudio_sys::*;
 
 use crate::ffi::{os_status_text, size_of_u32};
-use crate::format::{FileFormat, Resolution};
+use crate::format::{FileFormat, Resolution, SampleType};
 
 #[derive(Debug)]
 pub struct AudioSource {
@@ -66,6 +66,15 @@ fn declared_bit_depth(format_id: u32, flags: u32, bits_per_channel: u32) -> u32 
     }
 }
 
+/// Só no PCM linear o flag diz que a amostra é float. No FLAC e no ALAC o mesmo bit quer dizer "16 bits".
+fn declared_sample_type(format_id: u32, flags: u32) -> SampleType {
+    if format_id == kAudioFormatLinearPCM && flags & kAudioFormatFlagIsFloat != 0 {
+        SampleType::Float
+    } else {
+        SampleType::Integer
+    }
+}
+
 fn reads_depth_from_flags(format_id: u32) -> bool {
     format_id == kAudioFormatAppleLossless || format_id == kAudioFormatFLAC
 }
@@ -79,7 +88,7 @@ fn is_supported_lossy(format_id: u32) -> bool {
 
 #[derive(Debug, PartialEq)]
 enum Kind {
-    Lossless(u32),
+    Lossless { sample_type: SampleType, bits: u32 },
     Lossy,
 }
 
@@ -88,7 +97,10 @@ enum Kind {
 fn classify(format_id: u32, flags: u32, bits_per_channel: u32) -> Result<Kind, String> {
     let bits = declared_bit_depth(format_id, flags, bits_per_channel);
     if bits != 0 {
-        return Ok(Kind::Lossless(bits));
+        return Ok(Kind::Lossless {
+            sample_type: declared_sample_type(format_id, flags),
+            bits,
+        });
     }
     if is_supported_lossy(format_id) {
         return Ok(Kind::Lossy);
@@ -239,7 +251,7 @@ impl AudioSource {
 
         let codec_name = four_cc(asbd.mFormatID);
         let resolution = match classify(asbd.mFormatID, asbd.mFormatFlags, asbd.mBitsPerChannel) {
-            Ok(Kind::Lossless(bits)) => Resolution::Lossless { bits },
+            Ok(Kind::Lossless { sample_type, bits }) => Resolution::Lossless { sample_type, bits },
             Ok(Kind::Lossy) => Resolution::Lossy {
                 bitrate_kbps: read_bitrate_kbps(file),
             },
@@ -458,6 +470,13 @@ mod tests {
 
     use super::*;
 
+    fn integer(bits: u32) -> Resolution {
+        Resolution::Lossless {
+            sample_type: SampleType::Integer,
+            bits,
+        }
+    }
+
     #[test]
     fn le_formato_do_flac_de_teste() {
         let path = crate::fixtures::path("t96_24.flac");
@@ -465,7 +484,7 @@ mod tests {
         let f = source.format();
 
         assert_eq!(f.sample_rate, 96000.0);
-        assert_eq!(f.resolution, Resolution::Lossless { bits: 24 });
+        assert_eq!(f.resolution, integer(24));
         assert_eq!(f.channels, 2);
         assert_eq!(source.codec_name(), "flac");
         assert!(source.total_frames() > 0);
@@ -590,11 +609,16 @@ mod tests {
 
     #[test]
     fn so_falta_frame_na_faixa_sem_perda_que_declara_a_duracao() {
-        let lossless = Resolution::Lossless { bits: 16 };
+        let lossless = integer(16);
+        let float = Resolution::Lossless {
+            sample_type: SampleType::Float,
+            bits: 32,
+        };
         let lossy = Resolution::Lossy { bitrate_kbps: None };
 
         assert_eq!(missing_frames(lossless, 1_000, 1_000), None);
         assert_eq!(missing_frames(lossless, 1_000, 999), Some(1));
+        assert_eq!(missing_frames(float, 1_000, 999), Some(1));
         assert_eq!(missing_frames(lossless, 1_000, 0), Some(1_000));
         // Mais do que o declarado: nada faltou.
         assert_eq!(missing_frames(lossless, 1_000, 1_001), None);
@@ -673,7 +697,37 @@ mod tests {
                 ))
             );
         }
-        assert_eq!(classify(kAudioFormatLinearPCM, 0, 8), Ok(Kind::Lossless(8)));
+        assert_eq!(
+            classify(kAudioFormatLinearPCM, 0, 8),
+            Ok(Kind::Lossless {
+                sample_type: SampleType::Integer,
+                bits: 8
+            })
+        );
+    }
+
+    // O flag de float do PCM e o de 16 bits do FLAC e do ALAC são o mesmo bit: lido fora do PCM, todo FLAC
+    // de CD viraria float.
+    #[test]
+    fn so_o_pcm_linear_diz_que_a_amostra_e_float() {
+        let lossless = |sample_type, bits| Ok(Kind::Lossless { sample_type, bits });
+        let sixteen = kAppleLosslessFormatFlag_16BitSourceData;
+        assert_eq!(sixteen, kAudioFormatFlagIsFloat);
+
+        assert_eq!(
+            classify(kAudioFormatLinearPCM, kAudioFormatFlagIsFloat, 32),
+            lossless(SampleType::Float, 32)
+        );
+        assert_eq!(
+            classify(kAudioFormatLinearPCM, kAudioFormatFlagIsSignedInteger, 32),
+            lossless(SampleType::Integer, 32)
+        );
+        for format_id in [kAudioFormatFLAC, kAudioFormatAppleLossless] {
+            assert_eq!(
+                classify(format_id, sixteen, 0),
+                lossless(SampleType::Integer, 16)
+            );
+        }
     }
 
     #[test]
@@ -762,10 +816,7 @@ mod tests {
             .expect("deveria abrir o ALAC");
 
         assert_eq!(source.codec_name(), "alac");
-        assert_eq!(
-            source.format().resolution,
-            Resolution::Lossless { bits: 16 }
-        );
+        assert_eq!(source.format().resolution, integer(16));
     }
 
     // Um FLAC de 8 bits chega sem profundidade reconhecida ("from UNKNOWN source bit depth" no
@@ -798,7 +849,10 @@ mod tests {
                 kAppleLosslessFormatFlag_24BitSourceData,
                 0
             ),
-            Ok(Kind::Lossless(24))
+            Ok(Kind::Lossless {
+                sample_type: SampleType::Integer,
+                bits: 24
+            })
         );
         assert_eq!(classify(kAudioFormatMPEG4AAC, 0, 0), Ok(Kind::Lossy));
         assert_eq!(classify(kAudioFormatMPEGLayer3, 0, 0), Ok(Kind::Lossy));

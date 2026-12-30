@@ -20,6 +20,16 @@ pub(crate) enum Container {
     /// Os códigos de telefonia, também com perda, cada um num container.
     MuLawWav,
     ALawCaf,
+    /// Float de 32 bits, cada um com a ordem de bytes do seu container.
+    Float32Aifc,
+    Float32Caf,
+    Float64Wav,
+}
+
+#[derive(Clone, Debug)]
+enum Samples {
+    Integer(Vec<i32>),
+    Float32(Vec<f32>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -48,7 +58,7 @@ impl Spec {
 pub(crate) struct Track {
     pub(crate) spec: Spec,
     path: PathBuf,
-    samples: Vec<i32>,
+    samples: Samples,
 }
 
 impl Track {
@@ -69,7 +79,36 @@ impl Track {
         Self::with_samples(spec, samples)
     }
 
+    /// Estéreo em float32, com o que um inteiro não guarda: picos acima de 0 dB, o zero negativo e valores
+    /// menores que o último bit de 24. O ruído vai até o dobro do fundo de escala.
+    pub(crate) fn float_noise(rate: u32, tenths: u32) -> Self {
+        let spec = Spec {
+            bits: 32,
+            ..Spec::stereo24(rate, tenths)
+        };
+        let count = spec.frames as usize * usize::from(spec.channels);
+        let mut samples = vec![1.0, -1.0, 1.5, -8.0, -0.0, 1e-9, f32::MIN_POSITIVE, 1e-40];
+        let mut state = next_number() | 1;
+        while samples.len() < count {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            // Todo o expoente e o sinal ficam na faixa de 1 a 2; a mantissa inteira é sorteada.
+            let magnitude = f32::from_bits(0x3F80_0000 | state >> 9);
+            samples.push(if state & 1 == 0 {
+                magnitude
+            } else {
+                -magnitude
+            });
+        }
+        Self::new(spec, Samples::Float32(samples))
+    }
+
     pub(crate) fn with_samples(spec: Spec, samples: Vec<i32>) -> Self {
+        Self::new(spec, Samples::Integer(samples))
+    }
+
+    fn new(spec: Spec, samples: Samples) -> Self {
         let track = Self {
             spec,
             path: new_path("wav"),
@@ -91,6 +130,9 @@ impl Track {
             Container::Aac => ("m4a", "m4af", "aac".to_string()),
             Container::MuLawWav => ("wav", "WAVE", "ulaw".to_string()),
             Container::ALawCaf => ("caf", "caff", "alaw".to_string()),
+            Container::Float32Aifc => ("aifc", "AIFC", "BEF32".to_string()),
+            Container::Float32Caf => ("caf", "caff", "LEF32".to_string()),
+            Container::Float64Wav => ("wav", "WAVE", "LEF64".to_string()),
         };
         let path = new_path(extension);
         let converted = Command::new("/usr/bin/afconvert")
@@ -151,8 +193,15 @@ impl Track {
     /// sai igual nos dois canais.
     pub(crate) fn in_stereo(&self, sample: Sample) -> Vec<u8> {
         let copies = if self.spec.channels == 1 { 2 } else { 1 };
-        let mut out = Vec::with_capacity(self.samples.len() * copies * 4);
-        for &value in &self.samples {
+        let samples = match &self.samples {
+            Samples::Integer(samples) => samples,
+            Samples::Float32(samples) => {
+                assert_eq!(sample, Sample::Float32, "só o float32 o guarda exato");
+                return float_bytes(samples);
+            }
+        };
+        let mut out = Vec::with_capacity(samples.len() * copies * 4);
+        for &value in samples {
             for _ in 0..copies {
                 self.push_sample(&mut out, value, sample);
             }
@@ -186,8 +235,19 @@ impl Track {
 
     fn wav_bytes(&self) -> Vec<u8> {
         const PCM: u16 = 1;
+        const IEEE_FLOAT: u16 = 3;
         const HEADER_AFTER_RIFF_SIZE: u32 = 36;
         let sample_bytes = self.spec.bits / 8;
+        let (encoding, data) = match &self.samples {
+            Samples::Integer(samples) => {
+                let mut data = Vec::with_capacity(samples.len() * sample_bytes as usize);
+                for value in samples {
+                    data.extend(&value.to_le_bytes()[..sample_bytes as usize]);
+                }
+                (PCM, data)
+            }
+            Samples::Float32(samples) => (IEEE_FLOAT, float_bytes(samples)),
+        };
         let frame_bytes = sample_bytes * u32::from(self.spec.channels);
         let data_bytes = self.spec.frames * frame_bytes;
         let mut out = Vec::with_capacity(data_bytes as usize + 44);
@@ -195,7 +255,7 @@ impl Track {
         out.extend((HEADER_AFTER_RIFF_SIZE + data_bytes).to_le_bytes());
         out.extend(b"WAVEfmt ");
         out.extend(16u32.to_le_bytes());
-        out.extend(PCM.to_le_bytes());
+        out.extend(encoding.to_le_bytes());
         out.extend(self.spec.channels.to_le_bytes());
         out.extend(self.spec.rate.to_le_bytes());
         out.extend((self.spec.rate * frame_bytes).to_le_bytes());
@@ -203,9 +263,7 @@ impl Track {
         out.extend(&self.spec.bits.to_le_bytes()[..2]);
         out.extend(b"data");
         out.extend(data_bytes.to_le_bytes());
-        for value in &self.samples {
-            out.extend(&value.to_le_bytes()[..sample_bytes as usize]);
-        }
+        out.extend(data);
         // Todo bloco de um RIFF ocupa um número par de bytes.
         if out.len() % 2 == 1 {
             out.push(0);
@@ -220,6 +278,14 @@ impl Drop for Track {
             eprintln!("sobrou {}: {error}", self.path.display());
         }
     }
+}
+
+fn float_bytes(samples: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(samples.len() * 4);
+    for sample in samples {
+        out.extend(sample.to_le_bytes());
+    }
+    out
 }
 
 fn next_number() -> u32 {
