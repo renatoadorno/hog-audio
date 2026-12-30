@@ -429,20 +429,45 @@ fn o_device_que_nao_diz_os_decibeis_continua_com_veredito() {
     assert_eq!(status.verdict(), Some(BitPerfect));
 }
 
-/// Sob suspeita, o pedido do slider fica guardado e não chega ao device. A tela já mostra 100%, mas o fone
-/// continua onde estava.
+/// Sob suspeita, o pedido do slider fica guardado e não chega ao device. Se ela não se confirma, a tela volta
+/// ao volume que o device tem, e a faixa seguinte não sobe de repente.
 #[test]
-fn o_volume_pedido_que_nao_chegou_ao_device_nao_conta() {
-    let rig = Rig::with(Device::headphones());
-    let status = rig.engine.status();
-    rig.play(&short_track());
-    status.set_device_suspect(true);
+fn o_volume_pedido_sob_suspeita_nao_vale_se_ela_nao_se_confirma() {
+    let track = short_track();
+    for (mode, device, expected) in [
+        (
+            OutputMode::Exclusive,
+            Device::headphones(),
+            VOLUME_OF_HEADPHONES,
+        ),
+        (
+            OutputMode::Shared,
+            Device::headphones(),
+            altered(Alteration::SharedMode),
+        ),
+        (
+            OutputMode::Exclusive,
+            Device::dac().with_volume(None),
+            BitPerfect,
+        ),
+    ] {
+        let volume = device.settled().volume;
+        let rig = Rig::with(device);
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        let status = rig.engine.status();
+        rig.play(&track);
+        status.set_device_suspect(true);
+        rig.engine.set_volume(1.0).expect("deveria guardar");
 
-    rig.engine.set_volume(1.0).expect("deveria guardar");
-    status.set_device_suspect(false);
+        assert_eq!(rig.engine.recover(), None);
 
-    assert_eq!(status.volume(), Some(1.0));
-    assert_eq!(status.verdict(), Some(VOLUME_OF_HEADPHONES));
+        assert_eq!(status.volume(), volume, "{mode:?}");
+        assert_eq!(status.verdict(), Some(expected));
+        rig.play(&track);
+        assert_eq!(hal::settings().volume, volume, "{mode:?}");
+    }
 }
 
 /// A tela lê o veredito no poll, e a partida segura o engine por centenas de milissegundos.
