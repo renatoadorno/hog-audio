@@ -197,6 +197,21 @@ fn sem_duracao_declarada_comecar_no_fim_exato_nao_avisa() {
     assert_eq!(rig.engine.early_end(), None);
 }
 
+/// Sem música nenhuma, o começo e o fim são o mesmo lugar: nada faltou. Os 0 frames que ela declara se confundem
+/// com a duração não declarada.
+#[test]
+fn a_faixa_vazia_nao_avisa() {
+    let track = Track::noise(Spec {
+        frames: 0,
+        ..Spec::stereo24(44_100, 0)
+    });
+
+    let rig = play_from(&track, 0);
+
+    assert_eq!(rig.engine.status().problem(), None);
+    assert_eq!(rig.engine.early_end(), None);
+}
+
 /// Toca de `start` até o fim.
 fn play_from(track: &Track, start: u32) -> Rig {
     let rig = Rig::with(Device::headphones());
@@ -478,6 +493,27 @@ fn carregar_a_faixa_curta_nao_apaga_a_marca() {
     assert_eq!(marks(&player), [None]);
 }
 
+/// Carregar uma faixa só diz algo sobre ela.
+#[test]
+fn carregar_uma_faixa_so_mexe_na_marca_dela() {
+    let broken = Track::noise(Spec::stereo24(44_100, 2));
+    let fixed = Track::noise(Spec::stereo24(44_100, 2));
+    let whole = fixed.stored_as(Container::Wav);
+    broken.damage_file(0.0, CUT);
+    fixed.damage_file(0.0, CUT);
+    let _mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![broken.path().to_string(), fixed.path().to_string()]);
+    player.select_track(1).expect_err("o arquivo está vazio");
+    let marked = marks(&player);
+    assert!(marked[0].is_some() && marked[1].is_some());
+
+    fixed.overwrite_file_with(&whole);
+    player.select_track(1).expect("deveria carregar");
+
+    assert_eq!(marks(&player), [marked[0].clone(), None]);
+}
+
 /// Já a que não toca volta a servir assim que carrega: a fila não pode pulá-la depois.
 #[test]
 fn carregar_a_faixa_que_nao_tocava_apaga_a_marca() {
@@ -496,6 +532,25 @@ fn carregar_a_faixa_que_nao_tocava_apaga_a_marca() {
     assert_eq!(player.snapshot().state, PlayerState::Loaded);
     assert_eq!(marks(&player), [None]);
     assert_ne!(player.snapshot().queue_version, version, "a tela relê");
+}
+
+/// Sem saída de áudio, a carga nem chega a dizer se a faixa toca.
+#[test]
+fn a_carga_que_o_device_recusa_nao_apaga_a_marca() {
+    let track = Track::noise(Spec::stereo24(44_100, 2));
+    let whole = track.stored_as(Container::Wav);
+    track.damage_file(0.0, CUT);
+    let _mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    let marked = marks(&player);
+    assert!(marked[0].is_some());
+
+    track.overwrite_file_with(&whole);
+    hal::uninstall();
+    player.select_track(0).expect_err("não há saída de áudio");
+
+    assert_eq!(marks(&player), marked);
 }
 
 /// O arquivo sumiu durante a pausa e voltou. A faixa que retomou toca, e a fila não pode pulá-la depois.
