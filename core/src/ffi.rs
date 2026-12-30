@@ -4,8 +4,8 @@
 use coreaudio_sys::*;
 use std::mem::{MaybeUninit, size_of};
 
-/// O que os crates de cima usam do Core Audio. Só este crate depende do `coreaudio-sys`, e a lista é explícita para
-/// cada nome novo ser uma decisão.
+/// O que os crates de cima usam do Core Audio. No player, só este crate depende do `coreaudio-sys`, e a lista é
+/// explícita para cada nome novo ser uma decisão.
 pub use coreaudio_sys::{
     AudioStreamBasicDescription, kAudioDevicePropertyNominalSampleRate, kAudioFormatFlagIsFloat,
     kAudioFormatFlagIsNonInterleaved, kAudioFormatFlagIsNonMixable,

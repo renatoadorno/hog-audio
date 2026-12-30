@@ -43,7 +43,7 @@ pub struct Playback {
 }
 
 // SAFETY: `scratch` só é tocado pelo IOProc, que o Core Audio invoca numa única thread de tempo real
-// por vez; o laço de `--dump` (`run_dump`, em `main.rs`) não usa `scratch` — ele lê
+// por vez; o laço de `--dump` (`run_dump`, no `audio-cli`) não usa `scratch` — ele lê
 // `playback.ring` direto. O contrato é o mesmo do RingBuffer: um produtor (a thread que
 // decodifica) e um consumidor por vez (o IOProc ou o laço de dump, nunca os dois juntos).
 unsafe impl Sync for Playback {}

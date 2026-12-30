@@ -19,9 +19,14 @@ run = "cargo fmt"
 description = "Reprova Rust fora da formatação"
 run = "cargo fmt --check"
 
+# Duas vezes porque o `--all-targets` liga a feature `testing`: sem a segunda, passaria código que só o apoio a teste
+# usa, ou que só compila com ele.
 [tasks.lint]
-description = "Clippy, com aviso como erro"
-run = "cargo clippy --all-targets -- -D warnings"
+description = "Clippy, com aviso como erro, nos testes e no que vai para o release"
+run = [
+  "cargo clippy --all-targets -- -D warnings",
+  "cargo clippy -p audio-ffi -p audio-cli -- -D warnings",
+]
 
 # O nextest não roda doctests.
 [tasks.test]

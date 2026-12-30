@@ -16,7 +16,7 @@ manifesto do `audio-hal`:** sem ele o teste não roda, e nada reprova.
 - **Efeito no hardware, em arquivo ou em thread:** em `device`, `source` e `engine`, que só aplicam a
   regra.
 - **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`. O tipo ou a constante do Core Audio que outro crate
-  usa sai da lista que o `ffi` reexporta, e não do `coreaudio-sys`.
+  do player usa sai da lista que o `ffi` reexporta, e não do `coreaudio-sys`.
 
 O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão do usuário.
 
