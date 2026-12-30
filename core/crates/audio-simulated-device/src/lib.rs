@@ -5,6 +5,20 @@
 
 use std::process::Command;
 
+/// As funções do Core Audio que o player usa para falar com o device. No player de verdade, todas vêm do sistema.
+pub const HAL_FUNCTIONS: [&str; 10] = [
+    "_AudioDeviceCreateIOProcID",
+    "_AudioDeviceDestroyIOProcID",
+    "_AudioDeviceStart",
+    "_AudioDeviceStop",
+    "_AudioObjectAddPropertyListener",
+    "_AudioObjectGetPropertyData",
+    "_AudioObjectGetPropertyDataSize",
+    "_AudioObjectHasProperty",
+    "_AudioObjectIsPropertySettable",
+    "_AudioObjectSetPropertyData",
+];
+
 /// Uma função que o binário busca numa biblioteca do sistema.
 #[derive(Clone, Debug)]
 pub struct Import {
@@ -34,4 +48,16 @@ pub fn imports_of(executable: &str) -> Result<Vec<Import>, String> {
         imports.push(import.ok_or_else(|| format!("não sei ler esta linha do nm: {line}"))?);
     }
     Ok(imports)
+}
+
+/// O que o executável busca no Core Audio do sistema, em ordem alfabética.
+pub fn system_hal_functions(executable: &str) -> Result<Vec<String>, String> {
+    let mut functions = Vec::new();
+    for Import { name, library } in imports_of(executable)? {
+        if library == "CoreAudio" {
+            functions.push(name);
+        }
+    }
+    functions.sort();
+    Ok(functions)
 }

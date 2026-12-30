@@ -95,6 +95,7 @@ version = "0.1.0"
 dependencies = [
  "audio-domain",
  "audio-hal",
+ "audio-simulated-device",
  "uniffi",
 ]
 

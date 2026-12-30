@@ -2,31 +2,11 @@
 
 #![cfg(test)]
 
-use audio_simulated_device::imports_of;
+use audio_simulated_device::{HAL_FUNCTIONS, system_hal_functions};
 
 #[test]
 fn a_cli_continua_ligada_ao_core_audio_do_sistema() {
-    let mut from_system = Vec::new();
-    for import in imports_of(env!("CARGO_BIN_EXE_hog-audio")).expect("os imports da CLI") {
-        if import.library == "CoreAudio" {
-            from_system.push(import.name);
-        }
-    }
-    from_system.sort();
+    let functions = system_hal_functions(env!("CARGO_BIN_EXE_hog-audio"));
 
-    assert_eq!(
-        from_system,
-        [
-            "_AudioDeviceCreateIOProcID",
-            "_AudioDeviceDestroyIOProcID",
-            "_AudioDeviceStart",
-            "_AudioDeviceStop",
-            "_AudioObjectAddPropertyListener",
-            "_AudioObjectGetPropertyData",
-            "_AudioObjectGetPropertyDataSize",
-            "_AudioObjectHasProperty",
-            "_AudioObjectIsPropertySettable",
-            "_AudioObjectSetPropertyData",
-        ]
-    );
+    assert_eq!(functions.expect("os imports da CLI"), HAL_FUNCTIONS);
 }

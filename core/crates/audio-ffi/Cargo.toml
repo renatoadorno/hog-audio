@@ -17,6 +17,7 @@ uniffi.workspace = true
 
 [dev-dependencies]
 audio-hal = { path = "../audio-hal", features = ["testing"] }
+audio-simulated-device = { path = "../audio-simulated-device" }
 
 [lints]
 workspace = true
