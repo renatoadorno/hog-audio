@@ -848,10 +848,14 @@ impl Engine {
         let Some(device) = inner.hogged.as_ref().map(HoggedDevice::device_id) else {
             return;
         };
+        self.adopt_live_volume(inner, device);
+        // Só depois da leitura: se ele sumiu até aqui, o pedido espera a volta dele, como em toda perda.
+        if !is_alive(device) {
+            return;
+        }
         if holding_shared(inner) {
             inner.volume = None;
         }
-        self.adopt_live_volume(inner, device);
         if !has_volume_control(device) {
             self.status.set_volume(-1.0);
         }

@@ -74,6 +74,8 @@ struct World {
     after: Option<(Write, Action)>,
     /// O que corre quando o player reler o volume que acabou de escrever.
     on_volume_check: Option<Action>,
+    /// O que corre logo depois da próxima leitura desta propriedade de um device.
+    after_read: Option<(u32, Action)>,
 }
 
 type Action = Box<dyn FnOnce() + Send>;
@@ -120,6 +122,7 @@ pub(crate) fn install(devices: Vec<Device>) {
         writes: Vec::new(),
         after: None,
         on_volume_check: None,
+        after_read: None,
     });
 }
 
@@ -152,6 +155,14 @@ pub(crate) fn when_volume_is_checked(action: impl FnOnce() + Send + 'static) {
     let mut guard = world();
     let world = guard.as_mut().expect("o Mac simulado está instalado");
     world.on_volume_check = Some(Box::new(action));
+}
+
+/// Corre `action` quando o player acabar de conferir se o device ainda serve: o formato físico é a última
+/// leitura dessa conferência.
+pub(crate) fn when_device_was_checked(action: impl FnOnce() + Send + 'static) {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    world.after_read = Some((kAudioStreamPropertyPhysicalFormat, Box::new(action)));
 }
 
 /// O ouvinte tira o device da tomada. O hog e os callbacks dele se perdem.
@@ -384,6 +395,11 @@ fn read(object: AudioObjectID, selector: u32) -> Result<Vec<u8>, OSStatus> {
         {
             drop(guard);
             action();
+            return read;
+        }
+        if let Some((_, action)) = world.after_read.take_if(|(wanted, _)| *wanted == selector) {
+            drop(guard);
+            action();
         }
         return read;
     }
@@ -496,6 +512,7 @@ fn change_callbacks(
         writes,
         after: _,
         on_volume_check: _,
+        after_read: _,
     }) = guard.as_mut()
     else {
         return BAD_OBJECT;

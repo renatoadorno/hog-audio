@@ -319,6 +319,32 @@ fn o_volume_pedido_sob_suspeita_nao_espera_o_play_depois_do_rate_trocado() {
     assert_eq!(hal::settings().volume, Some(0.3));
 }
 
+/// A conferência passou, e o device some logo depois dela. O que o ouvinte pediu durante a suspeita não pode se
+/// perder ali: ele baixou para 10%, e a faixa voltaria nos 45% do device.
+#[test]
+fn o_device_que_some_logo_depois_da_conferencia_nao_apaga_o_pedido() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.engine.status().set_device_suspect(true);
+        rig.engine.set_volume(0.1).expect("deveria guardar");
+        hal::when_device_was_checked(hal::unplug);
+
+        assert_eq!(rig.engine.recover(), None, "{mode:?}: a conferência passou");
+        assert_eq!(rig.engine.status().volume(), Some(0.1), "{mode:?}");
+        assert!(rig.engine.recover().is_some(), "{mode:?}: agora ele sumiu");
+        assert_eq!(rig.engine.status().volume(), Some(0.1), "{mode:?}");
+
+        hal::plug_back();
+        rig.play(&track);
+        assert_eq!(hal::settings().volume, Some(0.1), "{mode:?}");
+    }
+}
+
 /// O device que anda de 10 em 10% responde erro aos 87% e vai a 90%. A tela mostra onde ele ficou, com ou sem os
 /// avisos dele, e a faixa seguinte parte dali.
 #[test]
