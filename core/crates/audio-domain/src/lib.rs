@@ -3,9 +3,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bit_perfect;
 pub mod format;
 pub mod output_mode;
 pub mod queue;
+pub mod recovery;
+pub mod requested_volume;
+pub mod status;
 pub mod transitions;
 pub mod tuning;
 pub mod volume;
