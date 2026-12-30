@@ -393,6 +393,23 @@ fn a_volta_que_falha_so_no_volume_e_contada_uma_vez() {
     assert_eq!(rig.engine.shutdown(), Ok(()));
 }
 
+/// `noErr` também não prova que a volta valeu.
+#[test]
+fn o_device_que_aceita_o_formato_de_volta_e_nao_o_assume_e_acusado() {
+    let device = device_for(OutputMode::Exclusive).with_faults(&[Fault::OriginalFormatIgnored]);
+    let rig = Rig::with(device);
+    rig.play(&track_96_24());
+
+    for _ in 0..2 {
+        let error = rig
+            .engine
+            .shutdown()
+            .expect_err("o device continua noutro formato");
+        assert!(error.contains(NOT_GIVEN_BACK), "{error}");
+    }
+    assert_eq!(hal::settings().physical, Sample::Int24);
+}
+
 /// A faixa seguinte toma por original o formato que a anterior deixou, e a volta dela dá certo.
 #[test]
 fn a_volta_que_falhou_entre_as_faixas_tambem_chega_ao_shutdown() {

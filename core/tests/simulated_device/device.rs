@@ -129,6 +129,8 @@ pub(crate) enum Fault {
     RateFallsBack,
     /// O formato físico de antes do player não é aceito de volta.
     OriginalFormatRefused,
+    /// `noErr`, e o device continua no formato que o player pôs.
+    OriginalFormatIgnored,
     CallbackFormatUnreadable,
     /// O volume existe, mas só se ajusta no próprio aparelho.
     VolumeFixed,
@@ -523,7 +525,9 @@ impl Device {
         accept(!(original && self.has(Fault::OriginalFormatRefused)))?;
         accept(self.samples.contains(&sample))?;
         accept(same_rate(format.mSampleRate, self.settings.rate))?;
-        if self.has(Fault::PhysicalFormatIgnored) {
+        if self.has(Fault::PhysicalFormatIgnored)
+            || original && self.has(Fault::OriginalFormatIgnored)
+        {
             return Ok(());
         }
         if self.has(Fault::PhysicalFormatSettlesOnVolume) {

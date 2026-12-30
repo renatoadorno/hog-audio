@@ -181,6 +181,26 @@ fn wait_for_rate(device: AudioObjectID, target: f64, watch: Option<&WatchState>)
     )
 }
 
+/// Como o rate, o formato físico pode ser aplicado depois de o set voltar, ou nunca. `false` se ele não
+/// assentou em `target` dentro do prazo.
+fn wait_for_physical_format(
+    stream: AudioObjectID,
+    target: &PhysicalFormat,
+    watch: Option<&WatchState>,
+) -> bool {
+    let address = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
+    wait_until(
+        || match get_property::<AudioStreamBasicDescription>(stream, &address) {
+            Ok(current) if PhysicalFormat::from_asbd(&current).same_as(target) => Check::Ready,
+            Err(status) if device_gone(status) => Check::Gone,
+            _ => Check::NotYet,
+        },
+        watch.map(|watch| (watch, Watched::PhysicalFormat)),
+        Duration::from_millis(10),
+        Duration::from_millis(250),
+    )
+}
+
 /// Uma escrita de volume da aquisição à espera da conferência.
 #[derive(Debug)]
 pub struct PendingVolume {
@@ -751,27 +771,11 @@ impl HoggedDevice {
                 os_status_text(status)
             ));
         }
-        // Como o rate, o formato físico pode ser aplicado depois de o set voltar. O virtual, o
-        // formato de entrega e a linha de base só são lidos depois de ele assentar; lidos antes,
-        // a base guardaria o formato velho e a notificação seguinte pararia a faixa como se
-        // alguém tivesse mexido no device. Sem falhar no teto: um device que ajustou o pedido
-        // nunca assenta nele, e quem julga o que ele assumiu é `confirm_assumed`.
+        // O virtual e o formato de entrega só são lidos depois de o físico assentar; lidos antes, o
+        // decodificador prepararia o som para o formato velho. Sem falhar no teto: um device que
+        // ajustou o pedido nunca assenta nele, e quem julga o que ele assumiu é `confirm_assumed`.
         let requested = PhysicalFormat::from_asbd(&target);
-        wait_until(
-            || match get_property::<AudioStreamBasicDescription>(self.stream_id, &physical_address)
-            {
-                Ok(current) if PhysicalFormat::from_asbd(&current).same_as(&requested) => {
-                    Check::Ready
-                }
-                Err(status) if device_gone(status) => Check::Gone,
-                _ => Check::NotYet,
-            },
-            self.watch
-                .as_deref()
-                .map(|watch| (watch, Watched::PhysicalFormat)),
-            Duration::from_millis(10),
-            Duration::from_millis(250),
-        );
+        wait_for_physical_format(self.stream_id, &requested, self.watch.as_deref());
 
         // O ideal é o IOProc ver exatamente o formato físico. Muitos devices recusam e mantêm
         // float32 no formato virtual — o que ainda preserva os bits, porque a conversão de
@@ -1298,26 +1302,7 @@ impl HoggedDevice {
         }
 
         if self.saved_formats {
-            // Espelha a ordem de acquire(): o rate primeiro, confirmado, e só então os
-            // formatos. Aplicar formato enquanto o device ainda está no rate negociado
-            // escreveria sobre um estado prestes a mudar.
-            let rate_address =
-                property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
-            if set_property(self.device_id, &rate_address, &self.original_rate) != 0
-                || !wait_for_rate(self.device_id, self.original_rate, self.watch.as_deref())
-            {
-                self.restore_error =
-                    Some("não consegui devolver o sample rate original ao device".to_string());
-            }
-
-            let physical_address =
-                property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
-            if set_property(self.stream_id, &physical_address, &self.original_physical) != 0 {
-                self.restore_error =
-                    Some("não consegui devolver o formato físico original ao device".to_string());
-            }
-            let virtual_address = property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL);
-            set_property(self.stream_id, &virtual_address, &self.original_virtual);
+            self.restore_rate_and_formats();
             self.saved_formats = false;
         }
 
@@ -1341,6 +1326,29 @@ impl HoggedDevice {
             }
             self.hogged = false;
         }
+    }
+
+    /// Espelha a ordem de `acquire`: o rate primeiro, confirmado, e só então os formatos. Aplicar formato
+    /// enquanto o device ainda está no rate negociado escreveria sobre um estado prestes a mudar.
+    fn restore_rate_and_formats(&mut self) {
+        let rate_address = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
+        if set_property(self.device_id, &rate_address, &self.original_rate) != 0
+            || !wait_for_rate(self.device_id, self.original_rate, self.watch.as_deref())
+        {
+            self.restore_error =
+                Some("não consegui devolver o sample rate original ao device".to_string());
+        }
+
+        let physical_address = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
+        let original = PhysicalFormat::from_asbd(&self.original_physical);
+        if set_property(self.stream_id, &physical_address, &self.original_physical) != 0
+            || !wait_for_physical_format(self.stream_id, &original, self.watch.as_deref())
+        {
+            self.restore_error =
+                Some("não consegui devolver o formato físico original ao device".to_string());
+        }
+        let virtual_address = property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL);
+        set_property(self.stream_id, &virtual_address, &self.original_virtual);
     }
 }
 
