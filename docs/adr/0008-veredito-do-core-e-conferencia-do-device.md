@@ -73,11 +73,14 @@ diz a causa** (decisão do usuário, em 29/12/2026).
 - **A conversão exata é aceita.** Inteiro de até 24 bits cabe em float32, que é o único formato do fone do Mac.
 - **O inteiro de 32 bits não cabe,** e só toca se o callback receber os 32.
 - **O modo afinado cobra o que sai do filtro,** que trabalha em float32.
-- **A culpa é do device, e não da faixa.** Ela não ganha marca de problema, porque pode tocar noutra saída.
+- **A culpa é do device, e não da faixa.** Ela não ganha marca de problema, porque pode tocar noutra saída. A
+  que a negociação recusa na carga continua ganhando.
+- **O device que só demorou a assentar toca.** Vale a última leitura, e não a do começo da partida.
 - **O callback que muda de formato durante a partida é recusado,** mesmo que o novo também guarde a faixa: o
   som já preparado sairia como ruído.
-- **A volta também é conferida.** Quando a aquisição e a volta falham, os dois erros aparecem, e o `shutdown`
-  acusa o device enquanto ele estiver no formato em que o player o deixou.
+- **A volta também é conferida,** esperando até 250 ms o formato físico assentar. Quando a aquisição e a volta
+  falham, os dois erros aparecem, e o `shutdown` acusa o device enquanto ele estiver no formato em que o player
+  o deixou. A falha só no volume é contada uma vez, porque o ouvinte o vê e o ajusta.
 
 ### A negociação
 
@@ -97,8 +100,13 @@ O que a negociação escolhe, a conferência aceita, num device que obedece.
 - **A palavra "bit-perfect" só aparece quando a resposta é essa.** Nas outras duas, a linha técnica mostra o
   motivo em poucas palavras, e a dica do botão do modo, numa frase.
 - **O motivo que já está na linha não se repete:** o selo "compartilhado" e o contador de underruns bastam.
+- **O fone e o DAC externo têm textos diferentes abaixo de 100%,** porque um altera as amostras e do outro não
+  se sabe.
 - **No mudo, o motivo é "mudo".** O slider pode estar em 100%.
-- **A linha encolhe em vez de cortar o fim,** que é onde está o motivo.
+- **O slider não diz 100% com o device abaixo disso.** A tolerância dele não vale nessa passagem.
+- **Na troca de faixa, o veredito espera o formato da faixa nova.** Antes disso, a linha juntaria a resposta de
+  uma ao formato da outra.
+- **A linha encolhe em vez de cortar o fim,** por onde o motivo sumiria.
 
 ## O limite
 
@@ -125,13 +133,15 @@ externo, o que ele faz depois de receber as amostras também não se vê.
 
 ## Consequências
 
-- Nenhuma amostra de arquivo íntegro muda no fone nem nas caixas do Mac.
+- O que o player entrega ao macOS no fone e nas caixas do Mac não muda: a decisão é sobre o que ele diz.
 - No fone do Mac, o teto de volume de 50% e a regra dos 100% juntos fazem a tela quase nunca dizer bit-perfect.
   É o resultado certo: abaixo disso os 24 bits não passam inteiros.
 - Um 5.1 passa a tocar num HDMI que está em estéreo e também publica 8 canais.
 - A API ganha `Snapshot.verdict`, com `Verdict`, `Alteration` e `Doubt`. Um motivo novo no core não compila na
   tela sem texto próprio.
-- A CLI imprime o veredito depois de conferir o device, e de novo quando ele muda. O `--info` não afirma nada.
+- A CLI imprime o veredito depois de conferir o device, e de novo quando ele muda. O `--dump` também, porque toma
+  e confere o device como a reprodução; o `--info` não afirma nada. A partida que falha mostra o que foi
+  negociado antes do erro.
 
 **Limites conhecidos:**
 
