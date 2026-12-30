@@ -75,8 +75,8 @@ pub unsafe extern "C" fn io_proc(
     // contratos independentes — todas repousam sobre os mesmos três invariantes:
     //
     // 1. `context` é o ponteiro registrado em `AudioDeviceCreateIOProcID` e aponta para um
-    //    `Playback` ainda vivo. Quem garante é `stop_and_release` (`engine.rs`): ela para o
-    //    device e destrói o registro do callback antes de derrubar o `Arc<Playback>`, e o vaza
+    //    `Playback` ainda vivo. Quem garante é o `HoggedDevice` (`device.rs`): ele guarda o
+    //    `Arc<Playback>` de `start` até parar o device e destruir o registro do callback, e o vaza
     //    se as duas chamadas falharem. Que nenhum callback corra depois disso vem do
     //    comportamento do Core Audio; o cabeçalho dele não promete.
     // 2. `output_data`, e cada `mBuffers[i].mData` dentro dele, vêm do Core Audio válidos por

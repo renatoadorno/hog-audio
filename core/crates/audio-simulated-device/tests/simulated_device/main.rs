@@ -8,6 +8,7 @@
 
 mod acquisition;
 mod assumed;
+mod callback;
 mod commands;
 mod device;
 mod devices;

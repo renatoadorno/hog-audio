@@ -200,7 +200,7 @@ impl Drop for SimulatedMac {
 
 /// O que o engine entregou ao callback como contexto.
 fn playback_of(callback: &Callback) -> &Playback {
-    // SAFETY: o contexto é o `Playback`, que o engine só solta depois de parar o device. Quem chama o
+    // SAFETY: o contexto é o `Playback`, que o `HoggedDevice` só solta depois de parar o device. Quem chama o
     // callback segura o `CYCLE`, e a parada espera por ele. Os outros usos são da thread do teste, sem
     // comando nenhum em curso.
     unsafe { &*(callback.context.0 as *const Playback) }
@@ -288,7 +288,7 @@ fn call_io_proc(callback: &Callback, format: &Format, frames: u32) -> Vec<Vec<u8
         .expect("o player registrou uma função nula");
     // SAFETY: os ponteiros vivem até a chamada voltar, `list` tem o layout de um `AudioBufferList`
     // com `count` buffers de `bytes` bytes, e o contexto é o que foi registrado com o callback, que o
-    // engine mantém vivo até destruir o registro.
+    // `HoggedDevice` mantém vivo até destruir o registro.
     let status = unsafe {
         io_proc(
             0,

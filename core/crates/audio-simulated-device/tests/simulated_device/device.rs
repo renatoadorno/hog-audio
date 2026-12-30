@@ -242,6 +242,10 @@ pub(crate) enum Fault {
     StartRefused,
     /// O device começa a tocar, mas não volta de uma parada.
     RestartRefused,
+    /// O device continua tocando.
+    StopRefused,
+    /// O callback continua registrado.
+    DestroyRefused,
     /// O device não diz a própria latência.
     LatencyUnreadable,
     /// O device diz que guarda horas de música.

@@ -1688,17 +1688,8 @@ impl Engine {
         // percorre decodificador, ring buffer e alinhamento de frame, que é onde estiveram os
         // bugs mais caros. Um atalho que apenas decodificasse não provaria nada disso.
         if attach_io_proc {
-            let context = Arc::as_ptr(&playback) as *mut std::ffi::c_void;
             let starting = Instant::now();
-            // SAFETY: o io_proc desreferencia este ponteiro cru, sem contagem de referência, a
-            // cada callback de tempo real do Core Audio. O invariante que sustenta isso: ao
-            // menos um `Arc<Playback>` fica vivo enquanto o callback puder disparar.
-            // `stop_and_release` garante a ordem inversa na saída — chama `hogged.stop()`,
-            // junta a produtora, destrói o IOProc e só então zera `inner.playback`. Que nenhum
-            // callback corra depois disso vem do comportamento do Core Audio, que o cabeçalho
-            // dele não promete.
-            // Se o stop e o destroy falharem, o `Playback` é vazado em vez de liberado.
-            let started = unsafe { hogged.start(Some(crate::playback::io_proc), context) };
+            let started = hogged.start(Arc::clone(&playback));
             self.timings.record(Phase::Start, starting);
             if let Err(error) = started {
                 // A produtora e o pré-buffer já rodaram; sem isto, ninguém mais teria a flag
@@ -1832,9 +1823,6 @@ impl Engine {
         {
             self.adopt_live_volume(inner, device);
         }
-        // O IOProc é destruído em `finish`, antes de o `Arc<Playback>` cair: o callback lê o
-        // ponteiro cru dele. Se nem o stop nem o destroy funcionaram, o callback pode
-        // continuar vivo, e o `Playback` fica vazado de propósito.
         let restore = match inner.hogged.as_mut() {
             Some(hogged) => give_back(hogged, &mut inner.unrestored),
             None => Ok(()),
@@ -1843,14 +1831,6 @@ impl Engine {
             && let Some(held) = self.volume_that_was_held(inner, device)
         {
             inner.held_by_ceiling.push(held);
-        }
-        if inner
-            .hogged
-            .as_ref()
-            .is_some_and(HoggedDevice::io_proc_may_still_run)
-            && let Some(playback) = inner.playback.as_ref()
-        {
-            std::mem::forget(Arc::clone(playback));
         }
         inner.playback = None;
         if let Some(hogged) = inner.hogged.take() {

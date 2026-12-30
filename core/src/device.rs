@@ -16,6 +16,7 @@ use crate::format::{
     Assumed, DeviceCaps, FileFormat, FormatFamily, PcmFormat, PhysicalFormatDesc, SampleRateRange,
     SampleType, check_assumed,
 };
+use crate::playback::{Playback, io_proc};
 use crate::recovery::{Baseline, LiveSignals, PhysicalFormat, SharedBaseline};
 
 const SCOPE_GLOBAL: u32 = kAudioObjectPropertyScopeGlobal;
@@ -705,10 +706,13 @@ pub struct HoggedDevice {
     device_id: AudioObjectID,
     stream_id: AudioObjectID,
     proc_id: AudioDeviceIOProcID,
+    /// O que o callback lê, por ponteiro cru e sem contar referência. Fica aqui enquanto houver `proc_id`: parar
+    /// não basta, porque `resume` religa o mesmo callback.
+    playback: Option<Arc<Playback>>,
     running: bool,
     hogged: bool,
     /// `AudioDeviceStop` e `AudioDeviceDestroyIOProcID` que falharam. Com os dois falhando, o
-    /// callback pode continuar vivo e quem segura o contexto dele não pode liberá-lo.
+    /// callback pode continuar vivo, e `playback` não pode ser liberado.
     stop_failed: bool,
     destroy_failed: bool,
 
@@ -746,6 +750,7 @@ impl HoggedDevice {
             device_id: kAudioObjectUnknown,
             stream_id: kAudioObjectUnknown,
             proc_id: None,
+            playback: None,
             running: false,
             hogged: false,
             stop_failed: false,
@@ -813,12 +818,6 @@ impl HoggedDevice {
 
     pub fn baseline(&self) -> Option<Baseline> {
         self.baseline
-    }
-
-    /// Depois de `finish`: o IOProc pode continuar sendo chamado, e o contexto que ele lê
-    /// tem de ficar vivo.
-    pub fn io_proc_may_still_run(&self) -> bool {
-        self.stop_failed && self.destroy_failed
     }
 
     #[expect(
@@ -1337,25 +1336,19 @@ impl HoggedDevice {
         self.original_volume = -1.0;
     }
 
-    /// Registra o callback e abre o fluxo.
-    ///
-    /// # Safety
-    ///
-    /// `context` é entregue ao Core Audio, que o repassa cru a cada disparo de `io_proc`.
-    /// Quem chama garante que ele aponta para um valor vivo enquanto o callback puder
-    /// disparar — isto é, até `finish` (ou o `Drop`) destruir o registro. `stop` não basta:
-    /// `resume` religa o mesmo callback, com o mesmo contexto. Se `io_proc_may_still_run`
-    /// responder sim depois de `finish`, o valor tem de viver para sempre.
-    pub unsafe fn start(
-        &mut self,
-        io_proc: AudioDeviceIOProc,
-        context: *mut std::ffi::c_void,
-    ) -> Result<(), String> {
+    /// Registra o callback, que passa a ler de `playback`, e abre o fluxo. Só uma vez: um segundo registro
+    /// soltaria o `Playback` do primeiro, com o callback dele ainda vivo. Para religar, `resume`.
+    pub fn start(&mut self, playback: Arc<Playback>) -> Result<(), String> {
+        if self.proc_id.is_some() {
+            return Err("este device já tem um callback registrado".to_string());
+        }
+        let context = Arc::as_ptr(&playback) as *mut std::ffi::c_void;
         let mut proc_id: AudioDeviceIOProcID = None;
-        // SAFETY: quem chama garante que `context` vive enquanto o callback puder disparar, e
-        // `proc_id` vive até a chamada voltar.
+        // SAFETY: `context` aponta para o `Playback` deste `Arc`, que `self.playback` guarda até o
+        // callback ser destruído; se o registro falha, ninguém o lê. `proc_id` vive até a chamada
+        // voltar.
         let status = unsafe {
-            AudioDeviceCreateIOProcID(self.device_id, io_proc, context, &raw mut proc_id)
+            AudioDeviceCreateIOProcID(self.device_id, Some(io_proc), context, &raw mut proc_id)
         };
         if status != 0 || proc_id.is_none() {
             return Err(format!(
@@ -1364,6 +1357,7 @@ impl HoggedDevice {
             ));
         }
         self.proc_id = proc_id;
+        self.playback = Some(playback);
 
         // SAFETY: `proc_id` acabou de ser registrado neste device.
         let status = unsafe { AudioDeviceStart(self.device_id, self.proc_id) };
@@ -1398,7 +1392,7 @@ impl HoggedDevice {
             return Err("não há callback registrado para retomar".to_string());
         }
         // SAFETY: `proc_id` continua registrado neste device: destruí-lo o zera. O contexto que o
-        // callback lê também vive, porque o contrato de `start` o exige até `finish`.
+        // callback lê também vive: `self.playback` só o solta depois disso.
         let status = unsafe { AudioDeviceStart(self.device_id, self.proc_id) };
         if status != 0 {
             return Err(format!(
@@ -1451,6 +1445,12 @@ impl HoggedDevice {
             let status = unsafe { AudioDeviceDestroyIOProcID(self.device_id, self.proc_id) };
             self.destroy_failed = status != 0;
             self.proc_id = None;
+            // Se nem o stop nem o destroy funcionaram, o callback pode continuar vivo, e o `Playback`
+            // que ele lê fica vazado de propósito.
+            let playback = self.playback.take();
+            if self.stop_failed && self.destroy_failed {
+                std::mem::forget(playback);
+            }
         }
 
         // No compartilhado o rate, o formato e o volume são do sistema: a soltura só para o

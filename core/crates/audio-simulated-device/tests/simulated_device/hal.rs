@@ -17,7 +17,7 @@
 //! tocar o que recebeu e só então ler a posição.
 //!
 //! O que ele não imita: fora esse bloco, o callback só corre ao mesmo tempo que um comando em
-//! `listen_during` e `listen_in_real_time`, e parar ou destruir o callback sempre dá certo.
+//! `listen_during` e `listen_in_real_time`.
 
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -61,8 +61,8 @@ pub(crate) struct Callback {
 pub(crate) struct Pointer(pub(crate) *mut c_void);
 
 // SAFETY: o ponteiro é um `Playback` ou um `WatchState`, os dois `Sync`, e só é usado enquanto o
-// registro existe: o engine mantém o `Playback` vivo até destruir o callback, e o core nunca libera
-// o `WatchState`.
+// registro existe: o `HoggedDevice` mantém o `Playback` vivo até destruir o callback, e o core nunca
+// libera o `WatchState`.
 unsafe impl Send for Pointer {}
 
 /// O Mac de um teste.
@@ -852,6 +852,9 @@ extern "C" fn AudioDeviceDestroyIOProcID(
 ) -> OSStatus {
     change_callbacks(device, Write::DestroyCallback, |target, callbacks| {
         registered(callbacks, target.id, id)?;
+        if target.has(Fault::DestroyRefused) {
+            return Err(ILLEGAL_OPERATION);
+        }
         callbacks.retain(|callback| callback.device != target.id);
         Ok(())
     })
@@ -887,6 +890,9 @@ extern "C" fn AudioDeviceStop(device: AudioObjectID, id: AudioDeviceIOProcID) ->
             return Ok(());
         }
         let callback = registered(callbacks, target.id, id)?;
+        if target.has(Fault::StopRefused) {
+            return Err(ILLEGAL_OPERATION);
+        }
         callback.running = false;
         callback.stopped_before = true;
         Ok(())
