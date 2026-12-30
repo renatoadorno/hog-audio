@@ -137,6 +137,21 @@ fn hog_busy_message(owner: pid_t, app: Option<&str>) -> String {
     )
 }
 
+/// Confere que ninguém tem o hog, antes de qualquer escrita: num device de outro app, escrever mexeria no áudio
+/// dele. O nosso próprio pid também é erro — reescrever o hog com o mesmo pid o desliga.
+fn confirm_free(device: AudioObjectID) -> Result<(), String> {
+    let me = std::process::id().cast_signed();
+    match hog_owner(device) {
+        Some(owner) if owner == me => {
+            Err("este processo já tem o device em modo exclusivo".to_string())
+        }
+        Some(owner) if owner > 0 => Err(hog_busy_message(owner, process_name(owner).as_deref())),
+        Some(_) => Ok(()),
+        // O dono pode ser este processo, de uma volta que ficou para depois: escrever o soltaria.
+        None => Err("não consegui ler quem usa o device em modo exclusivo".to_string()),
+    }
+}
+
 /// Confere que o hog é deste processo. `unowned` é a causa quando não é de ninguém.
 fn confirm_hog(device: AudioObjectID, unowned: &str) -> Result<(), String> {
     match hog_owner(device) {
@@ -861,10 +876,8 @@ impl HoggedDevice {
         self.baseline
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "a ordem hog, rate e formato se lê de cima a baixo"
-    )]
+    /// As etapas do modo exclusivo, na ordem em que correm: hog, rate e formato. A que falha deixa marcado o que
+    /// já mudou, e `restore` o devolve.
     pub fn acquire(
         &mut self,
         device: &OutputDevice,
@@ -880,44 +893,41 @@ impl HoggedDevice {
         self.device_id = device.id;
         self.stream_id = device.stream_id;
 
-        // Antes de qualquer escrita: com o hog de outro app, escrever mexeria no áudio dele, e
-        // nada aqui pode ficar marcado para restaurar. O nosso próprio pid também é erro —
-        // reescrever o hog com o mesmo pid o desliga.
-        let hog_address = property_address(kAudioDevicePropertyHogMode, SCOPE_GLOBAL);
-        let me = std::process::id().cast_signed();
-        match hog_owner(self.device_id) {
-            Some(owner) if owner == me => {
-                return Err("este processo já tem o device em modo exclusivo".to_string());
-            }
-            Some(owner) if owner > 0 => {
-                return Err(hog_busy_message(owner, process_name(owner).as_deref()));
-            }
-            Some(_) => {}
-            // O dono pode ser este processo, de uma volta que ficou para depois: escrever o soltaria.
-            None => {
-                return Err("não consegui ler quem usa o device em modo exclusivo".to_string());
-            }
-        }
+        // Com o hog de outro app, nada aqui pode ficar marcado para restaurar.
+        confirm_free(self.device_id)?;
+        self.save_original()?;
+        self.take_hog()?;
+        self.switch_rate(self.original_rate, rate)?;
 
-        // `device.nominal_rate` pode ter sido lido com o hardware ainda retido por uma sessão
-        // anterior: `Engine::load` consulta o device antes de soltá-lo, de propósito, para
-        // poder negociar sem apagar a faixa em reprodução se a negociação falhar. Um valor
-        // cacheado dessa consulta não é o rate original do hardware — é o rate que a própria
-        // sessão anterior impôs. Confiar nele aqui gravaria o restaurar errado e, se coincidir
-        // com o rate da faixa nova, também pularia a troca de rate (`same_rate` abaixo) com o
-        // hardware já devolvido a outra taxa por baixo. A fonte da verdade tem que ser o
-        // hardware agora, com o device já livre — `stop_and_release` sempre roda antes de
-        // qualquer `acquire` —, tanto para o que restaurar quanto para decidir a troca.
-        let rate_address = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
-        let live_rate = get_property::<f64>(self.device_id, &rate_address).map_err(|_| {
-            "não consegui ler o sample rate atual do device para poder restaurá-lo depois"
-                .to_string()
-        })?;
-        self.original_rate = live_rate;
+        // Formatos de faixa contínua chegam com a taxa zerada; é aqui que ela vira concreta.
+        let target = AudioStreamBasicDescription {
+            mSampleRate: rate,
+            ..*physical
+        };
+        self.switch_physical_format(&target)?;
+        self.switch_callback_format(&target);
+        self.stream_format = self.callback_format()?;
+
+        self.record_baseline()?;
+        Ok(())
+    }
+
+    /// Guarda o que `restore` vai devolver, lido do hardware agora.
+    ///
+    /// `OutputDevice::nominal_rate` não serve: ele pode ter sido lido com o hardware ainda retido por
+    /// uma sessão anterior. `Engine::load` consulta o device antes de soltá-lo, de propósito, para
+    /// poder negociar sem apagar a faixa em reprodução se a negociação falhar. Um valor
+    /// cacheado dessa consulta não é o rate original do hardware — é o rate que a própria
+    /// sessão anterior impôs. Confiar nele aqui gravaria o restaurar errado e, se coincidir
+    /// com o rate da faixa nova, também pularia a troca de rate (`switch_rate`) com o
+    /// hardware já devolvido a outra taxa por baixo. A fonte da verdade tem que ser o
+    /// hardware agora, com o device já livre — `stop_and_release` sempre roda antes de
+    /// qualquer `acquire` —, tanto para o que restaurar quanto para decidir a troca.
+    fn save_original(&mut self) -> Result<(), String> {
+        self.original_rate = self.live_rate()?;
 
         let physical_address = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
         let virtual_address = property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL);
-
         let (Ok(original_physical), Ok(original_virtual)) = (
             get_property::<AudioStreamBasicDescription>(self.stream_id, &physical_address),
             get_property::<AudioStreamBasicDescription>(self.stream_id, &virtual_address),
@@ -929,10 +939,23 @@ impl HoggedDevice {
         };
         self.original_physical = original_physical;
         self.original_virtual = original_virtual;
+        Ok(())
+    }
 
-        // O hog vem antes de mexer no formato: só o dono exclusivo troca o formato físico de
-        // maneira confiável, e é ele que impede o mixer de somar outros clientes ao stream.
-        let status = set_property(self.device_id, &hog_address, &me);
+    fn live_rate(&self) -> Result<f64, String> {
+        let address = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
+        get_property(self.device_id, &address).map_err(|_| {
+            "não consegui ler o sample rate atual do device para poder restaurá-lo depois"
+                .to_string()
+        })
+    }
+
+    /// Vem antes de mexer no formato: só o dono exclusivo troca o formato físico de
+    /// maneira confiável, e é ele que impede o mixer de somar outros clientes ao stream.
+    fn take_hog(&mut self) -> Result<(), String> {
+        let address = property_address(kAudioDevicePropertyHogMode, SCOPE_GLOBAL);
+        let me = std::process::id().cast_signed();
+        let status = set_property(self.device_id, &address, &me);
         if status != 0 {
             return Err(format!(
                 "não consegui tomar o device em modo exclusivo: {}",
@@ -944,29 +967,33 @@ impl HoggedDevice {
         // que não se lê pode ser este processo; `restore` confere de novo, e só escreve no que é nosso.
         self.hogged = true;
         self.saved_formats = true;
-        confirm_hog(self.device_id, "o device não confirmou o modo exclusivo")?;
+        confirm_hog(self.device_id, "o device não confirmou o modo exclusivo")
+    }
 
-        if !same_rate(live_rate, rate) {
-            let status = set_property(self.device_id, &rate_address, &rate);
-            if status != 0 {
-                return Err(format!(
-                    "o device recusou o sample rate: {}",
-                    os_status_text(status)
-                ));
-            }
-            if !wait_for_rate(self.device_id, rate, self.watch.as_deref()) {
-                return Err(
-                    "o device não assumiu o sample rate pedido dentro do tempo esperado"
-                        .to_string(),
-                );
-            }
+    /// Troca o rate, se o device não está nele, e espera o device assumir.
+    fn switch_rate(&self, live: f64, target: f64) -> Result<(), String> {
+        if same_rate(live, target) {
+            return Ok(());
         }
+        let address = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
+        let status = set_property(self.device_id, &address, &target);
+        if status != 0 {
+            return Err(format!(
+                "o device recusou o sample rate: {}",
+                os_status_text(status)
+            ));
+        }
+        if !wait_for_rate(self.device_id, target, self.watch.as_deref()) {
+            return Err(
+                "o device não assumiu o sample rate pedido dentro do tempo esperado".to_string(),
+            );
+        }
+        Ok(())
+    }
 
-        // Formatos de faixa contínua chegam com a taxa zerada; é aqui que ela vira concreta.
-        let mut target = *physical;
-        target.mSampleRate = rate;
-
-        let status = set_property(self.stream_id, &physical_address, &target);
+    fn switch_physical_format(&self, target: &AudioStreamBasicDescription) -> Result<(), String> {
+        let address = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
+        let status = set_property(self.stream_id, &address, target);
         if status != 0 {
             return Err(format!(
                 "o device recusou o formato físico: {}",
@@ -976,30 +1003,45 @@ impl HoggedDevice {
         // O virtual e o formato de entrega só são lidos depois de o físico assentar; lidos antes, o
         // decodificador prepararia o som para o formato velho. Sem falhar no teto: um device que
         // ajustou o pedido nunca assenta nele, e quem julga o que ele assumiu é `confirm_assumed`.
-        let requested = physical_format(&target);
+        let requested = physical_format(target);
         wait_for_physical_format(self.stream_id, &requested, self.watch.as_deref());
-
-        // O ideal é o IOProc ver exatamente o formato físico. Muitos devices recusam e mantêm
-        // float32 no formato virtual — o que ainda preserva os bits, porque a conversão de
-        // inteiro de até 24 bits para float32 e de volta é exata.
-        self.virtual_format_locked = set_property(self.stream_id, &virtual_address, &target) == 0;
-        // No misturável o callback fica em float32, e a espera iria sempre até o prazo. Sem falhar no teto,
-        // pelo mesmo motivo do físico.
-        if target.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 {
-            wait_for_callback_format(self.stream_id, &target);
-        }
-
-        self.stream_format = get_property(self.stream_id, &virtual_address).map_err(|_| {
-            "não consegui ler o formato que o device vai entregar ao callback".to_string()
-        })?;
-
-        self.record_baseline()?;
         Ok(())
     }
 
-    /// Guarda como linha de base o rate e o formato físico em que o device ficou, e os devolve: é o que ele
-    /// assumiu, não o que pedimos, e é contra isso que uma mudança por fora é julgada depois.
+    /// O ideal é o IOProc ver exatamente o formato físico. Muitos devices recusam e mantêm
+    /// float32 no formato virtual — o que ainda preserva os bits, porque a conversão de
+    /// inteiro de até 24 bits para float32 e de volta é exata.
+    fn switch_callback_format(&mut self, target: &AudioStreamBasicDescription) {
+        let address = property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL);
+        self.virtual_format_locked = set_property(self.stream_id, &address, target) == 0;
+        // No misturável o callback fica em float32, e a espera iria sempre até o prazo. Sem falhar no teto,
+        // pelo mesmo motivo do físico.
+        if target.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 {
+            wait_for_callback_format(self.stream_id, target);
+        }
+    }
+
+    fn callback_format(&self) -> Result<AudioStreamBasicDescription, String> {
+        let address = property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL);
+        get_property(self.stream_id, &address).map_err(|_| {
+            "não consegui ler o formato que o device vai entregar ao callback".to_string()
+        })
+    }
+
+    /// Guarda como linha de base o rate e o formato físico em que o device ficou, e os devolve: é contra isso
+    /// que uma mudança por fora é julgada depois.
     fn record_baseline(&mut self) -> Result<(f64, AudioStreamBasicDescription), String> {
+        let (nominal_rate, physical) = self.settled_state()?;
+        self.baseline = Some(Baseline {
+            pid: std::process::id().cast_signed(),
+            nominal_rate,
+            physical: physical_format(&physical),
+        });
+        Ok((nominal_rate, physical))
+    }
+
+    /// O rate e o formato físico em que o device ficou: o que ele assumiu, e não o que pedimos.
+    fn settled_state(&self) -> Result<(f64, AudioStreamBasicDescription), String> {
         let rate = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
         let physical = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
         let (Ok(nominal_rate), Ok(physical)) = (
@@ -1010,11 +1052,6 @@ impl HoggedDevice {
                 "não consegui ler o estado final do device depois de configurá-lo".to_string(),
             );
         };
-        self.baseline = Some(Baseline {
-            pid: std::process::id().cast_signed(),
-            nominal_rate,
-            physical: physical_format(&physical),
-        });
         Ok((nominal_rate, physical))
     }
 
@@ -1051,10 +1088,6 @@ impl HoggedDevice {
     /// hog e sem gravar formato nenhum. `physical` é o formato que a negociação escolheu, e o
     /// device tem de estar nele. Sem o hog, `restore` não escreve nada: a soltura deste device
     /// só para e destrói o IOProc.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "a ordem das conferências antes de alimentar o device se lê de cima a baixo"
-    )]
     pub fn acquire_shared(
         &mut self,
         device: &OutputDevice,
@@ -1068,67 +1101,41 @@ impl HoggedDevice {
         self.stream_id = device.stream_id;
         self.shared = true;
 
-        // Antes de qualquer escrita: nenhuma cai num device que outro processo segura.
-        let me = std::process::id().cast_signed();
-        match hog_owner(self.device_id) {
-            Some(owner) if owner == me => {
-                return Err("este processo já tem o device em modo exclusivo".to_string());
-            }
-            Some(owner) if owner > 0 => {
-                return Err(hog_busy_message(owner, process_name(owner).as_deref()));
-            }
-            Some(_) => {}
-            None => {
-                return Err("não consegui ler quem usa o device em modo exclusivo".to_string());
-            }
-        }
-
-        let rate_address = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
-        let live_rate = get_property::<f64>(self.device_id, &rate_address).map_err(|_| {
-            "não consegui ler o sample rate atual do device para poder restaurá-lo depois"
-                .to_string()
-        })?;
+        confirm_free(self.device_id)?;
+        let live_rate = self.live_rate()?;
         self.shared_rate_before = Some(live_rate);
+        self.switch_rate(live_rate, rate)?;
+        self.confirm_shared_format(rate, physical)?;
+        self.stream_format = self.callback_format()?;
 
-        if !same_rate(live_rate, rate) {
-            let status = set_property(self.device_id, &rate_address, &rate);
-            if status != 0 {
-                return Err(format!(
-                    "o device recusou o sample rate: {}",
-                    os_status_text(status)
-                ));
-            }
-            if !wait_for_rate(self.device_id, rate, self.watch.as_deref()) {
-                return Err(
-                    "o device não assumiu o sample rate pedido dentro do tempo esperado"
-                        .to_string(),
-                );
-            }
-        }
+        let (nominal_rate, physical) = self.settled_state()?;
+        self.shared_baseline = Some(SharedBaseline {
+            nominal_rate,
+            physical: physical_format(&physical),
+        });
+        Ok(())
+    }
 
-        // O formato físico acompanha o rate de forma assíncrona: lido antes de assentar, um
-        // device certo pareceria errado. A conferência é a do que preserva os bits, a família no
-        // rate da faixa; o que o callback recebe é o formato virtual, lido logo abaixo.
+    /// O formato físico acompanha o rate de forma assíncrona: lido antes de assentar, um
+    /// device certo pareceria errado. A conferência é a do que preserva os bits, a família no
+    /// rate da faixa; o que o callback recebe é o formato virtual, que `callback_format` lê.
+    fn confirm_shared_format(
+        &self,
+        rate: f64,
+        physical: &AudioStreamBasicDescription,
+    ) -> Result<(), String> {
         let expected = format_family(physical);
-        let physical_address = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
-        let settled = wait_until(
-            || match get_property::<AudioStreamBasicDescription>(self.stream_id, &physical_address)
-            {
-                Ok(current)
-                    if current.mFormatID == kAudioFormatLinearPCM
-                        && format_family(&current) == expected
-                        && same_rate(current.mSampleRate, rate) =>
-                {
-                    Check::Ready
-                }
-                Err(status) if device_gone(status) => Check::Gone,
-                _ => Check::NotYet,
-            },
+        let settled = wait_for_stream_format(
+            self.stream_id,
+            kAudioStreamPropertyPhysicalFormat,
             self.watch
                 .as_deref()
                 .map(|watch| (watch, Watched::PhysicalFormat)),
-            Duration::from_millis(10),
-            Duration::from_millis(250),
+            |current| {
+                current.mFormatID == kAudioFormatLinearPCM
+                    && format_family(current) == expected
+                    && same_rate(current.mSampleRate, rate)
+            },
         );
         if !settled {
             return Err(
@@ -1137,24 +1144,6 @@ impl HoggedDevice {
                     .to_string(),
             );
         }
-
-        let virtual_address = property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL);
-        self.stream_format = get_property(self.stream_id, &virtual_address).map_err(|_| {
-            "não consegui ler o formato que o device vai entregar ao callback".to_string()
-        })?;
-
-        let (Ok(nominal_rate), Ok(physical)) = (
-            get_property::<f64>(self.device_id, &rate_address),
-            get_property::<AudioStreamBasicDescription>(self.stream_id, &physical_address),
-        ) else {
-            return Err(
-                "não consegui ler o estado final do device depois de configurá-lo".to_string(),
-            );
-        };
-        self.shared_baseline = Some(SharedBaseline {
-            nominal_rate,
-            physical: physical_format(&physical),
-        });
         Ok(())
     }
 
