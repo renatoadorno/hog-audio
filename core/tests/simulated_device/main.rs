@@ -4,6 +4,8 @@
 //! fala com o device (`hal`). Os `tools/verify*` não cobrem isto: eles rodam em `--dump`, que pula
 //! o `io_proc`. Nada aqui toma um device nem faz som: `isolation` aborta o executável se ele puder.
 
+#![cfg(test)]
+
 mod acquisition;
 mod assumed;
 mod commands;

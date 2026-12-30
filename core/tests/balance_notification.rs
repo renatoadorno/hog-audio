@@ -6,6 +6,8 @@
 //!
 //! `cargo nextest run --profile hardware --run-ignored only --test balance_notification`
 
+#![cfg(test)]
+
 use std::time::Duration;
 
 use coreaudio_sys::*;

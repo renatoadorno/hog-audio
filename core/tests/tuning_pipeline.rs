@@ -5,6 +5,7 @@
 //! sai, compara-se a amplitude — em vez de reusar a FFT que desenhou o filtro. Um erro dentro
 //! dela se esconderia atrás de si mesmo.
 
+#![cfg(test)]
 #![expect(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,

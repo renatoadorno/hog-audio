@@ -46,6 +46,8 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 - **Exceção só com `#[expect(lint, reason = "...")]`,** com o motivo daquele caso. O `#[allow]` reprova.
 - **Todo `unsafe` leva um `// SAFETY:`** que diz o que torna cada ponteiro válido e quem o mantém vivo.
   Afirme só o que o código garante.
+- **Todo arquivo de teste em `tests/` começa com `#![cfg(test)]`.** Num crate fora da raiz do workspace, sem
+  isso, o clippy cobra dos helpers dele as regras de produção.
 - **Conversão numérica no caminho do áudio não vira `try_from`,** que acrescenta desvio ou panic. Use
   `#[expect]` e diga por que o valor cabe.
 - **Mexeu no `Cargo.lock`:** rode `mise run //core:deny`. Ele baixa a base de vulnerabilidades do RustSec e

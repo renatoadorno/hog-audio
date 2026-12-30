@@ -16,6 +16,8 @@
 //!
 //! `cargo test --release --test volume_notification -- --ignored --nocapture`
 
+#![cfg(test)]
+
 use std::time::{Duration, Instant};
 
 use coreaudio_sys::*;
