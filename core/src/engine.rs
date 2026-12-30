@@ -137,7 +137,7 @@ pub(crate) struct QueueEntry {
 pub(crate) enum TrackFailure {
     /// Não carregou ou não partiu: o auto-avanço a pula.
     Unplayable(String),
-    /// Tocou, e o som acabou antes da hora: o auto-avanço volta a tocá-la.
+    /// Partiu, e o som acabou antes da hora: o auto-avanço volta a tocá-la.
     EndedEarly(String),
 }
 
@@ -582,15 +582,15 @@ impl Engine {
     }
 
     /// As que o auto-avanço pula.
-    pub(crate) fn failed_tracks(&self) -> Vec<bool> {
-        let mut failed = Vec::new();
+    pub(crate) fn unplayable_tracks(&self) -> Vec<bool> {
+        let mut unplayable = Vec::new();
         for entry in &self.lock().queue {
-            failed.push(match entry.failure {
+            unplayable.push(match entry.failure {
                 Some(TrackFailure::Unplayable(_)) => true,
                 Some(TrackFailure::EndedEarly(_)) | None => false,
             });
         }
-        failed
+        unplayable
     }
 
     pub(crate) fn remove_queue_entry(&self, index: usize) -> Result<(bool, Option<usize>), String> {

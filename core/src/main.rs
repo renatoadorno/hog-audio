@@ -490,11 +490,13 @@ fn run() -> i32 {
         }
     }
 
+    // Antes do aviso: um Ctrl+C que chega com a música já acabada não a interrompeu.
+    let interrupted = interrupted();
     let early_end = engine.early_end();
     let ending = Ending {
         early_end: early_end.as_deref(),
         lost_device,
-        interrupted: interrupted(),
+        interrupted,
     };
     if let Some(problem) = ending.early_end {
         eprintln!("erro: {problem}");
@@ -537,9 +539,14 @@ struct Ending<'a> {
 fn exit_code(ending: Ending<'_>) -> i32 {
     /// 128 mais o número do SIGINT, como o shell relata quem morre por Ctrl+C.
     const INTERRUPTED: i32 = 130;
-    if ending.early_end.is_some() || ending.lost_device {
+    let Ending {
+        early_end,
+        lost_device,
+        interrupted,
+    } = ending;
+    if early_end.is_some() || lost_device {
         1
-    } else if ending.interrupted {
+    } else if interrupted {
         INTERRUPTED
     } else {
         0

@@ -247,8 +247,8 @@ impl AudioPlayer {
         };
         let mut from = current.saturating_add(1);
         loop {
-            let failed = self.engine.failed_tracks();
-            let Some(index) = next_playable(from, &failed, len) else {
+            let unplayable = self.engine.unplayable_tracks();
+            let Some(index) = next_playable(from, &unplayable, len) else {
                 return Ok(None);
             };
             match self.load_queue_index(index, true, false) {

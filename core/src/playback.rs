@@ -78,8 +78,8 @@ pub unsafe extern "C" fn io_proc(
     //    se as duas chamadas falharem. Que nenhum callback corra depois disso vem do
     //    comportamento do Core Audio; o cabeçalho dele não promete.
     // 2. `output_data`, e cada `mBuffers[i].mData` dentro dele, vêm do Core Audio válidos por
-    //    `mDataByteSize` bytes enquanto a chamada durar. O `mData` só vem nulo num stream
-    //    desligado (`AudioHardware.h`), e o player não desliga nenhum: isso se faz escrevendo
+    //    `mDataByteSize` bytes enquanto a chamada durar. O cabeçalho (`AudioHardware.h`) prevê
+    //    `mData` nulo em stream desligado, e o player não desliga nenhum: isso se faz escrevendo
     //    `kAudioDevicePropertyIOProcStreamUsage`, que ele não usa. `mBuffers` é array de
     //    tamanho variável: `mNumberBuffers` elementos contíguos seguem o primeiro. O ramo não
     //    intercalado conta com todos do mesmo tamanho, que é como esse formato se define, e
