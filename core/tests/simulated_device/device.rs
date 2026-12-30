@@ -234,6 +234,8 @@ pub(crate) enum Fault {
     FirstVolumeIgnored,
     /// `noErr`, e o volume só desce.
     VolumeNeverRises,
+    /// O volume anda de 10 em 10%.
+    CoarseVolume,
     /// O device some na hora em que o volume é escrito.
     GoneOnVolume,
     CallbackRefused,
@@ -831,7 +833,12 @@ impl Device {
             .ok_or(UNKNOWN_PROPERTY)?;
         let stuck = scalar > volume && self.has(Fault::VolumeNeverRises);
         if !stuck && !self.has(Fault::VolumeIgnored) {
-            self.settings.volume = Some(scalar);
+            let coarse = self.has(Fault::CoarseVolume);
+            self.settings.volume = Some(if coarse {
+                (scalar * 10.0).round() / 10.0
+            } else {
+                scalar
+            });
         }
         Ok(())
     }

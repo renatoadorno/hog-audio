@@ -319,6 +319,40 @@ fn o_volume_pedido_sob_suspeita_nao_espera_o_play_depois_do_rate_trocado() {
     assert_eq!(hal::settings().volume, Some(0.3));
 }
 
+/// O device que anda de 10 em 10% responde erro aos 87% e vai a 90%. A tela mostra onde ele ficou, com ou sem os
+/// avisos dele, e a faixa seguinte parte dali.
+#[test]
+fn no_device_de_passo_grosso_a_tela_mostra_onde_o_volume_ficou() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        for faults in [
+            &[Fault::CoarseVolume][..],
+            &[Fault::CoarseVolume, Fault::ListenersRefused][..],
+        ] {
+            let device = Device::headphones()
+                .with_volume(Some(0.2))
+                .with_faults(faults);
+            let rig = Rig::with(device);
+            rig.engine
+                .set_output_mode(mode)
+                .expect("parado, a troca só escolhe");
+            rig.play(&track);
+
+            rig.engine
+                .set_volume(0.87)
+                .expect_err("o device parou noutro volume");
+
+            let case = format!("{mode:?}, {faults:?}");
+            assert_eq!(hal::settings().volume, Some(0.9), "{case}");
+            assert_eq!(rig.engine.status().volume(), Some(0.9), "{case}");
+
+            rig.play(&track);
+            assert_eq!(hal::settings().volume, Some(0.9), "{case}");
+            assert_eq!(rig.engine.status().volume(), Some(0.9), "{case}");
+        }
+    }
+}
+
 #[test]
 fn o_volume_que_o_device_recusou_nao_vira_o_pedido_da_proxima_faixa() {
     let track = track_44_16();

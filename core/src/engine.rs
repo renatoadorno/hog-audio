@@ -1185,8 +1185,11 @@ impl Engine {
                 if let Err(error) = hogged.set_volume_interactive(scalar) {
                     // Guardado, o pedido que este device não cumpre recusaria toda partida seguinte. O do
                     // device que sumiu continua valendo, para quando ele voltar, e por isso aparece na tela.
-                    if is_alive(hogged.device_id()) {
+                    let device = hogged.device_id();
+                    if is_alive(device) {
                         inner.volume = previous;
+                        // Um device de passo grosso muda, mas para em outro valor.
+                        self.adopt_live_volume(&mut inner, device);
                     } else {
                         self.status.set_volume(scalar);
                     }
