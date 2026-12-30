@@ -270,15 +270,23 @@ impl Playback {
     /// Pausando: o device recebe silêncio, e a música fica no ring.
     fn hold_music(&self, reading: &mut Reading, mut request: Request<'_>) {
         request.silence();
-        let bytes_per_frame = if self.non_interleaved {
-            self.bytes_per_sample
-        } else {
-            self.bytes_per_frame
-        };
-        let frames = request.bytes(0).len() / bytes_per_frame as usize;
+        let frames = self.frames_asked(&mut request);
         if self.music_has_left(reading, 0, frames) {
             self.drained.store(true, Ordering::Release);
         }
+    }
+
+    /// Quantos frames cabem no pedido. Com um buffer por canal, o formato promete todos iguais: se um vier menor,
+    /// é ele que manda, e os canais continuam juntos.
+    fn frames_asked(&self, request: &mut Request<'_>) -> usize {
+        if !self.non_interleaved {
+            return request.bytes(0).len() / self.bytes_per_frame as usize;
+        }
+        let mut shortest = request.bytes(0).len();
+        for channel in 1..request.count().min(self.channels as usize) {
+            shortest = shortest.min(request.bytes(channel).len());
+        }
+        shortest / self.bytes_per_sample as usize
     }
 
     /// Todos os canais num buffer só, como o ring guarda.
@@ -299,7 +307,7 @@ impl Playback {
         let producer_done = self.producer_is_done();
         let sample = self.bytes_per_sample as usize;
         let frame = self.bytes_per_frame as usize;
-        let frames = request.bytes(0).len() / sample;
+        let frames = self.frames_asked(&mut request);
         let need = frames * frame;
         if need > reading.scratch.len() {
             // O device pediu mais do que reservamos: cala, não arrisca.
@@ -318,13 +326,15 @@ impl Playback {
                 target.fill(0);
                 continue;
             }
+            let (samples, beyond) = target.split_at_mut(frames * sample);
             let from = channel * sample;
-            for (target, frame) in target
+            for (target, frame) in samples
                 .chunks_exact_mut(sample)
                 .zip(block.chunks_exact(frame))
             {
                 target.copy_from_slice(&frame[from..from + sample]);
             }
+            beyond.fill(0);
         }
         self.account(reading, got, need, producer_done);
     }
@@ -919,6 +929,32 @@ mod tests {
         assert_eq!(left, vec![0x10, 0x11, 0x12, 0x13, 0x14, 0x15]);
         assert_eq!(right, vec![0x20, 0x21, 0x22, 0x23, 0x24, 0x25]);
         assert_eq!(extra, vec![0, 0, 0, 0, 0, 0]);
+    }
+
+    /// O formato promete buffers iguais. Se um vier menor, nada é escrito fora dele, e nenhum canal leva música
+    /// que o outro não levou.
+    #[test]
+    fn com_buffers_desiguais_os_canais_param_no_menor() {
+        for (left_frames, right_frames) in [(4, 2), (2, 4)] {
+            let status = Arc::new(SharedStatus::new());
+            let client = client_format(4, 2);
+            let (playback, mut writer, mut reader) =
+                Playback::new(64, &client, true, 0, Arc::clone(&status));
+            let music: Vec<u8> = (1..=16).collect(); // 4 frames
+            writer.write(&music);
+
+            let mut left = vec![0xFFu8; left_frames * 2];
+            let mut right = vec![0xFFu8; right_frames * 2];
+            let mut list = SyntheticBufferList::new(&[buffer(&mut left), buffer(&mut right)]);
+            call_io_proc(&mut reader, list.as_mut_ptr());
+
+            assert_eq!(left[..4], [1, 2, 5, 6], "{left_frames}");
+            assert_eq!(right[..4], [3, 4, 7, 8], "{left_frames}");
+            assert!(left[4..].iter().chain(&right[4..]).all(|&b| b == 0));
+            assert_eq!(playback.ring().consumed(), 8, "o resto espera no ring");
+            assert_eq!(status.frames_rendered(), 2, "{left_frames}");
+            assert_eq!(status.underruns(), 0, "{left_frames}");
+        }
     }
 
     #[test]
