@@ -193,8 +193,8 @@ fn no_compartilhado_a_recusa_fala_do_formato_em_uso_e_a_faixa_toca_no_exclusivo(
 
         assert_eq!(
             refused.expect_err("o formato em uso tem 16 bits"),
-            "o device está em inteiro de 16 bits, 2 canais, que não serve a esta faixa, e o modo \
-             compartilhado não troca o formato físico; no modo exclusivo ela toca"
+            "esta faixa não toca com o device em inteiro de 16 bits, 2 canais, e o modo compartilhado \
+             não troca o formato físico; no modo exclusivo ela toca"
         );
         assert_eq!(hal::writes(), []);
 

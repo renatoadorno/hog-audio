@@ -452,8 +452,7 @@ impl std::fmt::Display for FormatFamily {
 }
 
 /// A negociação do modo compartilhado, em que o device fica no formato físico em que está, `current`.
-/// `exclusive_route` é por onde a faixa iria no exclusivo. Se nem ele a toca, o motivo que vale é o dele:
-/// o que falta é do device, e não do modo.
+/// `exclusive_route` é por onde a faixa iria no exclusivo.
 pub fn negotiate_shared(
     file: &FileFormat,
     exclusive_route: Route,
@@ -464,14 +463,20 @@ pub fn negotiate_shared(
     if shared.play {
         return shared;
     }
-    let exclusive = negotiate(file, exclusive_route, caps);
-    if !exclusive.play {
-        return exclusive;
+    // Se nenhum formato do device serve ao mixer, o que falta é do device, e não do modo.
+    let in_any_format = negotiate(file, Route::ThroughFloat32, caps);
+    if !in_any_format.play {
+        return in_any_format;
     }
+    let advice = if negotiate(file, exclusive_route, caps).play {
+        "; no modo exclusivo ela toca"
+    } else {
+        ""
+    };
     Decision {
         reason: format!(
-            "o device está em {current}, que não serve a esta faixa, e o modo compartilhado não troca \
-             o formato físico; no modo exclusivo ela toca"
+            "esta faixa não toca com o device em {current}, e o modo compartilhado não troca o formato \
+             físico{advice}"
         ),
         ..shared
     }
@@ -1360,21 +1365,23 @@ mod tests {
         assert_eq!(d.physical_format_index, -1);
         assert_eq!(
             d.reason,
-            "o device está em inteiro de 16 bits, 2 canais, que não serve a esta faixa, e o modo \
-             compartilhado não troca o formato físico; no modo exclusivo ela toca"
+            "esta faixa não toca com o device em inteiro de 16 bits, 2 canais, e o modo compartilhado \
+             não troca o formato físico; no modo exclusivo ela toca"
         );
     }
 
     /// Prometer o exclusivo a quem ele também recusa mandaria o ouvinte trocar de modo à toa.
     #[test]
     fn no_compartilhado_a_recusa_so_promete_o_exclusivo_se_ele_tocar() {
+        // O de 32 bits tocaria com o device noutro formato, pelo mixer. O exclusivo o arredondaria.
+        const FORMAT_IN_USE: &str = "esta faixa não toca com o device em inteiro de 16 bits, 2 canais, e o \
+                                     modo compartilhado não troca o formato físico";
         let caps = caps_at_96k(vec![int_format(0, 96000.0, 16), int_format(1, 96000.0, 32)]);
         let shared = |file: &FileFormat, route| {
             negotiate_shared(file, route, &caps, family(SampleType::Integer, 16)).reason
         };
 
         for refused in [
-            file(96000.0, 32, 2),
             file(96000.0, 24, 6),
             file(192000.0, 24, 2),
             float_file(96000.0, 32),
@@ -1386,9 +1393,13 @@ mod tests {
             );
         }
 
-        // Com a afinação ligada, o exclusivo toca o de 32 bits.
-        let tuned = shared(&file(96000.0, 32, 2), Route::ThroughFloat32);
-        assert!(tuned.ends_with("no modo exclusivo ela toca"), "{tuned}");
+        let of_32 = file(96000.0, 32, 2);
+        assert_eq!(shared(&of_32, Route::Direct), FORMAT_IN_USE);
+        // Com a afinação ligada, o exclusivo também o toca.
+        assert_eq!(
+            shared(&of_32, Route::ThroughFloat32),
+            format!("{FORMAT_IN_USE}; no modo exclusivo ela toca")
+        );
     }
 
     #[test]
