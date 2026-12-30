@@ -72,7 +72,7 @@ fn erro_do_decodificador_no_meio_da_faixa_vira_aviso() {
     }
 }
 
-/// Os frames de som que saíram e o aviso, que começa pelo nome do arquivo, sem a pasta.
+/// Os frames de som que saíram e o que o aviso diz depois do nome do arquivo, que vem sem a pasta.
 fn play_until_the_decoder_fails(container: Container, tuning: Option<Curve>) -> (usize, String) {
     let spec = Spec::stereo24(44_100, LONGER_THAN_THE_RING);
     let track = Track::noise(spec).stored_as(container);
@@ -85,11 +85,10 @@ fn play_until_the_decoder_fails(container: Container, tuning: Option<Curve>) -> 
 
     let sound = without_silence(&rig.mac.heard(), Sample::Float32);
     let problem = rig.engine.status().problem().expect("deveria avisar");
-    assert!(
-        problem.starts_with(&format!("“{}”", track.file_name())),
-        "{problem}"
-    );
-    (sound.len() / 8, problem)
+    let Some(reason) = problem.strip_prefix(&format!("“{}”", track.file_name())) else {
+        panic!("o aviso não começa pelo nome do arquivo: {problem}");
+    };
+    (sound.len() / 8, reason.to_string())
 }
 
 #[test]
@@ -106,11 +105,10 @@ fn o_erro_do_decodificador_diz_onde_a_faixa_parou() {
 /// O que o filtro ainda deve das últimas amostras lidas é música como as outras.
 #[test]
 fn no_erro_do_decodificador_a_cauda_do_filtro_ainda_sai() {
-    let (direct, _) = play_until_the_decoder_fails(Container::Alac, None);
-    let (tuned, _) = play_until_the_decoder_fails(Container::Alac, Some(flat_curve()));
-    let tail = tuned.saturating_sub(direct);
-    // A curva plana quase não tem cauda, e parte dela some no arredondamento.
-    assert!(tail > DEFAULT_TAPS / 4, "cauda de {tail} frames");
+    let (direct, stopped) = play_until_the_decoder_fails(Container::Alac, None);
+    let (tuned, tuned_stopped) = play_until_the_decoder_fails(Container::Alac, Some(flat_curve()));
+    assert_eq!(tuned_stopped, stopped, "pararam em frames diferentes");
+    assert_eq!(tuned - direct, DEFAULT_TAPS - 1, "a cauda foi cortada");
 }
 
 #[test]
