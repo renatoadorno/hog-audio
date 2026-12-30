@@ -2,9 +2,8 @@
 
 ## Onde a mudança entra
 
-O core é um workspace, com os crates em `crates/`. Só o `audio-hal`, que fala com o Core Audio, guarda o código fora
-da pasta dele, em `core/src/` e `core/tests/`. **Teste novo em `core/tests/` pede um `[[test]]` no
-manifesto do `audio-hal`:** sem ele o teste não roda, e nada reprova.
+O core é um workspace, com um crate por pasta em `crates/`. As dependências vão num sentido só: `audio-cli` e
+`audio-ffi` → `audio-engine` → `audio-hal` → `audio-domain`. Um crate pode usar qualquer um abaixo dele.
 
 - **Regra nova:** no `audio-domain`, com teste ao lado. Ele não toca no hardware e não conhece o Core Audio nem o
   uniffi.
@@ -17,7 +16,8 @@ manifesto do `audio-hal`:** sem ele o teste não roda, e nada reprova.
 - **Comando do player, fila e thread:** no `audio-engine`, que proíbe `unsafe`. O que pede `unsafe` vira função segura
   no `audio-hal`, com a garantia no tipo e não num comentário.
 - **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`. O tipo ou a constante do Core Audio que outro crate
-  do player usa sai da lista que o `ffi` reexporta, e não do `coreaudio-sys`.
+  do player usa sai da lista que o `ffi` reexporta, e não do `coreaudio-sys`, que o `deny.toml` recusa fora do
+  `audio-hal` e do `audio-simulated-device`.
 
 O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão do usuário.
 

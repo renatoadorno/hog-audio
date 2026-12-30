@@ -608,9 +608,9 @@ mod tests {
             }
         }
         // Em todos os crates, e não só neste: quem fala com o ouvinte são os outros.
-        let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut folders = vec![core.join("src")];
-        for entry in std::fs::read_dir(core.join("crates")).expect("a pasta dos crates") {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut folders = Vec::new();
+        for entry in std::fs::read_dir(crates).expect("a pasta dos crates") {
             folders.push(entry.expect("o crate").path().join("src"));
         }
         folders.retain(|folder| folder.is_dir());

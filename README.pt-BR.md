@@ -308,7 +308,8 @@ mise run verify-shared core/testdata/t96_24.flac
 O limite delas: todas rodam no modo `--dump`, que passa pelo decodificador, pelo ring buffer e
 pelo alinhamento de frame, mas não executa o callback de tempo real. Quem o cobre é o
 `mise run check`, sem ocupar o dispositivo de áudio:
-- **`core/src/playback.rs`** chama o `io_proc` diretamente, com um `AudioBufferList` sintético.
+- **`core/crates/audio-hal/src/playback.rs`** chama o `io_proc` diretamente, com um `AudioBufferList`
+  sintético.
 - **`core/crates/audio-simulated-device/`** toca faixas inteiras num dispositivo simulado e confere
   cada byte que sai do callback, com pausa, volume, troca de modo e troca de faixa no meio.
 
@@ -369,7 +370,7 @@ O que vem a seguir está no [ROADMAP](docs/ROADMAP.md).
 Duas linguagens, cada uma com um papel ([ADR 0002](docs/adr/0002-consolidar-o-core-em-rust.md)):
 
 ```
-core/      o núcleo inteiro: HAL, formato, ring buffer, IOProc, decodificação e a CLI
+core/      o núcleo inteiro, em crates: regras puras, HAL, engine, a API do app e a CLI
 apps/      o app SwiftUI (apps/macos), que fala com o núcleo por uniffi
 tools/     os scripts dos comandos: provas, arquivos de teste, bindings, app e instalação
 assets/    a logo e o ícone em SVG (brand/) e a curva de referência da afinação (curves/)
@@ -410,7 +411,7 @@ dispositivo de áudio.
 
 O IOProc roda numa thread de tempo real: dentro dele só há cópia de memória e operações atômicas,
 nada de alocar, travar ou imprimir. Quem for mexer nesse caminho deve começar pelo comentário no
-topo de `core/src/playback.rs`.
+topo de `core/crates/audio-hal/src/playback.rs`.
 
 As regras para mudar o código estão no [CLAUDE.md](CLAUDE.md), e o vocabulário do projeto, no
 [GLOSSARY.md](GLOSSARY.md).
