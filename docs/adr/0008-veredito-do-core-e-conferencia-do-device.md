@@ -125,8 +125,8 @@ aprova: um toque no slider não pode impedi-lo de tocar.
 - **O device que sumiu não descarta nada.** Ele também não responde se tem volume. O pedido fica, a tela o mostra,
   mesmo o que foi feito no instante em que ele sumiu, e a faixa parte nele quando o device volta.
 - **O volume que respondia na carga e deixa de responder até a partida a recusa,** se ela depende dele: nem o pedido
-  nem o teto valeriam. No compartilhado sem pedido, a faixa toca. O Play seguinte consulta o device de novo, e o
-  volume que sumiu de vez vira o de um device sem volume.
+  nem o teto valeriam. No compartilhado sem pedido, a faixa toca. A recusa se repete até o volume voltar, ou até o
+  ouvinte escolher a faixa de novo, que é quando o player consulta o device outra vez. Insistir no Play não prova nada.
 - **O teto age sobre o volume lido na partida,** e não sobre o da carga. A conta se repete com o som já preparado,
   porque o volume pode subir nesse tempo.
 - **O volume que o teto segurava continua valendo no compartilhado,** que não tem teto. Soltar o device devolve o
@@ -199,7 +199,7 @@ provaria. Num DAC externo, o que ele faz depois de receber as amostras também n
   recusada; no compartilhado, que não confere, o som sairia noutra velocidade. Nenhum device assim foi visto.
 - **O teto não age num volume que só se ajusta no aparelho.** A faixa toca no volume dele, mesmo acima do teto. A CLI
   avisa; a tela, só se o ouvinte mexeu no slider.
-- **O teto também não age num volume que o player nunca conseguiu ler.** Baixá-lo sem saber onde está poderia
+- **O teto também não age num volume que o player não lê já na carga.** Baixá-lo sem saber onde está poderia
   subi-lo. Nem a CLI avisa: o veredito diz que o volume não se lê.
 - **Uma leitura de volume, mudo ou balanço que falha no meio da faixa** deixa a resposta em "volume ilegível" até a
   próxima partida.
