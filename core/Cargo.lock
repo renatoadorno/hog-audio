@@ -77,6 +77,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-cli"
+version = "0.1.0"
+dependencies = [
+ "audio-simulated-device",
+ "hog-audio",
+]
+
+[[package]]
 name = "audio-domain"
 version = "0.1.0"
 
@@ -322,7 +330,6 @@ name = "hog-audio"
 version = "0.1.0"
 dependencies = [
  "audio-domain",
- "audio-simulated-device",
  "coreaudio-sys",
  "uniffi",
 ]
