@@ -89,11 +89,14 @@ impl Track {
     }
 
     /// Em float32, com o que um inteiro não guarda: picos acima de 0 dB, o zero negativo e valores menores que
-    /// o último bit de 24. O ruído vai até o dobro do fundo de escala.
+    /// o último bit de 24. Também o que não é número: consertar um arquivo ruim não é papel do player. O ruído
+    /// vai até o dobro do fundo de escala.
     pub(crate) fn float_noise(spec: Spec) -> Self {
         assert_eq!(spec.bits, 32, "o float daqui é de 32 bits");
         let count = spec.frames as usize * usize::from(spec.channels);
         let mut samples = vec![1.0, -1.0, 1.5, -8.0, -0.0, 1e-9, f32::MIN_POSITIVE, 1e-40];
+        samples.extend([f32::INFINITY, f32::NEG_INFINITY]);
+        samples.extend([0x7FC0_0000, 0xFFC0_1234, 0x7FA0_0001].map(f32::from_bits));
         let mut state = next_number() | 1;
         while samples.len() < count {
             state ^= state << 13;
