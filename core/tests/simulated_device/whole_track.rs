@@ -135,17 +135,39 @@ fn device_que_guarda_dois_segundos_toca_tudo_antes_de_parar() {
     assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
 }
 
-/// Um device que diz guardar horas de música não segura a faixa seguinte.
+/// Um dado que falta não apaga o que o device já disse: a folga fixa é menor do que o meio segundo que
+/// ele declara guardar.
 #[test]
-fn latencia_absurda_nao_impede_o_fim_da_faixa() {
-    let track = Track::noise(Spec::stereo24(44_100, 2));
-    let rig = Rig::with(Device::headphones().with_faults(&[Fault::LatencyAbsurd]));
+fn uma_leitura_que_falha_nao_encurta_a_espera_do_fim() {
+    let track = Track::noise(Spec::stereo24(44_100, 5));
+    let device = Device::headphones()
+        .with_latency(44_100 / 2)
+        .with_faults(&[Fault::NoSafetyOffset]);
+    let rig = Rig::with(device);
 
     rig.play(&track);
     rig.listen_to_end();
 
     let music = track.in_stereo(Sample::Float32);
-    assert_same(&rig.mac.heard()[..music.len()], &music);
+    assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
+}
+
+/// Um device que diz guardar horas de música não segura a faixa seguinte.
+#[test]
+fn latencia_absurda_nao_impede_o_fim_da_faixa() {
+    let track = Track::noise(Spec::stereo24(44_100, 2));
+    for faults in [
+        &[Fault::LatencyAbsurd][..],
+        &[Fault::LatencyAbsurd, Fault::NoSafetyOffset],
+    ] {
+        let rig = Rig::with(Device::headphones().with_faults(faults));
+
+        rig.play(&track);
+        rig.listen_to_end();
+
+        let music = track.in_stereo(Sample::Float32);
+        assert_same(&rig.mac.heard()[..music.len()], &music);
+    }
 }
 
 /// A folga entre a produtora e o device: um segundo de música sai sem o device esperar ninguém.

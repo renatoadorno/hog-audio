@@ -141,6 +141,8 @@ pub(crate) enum Fault {
     LatencyUnreadable,
     /// O device diz que guarda horas de música.
     LatencyAbsurd,
+    /// O device não tem margem de segurança, e por isso não a publica.
+    NoSafetyOffset,
 }
 
 /// O que a partida muda e a soltura tem de devolver.
@@ -255,7 +257,12 @@ impl Device {
 
     /// Do que o callback entregou, quanto ainda não saiu do device.
     pub(crate) fn in_flight(&self) -> u32 {
-        BLOCK + SAFETY_OFFSET + self.latency + STREAM_LATENCY
+        let safety_offset = if self.has(Fault::NoSafetyOffset) {
+            0
+        } else {
+            SAFETY_OFFSET
+        };
+        BLOCK + safety_offset + self.latency + STREAM_LATENCY
     }
 
     pub(crate) fn is_taken(&self) -> bool {
@@ -380,6 +387,9 @@ impl Device {
                 Ok(self.settings.rate.to_ne_bytes().to_vec())
             }
             kAudioDevicePropertyBufferFrameSize => Ok(BLOCK.to_ne_bytes().to_vec()),
+            kAudioDevicePropertySafetyOffset if self.has(Fault::NoSafetyOffset) => {
+                Err(UNKNOWN_PROPERTY)
+            }
             kAudioDevicePropertySafetyOffset => Ok(SAFETY_OFFSET.to_ne_bytes().to_vec()),
             kAudioDevicePropertyLatency if self.has(Fault::LatencyUnreadable) => {
                 Err(UNKNOWN_PROPERTY)
