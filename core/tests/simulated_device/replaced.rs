@@ -54,6 +54,34 @@ fn o_arquivo_trocado_antes_do_play_toca_no_formato_novo() {
     assert_whole(&mac.heard(), &new.in_stereo(Sample::Float32));
 }
 
+/// Com a duração ou o rate do arquivo da carga, o relógio andaria noutro passo e pararia antes da música.
+#[test]
+fn o_relogio_da_tela_e_o_do_arquivo_novo() {
+    const PLAYED: u32 = 10;
+    let track = cd_track();
+    let new = Track::noise(Spec::stereo24(96_000, 10));
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&track);
+
+    track.overwrite_file_with(&new);
+    player.play().expect("deveria tocar");
+    mac.listen(PLAYED);
+
+    let clock = player.snapshot();
+    let elapsed = f64::from(PLAYED * BLOCK) / 96_000.0;
+    let total = f64::from(new.spec.frames) / 96_000.0;
+    assert!(
+        (clock.elapsed_seconds - elapsed).abs() < 1e-6,
+        "a tela mostra {} s",
+        clock.elapsed_seconds
+    );
+    assert!(
+        (clock.total_seconds - total).abs() < 1e-6,
+        "a tela mostra {} s de duração",
+        clock.total_seconds
+    );
+}
+
 /// O fone só tem float32, e nele não se vê qual formato físico a partida escolheu. Aqui o rate é o mesmo, e o
 /// formato da carga cortaria a faixa nova para 16 bits.
 #[test]
@@ -215,6 +243,29 @@ fn a_saida_nova_que_recusa_a_faixa_nao_a_marca() {
         panic!("a recusa é do device: {error:?}");
     };
     assert!(message.contains("44100 Hz"), "{message}");
+    assert_eq!(player.queue_items()[0].failure, None);
+}
+
+/// A recusa é daquela saída. Se o player a guardasse, o Play seguinte insistiria nela com o fone de volta, e
+/// ainda marcaria a faixa.
+#[test]
+fn a_saida_que_recusou_a_faixa_nao_e_a_do_play_seguinte() {
+    let track = cd_track();
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&track);
+    player.play().expect("deveria tocar");
+    mac.listen(1);
+    hal::take_by_other_app();
+    player.recover().expect("deveria responder");
+    player.play().expect_err("as caixas só tocam 48 kHz");
+    let start = mac.heard().len();
+
+    hal::give_back_by_other_app();
+    player.play().expect("o fone voltou");
+
+    assert!(hal::settings().hogged, "tocou noutro device");
+    listen_to_end(&mac, &player);
+    assert_whole(&mac.heard()[start..], &track.in_stereo(Sample::Float32));
     assert_eq!(player.queue_items()[0].failure, None);
 }
 

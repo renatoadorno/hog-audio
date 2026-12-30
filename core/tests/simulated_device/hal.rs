@@ -186,6 +186,16 @@ pub(crate) fn take_by_other_app() {
     world.devices[0].other_app = true;
 }
 
+/// O outro app solta o device, e ele volta a ser a saída padrão. O hog que o player tinha antes não volta.
+pub(crate) fn give_back_by_other_app() {
+    {
+        let mut guard = world();
+        let world = guard.as_mut().expect("o Mac simulado está instalado");
+        world.devices[0].other_app = false;
+    }
+    lose_hog();
+}
+
 /// Outro app escolhe o rate, e o device o assume na hora.
 pub(crate) fn change_rate_by_other_app(rate: f64) {
     adjust_by_hand(Settings { rate, ..settings() });
