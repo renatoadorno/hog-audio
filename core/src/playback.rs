@@ -226,7 +226,7 @@ impl Playback {
 
     /// A última coisa que a produtora faz: daqui em diante ela não grava mais nada, nem no ring nem em
     /// `early_end`. Quem a chamasse com música por gravar faria a faixa acabar cedo.
-    pub(crate) fn mark_producer_done(&self) {
+    pub fn mark_producer_done(&self) {
         self.producer_done.store(true, Ordering::Release);
     }
 
@@ -252,19 +252,55 @@ impl Playback {
     }
 
     /// Daqui em diante o callback só manda silêncio, e `has_drained` diz quando o device pode parar.
-    pub(crate) fn begin_pause(&self) {
+    pub fn begin_pause(&self) {
         self.drained.store(false, Ordering::Relaxed);
         self.pausing.store(true, Ordering::Release);
     }
 
-    pub(crate) fn has_drained(&self) -> bool {
+    pub fn has_drained(&self) -> bool {
         self.drained.load(Ordering::Acquire)
     }
 
     /// Antes de religar o device, e não logo depois de pará-lo: um callback atrasado levaria música que
     /// ninguém ouviria.
-    pub(crate) fn end_pause(&self) {
+    pub fn end_pause(&self) {
         self.pausing.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
+    use super::{AudioBuffer, AudioBufferList, Playback, io_proc};
+
+    /// Pede `block` ao callback num buffer só, como um device intercalado. Para um `Playback` que nenhum
+    /// device está lendo: o callback é de uma thread por vez.
+    pub fn request_block(playback: &Playback, block: &mut [u8]) {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "os blocos dos testes têm poucos bytes, e um tamanho cortado só pediria menos"
+        )]
+        let bytes = block.len() as u32;
+        let mut list = AudioBufferList {
+            mNumberBuffers: 1,
+            mBuffers: [AudioBuffer {
+                mNumberChannels: playback.channels,
+                mDataByteSize: bytes,
+                mData: block.as_mut_ptr().cast(),
+            }],
+        };
+        // SAFETY: `playback`, `list` e `block` vivem até a chamada voltar, `mData` aponta para os
+        // `mDataByteSize` bytes de `block`, e nenhum device chama o callback deste `Playback`.
+        unsafe {
+            io_proc(
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                &raw mut list,
+                std::ptr::null(),
+                std::ptr::from_ref::<Playback>(playback) as *mut std::ffi::c_void,
+            );
+        }
     }
 }
 

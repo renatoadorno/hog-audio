@@ -124,7 +124,7 @@ fn classify(format_id: u32, flags: u32, bits_per_channel: u32) -> Result<Kind, S
 
 /// Se dá para começar em `frame` na faixa de `total` frames; o fim exato conta. Um FLAC pode não declarar a
 /// duração, e ela chega como 0: aí só o decodificador sabe onde a faixa acaba.
-pub(crate) fn fits_in_track(frame: i64, total: i64) -> bool {
+pub fn fits_in_track(frame: i64, total: i64) -> bool {
     frame >= 0 && (total <= 0 || frame <= total)
 }
 

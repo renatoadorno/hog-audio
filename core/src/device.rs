@@ -261,9 +261,7 @@ fn wait_for_stream_format(
 
 /// O mesmo formato, sem a marca que diz ao HAL para não misturar: ela não muda como as amostras estão
 /// guardadas.
-pub(crate) fn without_mixing_flag(
-    format: &AudioStreamBasicDescription,
-) -> AudioStreamBasicDescription {
+pub fn without_mixing_flag(format: &AudioStreamBasicDescription) -> AudioStreamBasicDescription {
     AudioStreamBasicDescription {
         mFormatFlags: format.mFormatFlags & !kAudioFormatFlagIsNonMixable,
         ..*format
@@ -1558,11 +1556,6 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::unchecked_time_subtraction,
-        reason = "os dois instantes vêm do mesmo relógio, em ordem"
-    )]
-
     use super::*;
 
     // Requerem hardware e tomam o device por 1-2 segundos: rodar com `mise run hw-test`. Em
@@ -1650,39 +1643,6 @@ mod tests {
         assert!(avisou, "a troca da saída padrão não gerou notificação");
         assert_eq!(assentou, Some(outra));
         assert_eq!(voltou, Some(original), "a saída padrão deveria ter voltado");
-    }
-
-    /// Mede o que a troca do exclusivo para o compartilhado espera: o tempo até o macOS devolver
-    /// a saída padrão ao device depois de soltar o hog. Toma o device sem IOProc, sem som.
-    #[test]
-    #[ignore = "toma o device em exclusivo por um instante, sem som; mede a volta da saída padrão"]
-    fn a_saida_padrao_volta_ao_device_depois_de_soltar_o_hog() {
-        testing::wait_for_settled_output();
-        let watch = crate::device_watch::default_output_watch().expect("deveria registrar");
-        let device = query_default_output_device().expect("device");
-        let engine = crate::engine::Engine::new();
-        engine
-            .load(&crate::fixtures::path("t44_16.flac"))
-            .expect("deveria carregar");
-        engine.start_offline().expect("deveria tomar o device");
-        let desviada = default_output_id().ok();
-        let inicio = Instant::now();
-
-        engine.shutdown().expect("deveria soltar o device");
-        let soltura = inicio.elapsed();
-        let voltou = wait_for_default_output(device.id, Some(&watch), Duration::from_secs(3));
-        let volta = inicio.elapsed();
-
-        eprintln!(
-            "saída padrão: {} sob o hog era {desviada:?}; soltura em {soltura:?}; de volta em \
-             {volta:?}",
-            device.id
-        );
-        assert!(voltou, "a saída padrão não voltou ao device em 3 s");
-        assert!(
-            volta - soltura < DEFAULT_OUTPUT_RETURN_LIMIT,
-            "a troca para o compartilhado espera no máximo {DEFAULT_OUTPUT_RETURN_LIMIT:?}"
-        );
     }
 
     #[test]

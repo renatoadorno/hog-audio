@@ -2943,28 +2943,7 @@ mod tests {
         let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Playing);
         let playback = engine.lock().playback.clone().expect("playback de teste");
         playback.begin_pause();
-        let mut block = [0u8; 64];
-        let mut list = coreaudio_sys::AudioBufferList {
-            mNumberBuffers: 1,
-            mBuffers: [coreaudio_sys::AudioBuffer {
-                mNumberChannels: 2,
-                mDataByteSize: 64,
-                mData: block.as_mut_ptr().cast(),
-            }],
-        };
-        // SAFETY: `playback`, `list` e `block` vivem até a chamada voltar, e `mData` aponta para os
-        // `mDataByteSize` bytes de `block`.
-        unsafe {
-            crate::playback::io_proc(
-                0,
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                &raw mut list,
-                std::ptr::null(),
-                Arc::as_ptr(&playback) as *mut std::ffi::c_void,
-            );
-        }
+        crate::playback::testing::request_block(&playback, &mut [0u8; 64]);
 
         let started = Instant::now();
         wait_for_drain(&playback, 0.0);

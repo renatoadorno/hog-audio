@@ -290,6 +290,43 @@ mod tests {
         );
     }
 
+    /// Mede o que a troca do exclusivo para o compartilhado espera: o tempo até o macOS devolver
+    /// a saída padrão ao device depois de soltar o hog. Toma o device sem IOProc, sem som.
+    #[test]
+    #[ignore = "toma o device em exclusivo por um instante, sem som; mede a volta da saída padrão"]
+    fn a_saida_padrao_volta_ao_device_depois_de_soltar_o_hog() {
+        use crate::device::{
+            DEFAULT_OUTPUT_RETURN_LIMIT, query_default_output_device, wait_for_default_output,
+        };
+        use std::time::{Duration, Instant};
+        crate::device::testing::wait_for_settled_output();
+        let watch = crate::device_watch::default_output_watch().expect("deveria registrar");
+        let device = query_default_output_device().expect("device");
+        let engine = Engine::new();
+        engine
+            .load(&crate::fixtures::path("t44_16.flac"))
+            .expect("deveria carregar");
+        engine.start_offline().expect("deveria tomar o device");
+        let desviada = query_default_output_device().map(|device| device.id).ok();
+        let inicio = Instant::now();
+
+        engine.shutdown().expect("deveria soltar o device");
+        let soltura = inicio.elapsed();
+        let voltou = wait_for_default_output(device.id, Some(&watch), Duration::from_secs(3));
+        let volta = inicio.elapsed();
+
+        eprintln!(
+            "saída padrão: {} sob o hog era {desviada:?}; soltura em {soltura:?}; de volta em \
+             {volta:?}",
+            device.id
+        );
+        assert!(voltou, "a saída padrão não voltou ao device em 3 s");
+        assert!(
+            volta.saturating_sub(soltura) < DEFAULT_OUTPUT_RETURN_LIMIT,
+            "a troca para o compartilhado espera no máximo {DEFAULT_OUTPUT_RETURN_LIMIT:?}"
+        );
+    }
+
     #[test]
     #[ignore = "precisa de um device de saída real; toca e troca de modo duas vezes"]
     fn trocar_de_modo_tocando_mantem_o_device_a_posicao_e_o_volume() {
