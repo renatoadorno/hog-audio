@@ -8,6 +8,7 @@ use hog_audio::api::AudioPlayer;
 use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, CurvePoint};
+use hog_audio::tuning::design::DEFAULT_TAPS;
 
 use crate::device::{Device, Sample};
 use crate::hal;
@@ -64,23 +65,53 @@ fn erro_do_decodificador_no_meio_da_faixa_vira_aviso() {
         (Container::Aac, None),
         (Container::Aac, Some(flat_curve())),
     ] {
-        let spec = Spec::stereo24(44_100, LONGER_THAN_THE_RING);
-        let track = Track::noise(spec).stored_as(container);
-        let rig = Rig::with(Device::headphones());
-        rig.engine.set_tuning(tuning);
-        rig.play(&track);
-        wait_for_full_ring();
-        track.damage_file(0.5, CUT);
-        rig.listen_to_end();
-
-        let problem = rig.engine.status().problem().expect("deveria avisar");
+        let (_, problem) = play_until_the_decoder_fails(container, tuning);
         assert!(
-            problem.contains(track.file_name())
-                && problem.contains("parou em")
-                && problem.contains("o decodificador falhou"),
+            problem.contains("parou em") && problem.contains("o decodificador falhou"),
             "{container:?}: {problem}"
         );
     }
+}
+
+/// Os frames de som que saíram e o aviso, que começa pelo nome do arquivo, sem a pasta.
+fn play_until_the_decoder_fails(container: Container, tuning: Option<Curve>) -> (usize, String) {
+    let spec = Spec::stereo24(44_100, LONGER_THAN_THE_RING);
+    let track = Track::noise(spec).stored_as(container);
+    let rig = Rig::with(Device::headphones());
+    rig.engine.set_tuning(tuning);
+    rig.play(&track);
+    wait_for_full_ring();
+    track.damage_file(0.5, CUT);
+    rig.listen_to_end();
+
+    let sound = without_silence(&rig.mac.heard(), Sample::Float32);
+    let problem = rig.engine.status().problem().expect("deveria avisar");
+    assert!(
+        problem.starts_with(&format!("“{}”", track.file_name())),
+        "{problem}"
+    );
+    (sound.len() / 8, problem)
+}
+
+#[test]
+fn o_erro_do_decodificador_diz_onde_a_faixa_parou() {
+    let (frames, problem) = play_until_the_decoder_fails(Container::Alac, None);
+    let frames = u32::try_from(frames).expect("são poucos segundos");
+    let stopped = format!("parou em {:.2} s", f64::from(frames) / 44_100.0).replace('.', ",");
+    assert!(
+        problem.contains(&stopped),
+        "esperava {stopped:?}: {problem}"
+    );
+}
+
+/// O que o filtro ainda deve das últimas amostras lidas é música como as outras.
+#[test]
+fn no_erro_do_decodificador_a_cauda_do_filtro_ainda_sai() {
+    let (direct, _) = play_until_the_decoder_fails(Container::Alac, None);
+    let (tuned, _) = play_until_the_decoder_fails(Container::Alac, Some(flat_curve()));
+    let tail = tuned.saturating_sub(direct);
+    // A curva plana quase não tem cauda, e parte dela some no arredondamento.
+    assert!(tail > DEFAULT_TAPS / 4, "cauda de {tail} frames");
 }
 
 #[test]
