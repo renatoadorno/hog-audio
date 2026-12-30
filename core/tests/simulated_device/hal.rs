@@ -71,8 +71,12 @@ struct World {
     callbacks: Vec<Callback>,
     writes: Vec<Write>,
     /// O que corre logo depois da próxima escrita igual a esta.
-    after: Option<(Write, Box<dyn FnOnce() + Send>)>,
+    after: Option<(Write, Action)>,
+    /// O que corre quando o player reler o volume que acabou de escrever.
+    on_volume_check: Option<Action>,
 }
+
+type Action = Box<dyn FnOnce() + Send>;
 
 impl World {
     /// O device de id `object`, ou o dono do stream de id `object`.
@@ -115,6 +119,7 @@ pub(crate) fn install(devices: Vec<Device>) {
         callbacks: Vec::new(),
         writes: Vec::new(),
         after: None,
+        on_volume_check: None,
     });
 }
 
@@ -134,6 +139,22 @@ fn after(write: Write, action: impl FnOnce() + Send + 'static) {
     let mut guard = world();
     let world = guard.as_mut().expect("o Mac simulado está instalado");
     world.after = Some((write, Box::new(action)));
+}
+
+/// Corre `action` quando o player conferir o volume que escreveu. É a última leitura do device antes da
+/// conferência do formato.
+pub(crate) fn when_volume_is_checked(action: impl FnOnce() + Send + 'static) {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    world.on_volume_check = Some(Box::new(action));
+}
+
+/// O device do ouvinte passa a entregar ao callback neste formato.
+pub(crate) fn change_callback_format(format: Format) {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    let device = world.devices[0].clone();
+    world.devices[0] = device.with_surprise_format(format);
 }
 
 /// Sem um Mac instalado, toda chamada ao HAL é recusada.
@@ -266,7 +287,15 @@ fn read(object: AudioObjectID, selector: u32) -> Result<Vec<u8>, OSStatus> {
     let mut guard = world();
     let world = guard.as_mut().ok_or(BAD_OBJECT)?;
     if object != kAudioObjectSystemObject {
-        return world.device(object)?.read(object, selector);
+        let read = world.device(object)?.read(object, selector);
+        if selector == kAudioDevicePropertyVolumeScalar
+            && let Some(Write::Volume(_)) = world.writes.last()
+            && let Some(action) = world.on_volume_check.take()
+        {
+            drop(guard);
+            action();
+        }
+        return read;
     }
     #[expect(
         non_upper_case_globals,
@@ -376,6 +405,7 @@ fn change_callbacks(
         callbacks,
         writes,
         after: _,
+        on_volume_check: _,
     }) = guard.as_mut()
     else {
         return BAD_OBJECT;

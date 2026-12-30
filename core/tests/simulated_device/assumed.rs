@@ -1,6 +1,8 @@
 //! O que o device assumiu depois de responder `noErr`. No modo exclusivo, um device que obrigaria alguém a
 //! converter a faixa é recusado antes de tocar, com o que ela pede e o que ele assumiu.
 
+use std::sync::Arc;
+
 use hog_audio::api::{AudioPlayer, PlayerError};
 use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
@@ -284,6 +286,39 @@ fn o_formato_que_assenta_depois_da_aquisicao_toca_a_faixa_inteira() {
     rig.listen_to_end();
 
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+}
+
+/// Preparar o primeiro trecho leva tempo, e um device lento pode mudar no meio disso. Uma conferência feita
+/// antes, logo depois do volume, deixaria a faixa sair como ruído.
+#[test]
+fn o_callback_que_muda_durante_o_pre_buffer_e_recusado() {
+    let track = track_96_24();
+    let _mac = SimulatedMac::with(dac());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    let before = hal::settings();
+    let during_the_start = Arc::clone(&player);
+    hal::when_volume_is_checked(move || {
+        // O tempo do pré-buffer só é anotado quando ele acaba. Se o player conferir antes, o device não muda, e
+        // a partida que dá certo reprova o teste.
+        if during_the_start.last_timings().prefill_ms > 0.0 {
+            hal::change_callback_format(Sample::Int24.format(96_000.0));
+        }
+    });
+
+    let error = player
+        .play()
+        .expect_err("o som preparado sairia como ruído");
+
+    let PlayerError::Device { message } = error else {
+        panic!("a recusa é do device: {error:?}");
+    };
+    assert!(
+        message.contains("o device mudou o formato do callback durante a partida"),
+        "{message}"
+    );
+    assert!(!hal::writes().contains(&Write::Start));
+    assert_eq!(hal::settings(), before);
 }
 
 /// Um DAC de 16 bits que o player leva a 24 bits não misturáveis: o callback tem de ir junto com o físico.
