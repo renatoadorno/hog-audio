@@ -120,16 +120,21 @@ aprova: um toque no slider não pode impedi-lo de tocar.
   faz o que anda de 10 em 10%, vale esse, e a tela o mostra.
 - **Na partida, o pedido do slider é descartado** se o device não tem volume que o player ajuste, e a tela avisa.
   O volume que o player só leu do device sai em silêncio, porque ninguém o pediu.
-- **O pedido feito noutro device não vale neste.** Se este tem volume, o pedido é esquecido, e no exclusivo vale o
-  teto. Se não tem, o pedido espera a volta do device dele.
+- **O pedido feito noutro device não vale neste.** Se este mostra o próprio volume, o pedido é esquecido, e no
+  exclusivo vale o teto. Se não tem volume nenhum, a tela continua com o pedido, e ele espera a volta do device dele.
 - **O device que sumiu não descarta nada.** Ele também não responde se tem volume. O pedido fica, a tela o mostra,
   mesmo o que foi feito no instante em que ele sumiu, e a faixa parte nele quando o device volta.
 - **O volume que deixa de responder durante a aquisição recusa a partida.** Nem o pedido nem o teto valeriam.
-- **O teto age sobre o volume lido na partida,** e não sobre o da carga.
+- **O teto age sobre o volume lido na partida,** e não sobre o da carga. A conta se repete com o som já preparado,
+  porque o volume pode subir nesse tempo.
+- **O volume que o teto segurava continua valendo no compartilhado,** que não tem teto. Soltar o device devolve o
+  de antes do player, e sem isso a faixa seguinte sairia mais alta só pela troca de modo. Se o ouvinte baixou mais, vale o
+  dele.
 - **O `--volume` da CLI continua sendo garantia:** se o device não o cumpre, a faixa não toca.
-- **O que o slider pediu durante uma suspeita é descartado na conferência dela,** se o device continua com o player e
-  diz o volume. A tela volta ao volume dele. Na partida que vem antes da conferência, vale o mais baixo entre o do
-  slider e o do device.
+- **O pedido que não chegou ao device fica à espera,** porque ele estava sob suspeita ou não respondeu na hora.
+  - Se a suspeita não se confirma e o device diz o volume, o pedido é descartado, e a tela volta ao volume dele.
+  - Se a faixa parte ou retoma antes disso, vale o mais baixo entre o do slider e o do device.
+  - Se alguém mexe no volume por fora depois, vale o de fora.
 - **O volume de um device que outro app tomou nunca vira pedido.**
 
 ### A tela
@@ -191,6 +196,8 @@ provaria. Num DAC externo, o que ele faz depois de receber as amostras também n
   recusada; no compartilhado, que não confere, o som sairia noutra velocidade. Nenhum device assim foi visto.
 - **O teto não age num volume que só se ajusta no aparelho.** A faixa toca no volume dele, mesmo acima do teto. A CLI
   avisa; a tela, só se o ouvinte mexeu no slider.
+- **O teto também não age num volume que o player nunca conseguiu ler.** Baixá-lo sem saber onde está poderia
+  subi-lo. Nem a CLI avisa: o veredito diz que o volume não se lê.
 - **Uma leitura de volume, mudo ou balanço que falha no meio da faixa** deixa a resposta em "volume ilegível" até a
   próxima partida.
 - **O formato do callback que muda com a faixa tocando ou pausada** não é visto: o player acompanha o rate e o
