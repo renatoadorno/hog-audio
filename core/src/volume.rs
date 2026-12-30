@@ -100,8 +100,7 @@ pub fn parse_volume(text: &str) -> VolumeRequest {
         if decibels > 0.0 {
             return VolumeRequest::invalid(
                 VolumeUnit::Decibels,
-                "o volume do device só atenua, a partir de 0 dB; não há ganho acima disso"
-                    .to_string(),
+                "acima de 0 dB o volume é ganho, e o player não o pede ao device".to_string(),
             );
         }
         return VolumeRequest::ok(VolumeUnit::Decibels, decibels);
@@ -201,7 +200,7 @@ mod tests {
         assert!(near(v.value, 0.0));
     }
 
-    // O volume do device só atenua, a partir de 0 dB: não há ganho acima disso.
+    // Há DAC que vai além de 0 dB, e ali o volume amplifica.
     #[test]
     fn decibeis_positivos_sao_recusados() {
         let v = parse_volume("6dB");

@@ -137,7 +137,7 @@ public final class PlayerViewModel {
         // a taxa de poll dobraria para sempre.
         stopPolling()
         // Dez vezes por segundo: suficiente para o relógio parecer contínuo, e barato porque
-        // o snapshot só lê atômicos do lado Rust.
+        // o snapshot nunca espera o engine.
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }

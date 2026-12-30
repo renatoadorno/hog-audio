@@ -308,12 +308,13 @@ fn usage() -> i32 {
          \x20 --volume V      volume da reprodução: 35, 35% ou -18dB\n\
          \x20 --max-volume V  teto aplicado quando --volume é omitido (padrão 50%)\n\
          \x20 --tuning CURVA  aplica a curva de afinação às amostras\n\
-         \x20 --dump ARQUIVO  grava em disco os bytes que iriam ao DAC, sem tocar\n\
+         \x20 --dump ARQUIVO  grava em disco os bytes que o player entregaria ao\n\
+         \x20                 macOS, sem tocar\n\
          \x20 --pause-at N    no modo dump, para de ler por 400 ms depois de N frames;\n\
          \x20                 não chama a pausa do player\n\
          \x20 --start-at N    começa no frame N do arquivo, contado no rate dele\n\n\
          \x20 O veredito diz se o som sai intacto e, se não, por quê. Ele aparece depois\n\
-         \x20 de o device ser tomado e conferido, e de novo quando muda.\n\n\
+         \x20 de o device ser tomado e conferido e, tocando, de novo quando muda.\n\n\
          \x20 O volume é ajustado depois de tomar o device e antes de sair som, e é\n\
          \x20 devolvido ao valor anterior ao terminar. No compartilhado, o volume é o\n\
          \x20 do sistema: só --volume o muda, e nada é devolvido.\n"
