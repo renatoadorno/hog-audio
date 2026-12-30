@@ -4,7 +4,8 @@
 //! ring já tem o bloco pedido ou a produtora acabou. Assim o resultado não depende de quanto a
 //! máquina está ocupada, e todo underrun que aparecer foi pedido. A exceção é quem pede com
 //! `Pace::Now`, que diz no próprio teste por que pode. Na pausa quem gira é outra thread, porque o
-//! player espera o device tocar o que já recebeu.
+//! player espera o device tocar o que já recebeu. E o device que vai parar pede mais um bloco por conta
+//! própria, em `request_in_vain`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -33,7 +34,7 @@ pub(crate) enum Pace {
 /// O caminho do som depois do callback, sempre intercalado.
 #[derive(Default)]
 struct Sound {
-    /// Tudo o que o callback entregou.
+    /// Tudo o que o callback entregou, menos o bloco pedido por um device que já ia parar.
     heard: Vec<u8>,
     /// O que saiu do device.
     played: Vec<u8>,
@@ -97,7 +98,7 @@ impl SimulatedMac {
         self.sound.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// O que saiu do callback.
+    /// O que saiu do callback, menos o que `request_in_vain` levou.
     pub(crate) fn heard(&self) -> Vec<u8> {
         self.sound().heard.clone()
     }
@@ -200,8 +201,9 @@ impl Drop for SimulatedMac {
 
 /// O que o engine entregou ao callback como contexto.
 fn playback_of(callback: &Callback) -> &Playback {
-    // SAFETY: o contexto é o `Playback` que o engine mantém vivo enquanto o callback estiver
-    // registrado. Só a thread do teste manda no engine, e ela está aqui, de posse do callback.
+    // SAFETY: o contexto é o `Playback`, que o engine só solta depois de parar o device. Quem chama o
+    // callback segura o `CYCLE`, e a parada espera por ele. Os outros usos são da thread do teste, sem
+    // comando nenhum em curso.
     unsafe { &*(callback.context.0 as *const Playback) }
 }
 

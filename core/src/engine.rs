@@ -1136,7 +1136,7 @@ impl Engine {
         started
     }
 
-    /// A marca que a faixa carregada trouxe da vez anterior.
+    /// A faixa carregada partiu: apaga a marca que ela trouxe da vez anterior, se não vale mais.
     fn clear_old_mark(&self, inner: &mut EngineInner, from_frame: u64) {
         for entry in &inner.queue {
             if inner.loaded_entry == Some(entry.id)

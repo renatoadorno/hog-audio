@@ -10,8 +10,8 @@
 //!
 //! O que ele supõe, por ser o pior caso: entre a ordem de parar e a parada, o device pede mais um bloco.
 //!
-//! O que ele não imita: o callback só corre ao mesmo tempo que um comando em `listen_during`, e parar
-//! ou destruir o callback sempre dá certo.
+//! O que ele não imita: fora esse bloco, o callback só corre ao mesmo tempo que um comando em
+//! `listen_during` e `listen_in_real_time`, e parar ou destruir o callback sempre dá certo.
 
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard, PoisonError};

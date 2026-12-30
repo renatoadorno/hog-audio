@@ -289,8 +289,8 @@ mod tests {
         assert_eq!(lido, esperado);
     }
 
-    // Os frames do player têm sempre bytes pares, e as duas metades da volta também. O contrato do ring é
-    // de bytes: aqui a borda corta o bloco em todas as posições.
+    // Aqui a borda corta o bloco em todas as posições, com pedaços pares e ímpares. Nos testes acima, o que
+    // volta ao início tem sempre bytes pares.
     #[test]
     fn a_volta_preserva_blocos_de_tamanho_impar() {
         const BLOCO: usize = 5;

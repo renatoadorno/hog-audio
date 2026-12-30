@@ -31,9 +31,9 @@ run = ["cargo nextest run", "cargo test --doc"]
 description = "Os testes que tomam o device de saída, em série (tocam tons)"
 run = "cargo nextest run --profile hardware --run-ignored only"
 
-# O Miri interpreta o ring e o callback e acusa corrida de dados, barreira que falta e ponteiro inválido,
-# que nenhum teste comum vê no Apple Silicon. Fica fora do `check` porque só existe no nightly. O `+`
-# vence o `RUSTUP_TOOLCHAIN` do ambiente. Num Mac novo, instale antes:
+# O Miri interpreta o ring e o callback e acusa corrida de dados, barreira que falta e ponteiro inválido.
+# No Apple Silicon, os testes comuns não os veem, ou só às vezes. Fica fora do `check` porque só existe no
+# nightly. O `+` vence o `RUSTUP_TOOLCHAIN` do ambiente. Num Mac novo, instale antes:
 # `rustup toolchain install nightly-2026-12-29 --profile minimal --component miri,rust-src`.
 [tasks.miri]
 description = "Prova: o ring e o callback, sem corrida de dados em 8 ordens de execução (pede o Rust nightly)"
