@@ -259,6 +259,44 @@ fn o_volume_pedido_ao_device_que_so_piscou_nao_sobe_escondido_na_proxima_faixa()
     }
 }
 
+/// O device deixou de responder por um instante, com a faixa tocando, e nada o pôs sob suspeita. A tela não pode ficar
+/// nos 10% pedidos, com o som em 45%, até o fim da faixa.
+#[test]
+fn o_device_que_pisca_com_a_faixa_tocando_devolve_a_tela_ao_volume_dele() {
+    let track = track_44_16();
+    let poll_like_the_app = |rig: &Rig| {
+        rig.engine.poll_finished();
+        if rig.engine.status().device_suspect() {
+            rig.engine.recover();
+        }
+    };
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        for requested in [0.1, 0.9] {
+            let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+            rig.engine
+                .set_output_mode(mode)
+                .expect("parado, a troca só escolhe");
+            rig.play(&track);
+            poll_like_the_app(&rig);
+            hal::while_not_answering(|| {
+                rig.engine
+                    .set_volume(requested)
+                    .expect_err("o device não responde");
+                poll_like_the_app(&rig);
+            });
+
+            poll_like_the_app(&rig);
+
+            let case = format!("{mode:?}, slider em {requested}");
+            assert_eq!(rig.engine.state(), PlayerState::Playing, "{case}");
+            assert_eq!(rig.engine.status().volume(), Some(0.45), "{case}");
+            rig.play(&track);
+            assert_eq!(hal::settings().volume, Some(0.45), "{case}");
+            assert_eq!(rig.engine.status().volume(), Some(0.45), "{case}");
+        }
+    }
+}
+
 /// O device que tinha volume e deixa de responder no meio da aquisição não é um device sem volume: ninguém sabe em
 /// quanto a faixa sairia. Com pedido, ele não seria cumprido; sem pedido, no exclusivo, o teto não agiria.
 #[test]

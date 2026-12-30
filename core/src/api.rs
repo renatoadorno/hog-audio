@@ -360,8 +360,8 @@ impl AudioPlayer {
 
     /// Nunca espera o engine, mesmo com um `play` lento segurando o mutex dele na aquisição do hog. É o que
     /// permite a interface consultar dez vezes por segundo sem travar. O device só é lido quando avisa que
-    /// algo mudou, como o volume mexido por fora, quando a música para de andar ou, se ele não avisa nada, de
-    /// tempos em tempos.
+    /// algo mudou, como o volume mexido por fora, enquanto um volume pedido não chegou a ele, quando a música
+    /// para de andar ou, se ele não avisa nada, de tempos em tempos.
     pub fn snapshot(&self) -> Snapshot {
         self.engine.poll_finished();
         let status = self.engine.status();

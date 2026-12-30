@@ -944,7 +944,8 @@ impl Engine {
         }
     }
 
-    /// A parte do poll que acompanha volume e mudo. Só lê o HAL quando um listener avisou.
+    /// A parte do poll que acompanha volume e mudo. Só lê o HAL quando um listener avisou, ou enquanto um pedido do
+    /// slider espera o device: o que só deixou de responder por um instante não avisa quando volta.
     fn watch_volume(&self, inner: &mut EngineInner) {
         let holding = match inner.state {
             PlayerState::Playing | PlayerState::Paused | PlayerState::Finished => true,
@@ -958,7 +959,7 @@ impl Engine {
             return;
         };
         let generation = volume_generation(watch);
-        if generation == inner.volume_seen {
+        if generation == inner.volume_seen && !inner.volume_awaits_device() {
             return;
         }
         inner.volume_seen = generation;
