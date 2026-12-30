@@ -1,9 +1,9 @@
 //! Os enums do domínio que o Swift enxerga. O domínio não conhece o uniffi, então cada um é descrito de novo aqui:
 //! o compilador reprova a variante que faltar ou sobrar, e a documentação daqui é a que chega ao Swift.
 
-use crate::bit_perfect::{Alteration, Doubt, Verdict};
-use crate::output_mode::OutputMode;
-use crate::transitions::PlayerState;
+use audio_domain::bit_perfect::{Alteration, Doubt, Verdict};
+use audio_domain::output_mode::OutputMode;
+use audio_domain::transitions::PlayerState;
 
 /// O exclusivo é o padrão e não muda. O compartilhado toca sem tomar o hog, e o macOS mistura
 /// o som dele com o dos outros apps; por isso nunca se declara bit-perfect.

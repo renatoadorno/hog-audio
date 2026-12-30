@@ -1,7 +1,7 @@
 //! O que o arquivo guarda decide onde ele toca: as recusas e os casos em que só uma saída serve.
 
+use audio_domain::output_mode::OutputMode;
 use hog_audio::api::probe_track;
-use hog_audio::output_mode::OutputMode;
 
 use crate::device::{CallbackFormat, Device, Sample};
 use crate::hal;

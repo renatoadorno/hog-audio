@@ -4,12 +4,12 @@
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use audio_domain::bit_perfect::Verdict::BitPerfect;
+use audio_domain::bit_perfect::{Alteration, Doubt, Verdict};
+use audio_domain::output_mode::OutputMode;
+use audio_domain::transitions::PlayerState;
 use coreaudio_sys::*;
 use hog_audio::api::AudioPlayer;
-use hog_audio::bit_perfect::Verdict::BitPerfect;
-use hog_audio::bit_perfect::{Alteration, Doubt, Verdict};
-use hog_audio::output_mode::OutputMode;
-use hog_audio::transitions::PlayerState;
 
 use crate::assumed::flat_curve;
 use crate::device::{Device, Fault, HEADPHONES, Layout, SPEAKERS, Sample};

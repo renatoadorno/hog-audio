@@ -4,13 +4,15 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::bit_perfect::Verdict;
-use crate::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry};
-use crate::output_mode::OutputMode;
-use crate::queue::{QueueAction, TrackFailure, next_playable, on_navigate, on_next, on_previous};
-use crate::source::AudioSource;
-use crate::transitions::PlayerState;
-use crate::volume::{VolumeRequest, VolumeUnit, parse_volume};
+use audio_domain::bit_perfect::Verdict;
+use audio_domain::output_mode::OutputMode;
+use audio_domain::queue::{
+    QueueAction, TrackFailure, next_playable, on_navigate, on_next, on_previous,
+};
+use audio_domain::transitions::PlayerState;
+use audio_domain::volume::{VolumeRequest, VolumeUnit, parse_volume};
+use audio_hal::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry};
+use audio_hal::source::AudioSource;
 
 #[derive(Debug, uniffi::Record)]
 pub struct Snapshot {
@@ -629,18 +631,18 @@ pub fn parse_volume_text(text: String) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::{
+    use audio_hal::ffi::{
         get_property, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal,
         property_address,
     };
 
     #[test]
     fn a_perda_do_device_atravessa_a_fronteira() {
-        use crate::engine::testing::{dead_device_signals, engine_holding};
+        use audio_hal::engine::testing::{dead_device_signals, engine_holding};
         let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
         let player = AudioPlayer::with_engine(engine);
         sonda.set_signals(dead_device_signals());
-        watch.record(crate::device_watch::Watched::Alive);
+        watch.record(audio_hal::device_watch::Watched::Alive);
 
         let suspeita = player.snapshot();
         assert!(suspeita.device_suspect);
@@ -661,10 +663,10 @@ mod tests {
 
     #[test]
     fn remover_a_atual_com_o_device_perdido_deixa_carregada_a_que_assumiu() {
-        use crate::engine::testing::{dead_device_signals, engine_holding};
+        use audio_hal::engine::testing::{dead_device_signals, engine_holding};
         let (engine, sonda, _watch) = engine_holding(PlayerState::Playing);
-        let primeira = crate::fixtures::path("t44_16.flac");
-        let segunda = crate::fixtures::path("t96_24.flac");
+        let primeira = audio_hal::fixtures::path("t44_16.flac");
+        let segunda = audio_hal::fixtures::path("t96_24.flac");
         engine.append_tracks(vec![primeira, segunda.clone()]);
         engine.set_current_index(Some(0));
         let player = AudioPlayer::with_engine(engine);
@@ -684,7 +686,7 @@ mod tests {
 
     #[test]
     fn o_modo_e_o_hog_seguro_atravessam_a_fronteira() {
-        use crate::engine::testing::exclusive_engine;
+        use audio_hal::engine::testing::exclusive_engine;
         let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Paused);
         let player = AudioPlayer::with_engine(engine);
         let antes = player.snapshot();
@@ -818,7 +820,7 @@ mod tests {
 
     #[test]
     fn sondar_devolve_o_formato_que_o_engine_vai_ver() {
-        let probe = probe_track(crate::fixtures::path("t96_24.flac")).expect("deveria sondar");
+        let probe = probe_track(audio_hal::fixtures::path("t96_24.flac")).expect("deveria sondar");
         assert_eq!(probe.sample_rate, 96_000.0);
         assert_eq!(probe.bit_depth, Some(24));
         assert_eq!(probe.bitrate_kbps, None);
@@ -834,7 +836,7 @@ mod tests {
     #[test]
     fn sondar_aac_devolve_bitrate_sem_bit_depth() {
         let probe =
-            probe_track(crate::fixtures::path("t44_aac.m4a")).expect("deveria sondar o AAC");
+            probe_track(audio_hal::fixtures::path("t44_aac.m4a")).expect("deveria sondar o AAC");
 
         assert_eq!(probe.bit_depth, None);
         assert!(probe.bitrate_kbps.is_some_and(|kbps| kbps > 0));
@@ -867,9 +869,9 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn tocar_mede_todas_as_etapas_da_partida() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         let player = AudioPlayer::new();
-        player.append_tracks(vec![crate::fixtures::path("t96_24.flac")]);
+        player.append_tracks(vec![audio_hal::fixtures::path("t96_24.flac")]);
         player.play().expect("deveria tocar");
 
         let timings = player.last_timings();
@@ -883,11 +885,11 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn trocar_faixa_muda_o_rate_fisico_para_o_da_nova_faixa() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         let player = AudioPlayer::new();
         player.append_tracks(vec![
-            crate::fixtures::path("t96_24.flac"),
-            crate::fixtures::path("t44_16.flac"),
+            audio_hal::fixtures::path("t96_24.flac"),
+            audio_hal::fixtures::path("t44_16.flac"),
         ]);
         player.play().expect("deveria tocar a primeira faixa");
 
@@ -913,12 +915,12 @@ mod tests {
     #[test]
     #[ignore = "precisa de um device de saída real; toma o device por alguns segundos"]
     fn auto_avanco_pula_faixa_invalida_e_para_na_ultima() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         let player = AudioPlayer::new();
         player.append_tracks(vec![
-            crate::fixtures::path("t96_24.flac"),
+            audio_hal::fixtures::path("t96_24.flac"),
             "/tmp/hog-audio-faixa-invalida.flac".to_string(),
-            crate::fixtures::path("t44_16.flac"),
+            audio_hal::fixtures::path("t44_16.flac"),
         ]);
         player.play().expect("deveria tocar a primeira faixa");
         player.engine.force_finished_for_test();
@@ -942,11 +944,11 @@ mod tests {
     #[test]
     #[ignore = "precisa negociar o formato com um device de saída real"]
     fn remover_a_faixa_atual_devolve_o_formato_de_quem_assumiu() {
-        crate::device::testing::wait_for_settled_output();
+        audio_hal::device::testing::wait_for_settled_output();
         let player = AudioPlayer::new();
         player.append_tracks(vec![
-            crate::fixtures::path("t96_24.flac"),
-            crate::fixtures::path("t44_16.flac"),
+            audio_hal::fixtures::path("t96_24.flac"),
+            audio_hal::fixtures::path("t44_16.flac"),
         ]);
         let atual = player.queue_items()[0].id;
 
@@ -963,8 +965,8 @@ mod tests {
     #[test]
     #[ignore = "precisa negociar o formato com um device de saída real"]
     fn arquivo_removido_entre_carga_e_play_e_falha_da_faixa() {
-        crate::device::testing::wait_for_settled_output();
-        let source = crate::fixtures::path("t44_16.flac");
+        audio_hal::device::testing::wait_for_settled_output();
+        let source = audio_hal::fixtures::path("t44_16.flac");
         let path = std::env::temp_dir().join(format!(
             "hog-audio-playlist-disappeared-{}.flac",
             std::process::id()

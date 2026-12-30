@@ -1,8 +1,8 @@
 //! O formato que a negociação escolhe num device que publica vários. O que ela escolhe, a partida aceita: a
 //! faixa carregada toca inteira.
 
-use hog_audio::output_mode::OutputMode;
-use hog_audio::transitions::PlayerState;
+use audio_domain::output_mode::OutputMode;
+use audio_domain::transitions::PlayerState;
 
 use crate::assumed::track_44_32;
 use crate::device::{Device, Layout, Sample};

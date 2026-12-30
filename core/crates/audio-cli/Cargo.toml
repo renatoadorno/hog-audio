@@ -10,7 +10,8 @@ name = "hog-audio"
 path = "src/main.rs"
 
 [dependencies]
-audio-ffi = { path = "../audio-ffi" }
+audio-domain = { path = "../audio-domain" }
+audio-hal = { path = "../audio-hal" }
 
 [dev-dependencies]
 audio-simulated-device = { path = "../audio-simulated-device" }

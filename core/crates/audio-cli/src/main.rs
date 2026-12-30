@@ -6,18 +6,18 @@
 
 use std::io::Write;
 
-use hog_audio::bit_perfect::Verdict;
-use hog_audio::engine::{DEFAULT_CEILING, DeviceReport, Engine, LoadedTrack, VolumeOutcome};
-use hog_audio::ffi::{
+use audio_domain::bit_perfect::Verdict;
+use audio_domain::output_mode::OutputMode;
+use audio_domain::transitions::PlayerState;
+use audio_domain::tuning::curve::{Curve, parse as parse_curve};
+use audio_domain::volume::{VolumeRequest, VolumeUnit, parse_volume};
+use audio_hal::engine::{DEFAULT_CEILING, DeviceReport, Engine, LoadedTrack, VolumeOutcome};
+use audio_hal::ffi::{
     AudioStreamBasicDescription, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
     kAudioFormatFlagIsNonMixable,
 };
-use hog_audio::interrupt::{self, interrupted};
-use hog_audio::output_mode::OutputMode;
-use hog_audio::ring::aligned_read_size;
-use hog_audio::transitions::PlayerState;
-use hog_audio::tuning::curve::{Curve, parse as parse_curve};
-use hog_audio::volume::{VolumeRequest, VolumeUnit, parse_volume};
+use audio_hal::interrupt::{self, interrupted};
+use audio_hal::ring::aligned_read_size;
 
 const DUMP_BLOCK_FRAMES: usize = 512;
 
@@ -651,7 +651,7 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use hog_audio::bit_perfect::Alteration;
+    use audio_domain::bit_perfect::Alteration;
 
     use super::*;
 

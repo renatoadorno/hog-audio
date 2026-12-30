@@ -80,7 +80,8 @@ dependencies = [
 name = "audio-cli"
 version = "0.1.0"
 dependencies = [
- "audio-ffi",
+ "audio-domain",
+ "audio-hal",
  "audio-simulated-device",
 ]
 
@@ -92,6 +93,7 @@ version = "0.1.0"
 name = "audio-ffi"
 version = "0.1.0"
 dependencies = [
+ "audio-domain",
  "audio-hal",
  "uniffi",
 ]
@@ -108,7 +110,9 @@ dependencies = [
 name = "audio-simulated-device"
 version = "0.1.0"
 dependencies = [
+ "audio-domain",
  "audio-ffi",
+ "audio-hal",
  "coreaudio-sys",
 ]
 

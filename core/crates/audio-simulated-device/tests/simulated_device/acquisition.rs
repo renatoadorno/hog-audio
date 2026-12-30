@@ -1,7 +1,7 @@
 //! A ordem das escritas no device, na partida e na volta. Os `tools/verify*` comparam bytes e não
 //! percebem uma ordem trocada.
 
-use hog_audio::output_mode::OutputMode;
+use audio_domain::output_mode::OutputMode;
 
 use crate::device::{CallbackFormat, Device, Fault, Sample};
 use crate::hal::{self, Write};

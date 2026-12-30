@@ -11,10 +11,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use audio_domain::transitions::PlayerState;
+use audio_hal::engine::Engine;
+use audio_hal::playback::Playback;
 use coreaudio_sys::*;
-use hog_audio::engine::Engine;
-use hog_audio::playback::Playback;
-use hog_audio::transitions::PlayerState;
 
 pub(crate) use crate::device::BLOCK;
 use crate::device::{Device, Format, IN_FLIGHT, Sample};

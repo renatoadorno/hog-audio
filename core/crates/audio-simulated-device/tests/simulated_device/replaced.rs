@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
+use audio_domain::output_mode::OutputMode;
+use audio_domain::transitions::PlayerState;
 use hog_audio::api::{AudioPlayer, PlayerError};
-use hog_audio::output_mode::OutputMode;
-use hog_audio::transitions::PlayerState;
 
 use crate::device::{BLOCK, CallbackFormat, Device, Sample};
 use crate::hal;

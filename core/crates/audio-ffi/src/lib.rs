@@ -12,11 +12,5 @@
 
 uniffi::setup_scaffolding!();
 
-pub use audio_hal::{
-    bit_perfect, device, device_watch, engine, ffi, fixtures, format, interrupt, output_mode,
-    playback, queue, recovery, requested_volume, ring, source, status, timings, transitions,
-    tuning, volume,
-};
-
 pub mod api;
 mod remote;

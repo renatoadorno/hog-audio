@@ -4,11 +4,11 @@
 //! Fora do alcance daqui ficam as falhas do decodificador de verdade: ele não aceita um formato para
 //! entregar outro, nem posiciona no frame errado.
 
-use hog_audio::engine::Engine;
-use hog_audio::output_mode::OutputMode;
-use hog_audio::transitions::PlayerState;
-use hog_audio::tuning::curve::{Curve, CurvePoint};
-use hog_audio::volume::{VolumeRequest, VolumeUnit};
+use audio_domain::output_mode::OutputMode;
+use audio_domain::transitions::PlayerState;
+use audio_domain::tuning::curve::{Curve, CurvePoint};
+use audio_domain::volume::{VolumeRequest, VolumeUnit};
+use audio_hal::engine::Engine;
 
 use crate::device::{Device, Fault, Format, Sample, Settings};
 use crate::hal::{self, Write};

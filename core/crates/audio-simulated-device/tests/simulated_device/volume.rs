@@ -1,7 +1,7 @@
 //! O volume que o ouvinte pediu e o device de agora: quando o pedido vale, espera ou é esquecido (ADR 0008).
 
-use hog_audio::output_mode::OutputMode;
-use hog_audio::transitions::PlayerState;
+use audio_domain::output_mode::OutputMode;
+use audio_domain::transitions::PlayerState;
 
 use crate::device::{Device, Fault, Settings};
 use crate::hal;

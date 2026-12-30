@@ -3,12 +3,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use audio_domain::bit_perfect::{Alteration, Verdict};
+use audio_domain::output_mode::OutputMode;
+use audio_domain::transitions::PlayerState;
+use audio_domain::tuning::curve::{Curve, CurvePoint};
+use audio_domain::tuning::design::DEFAULT_TAPS;
 use hog_audio::api::AudioPlayer;
-use hog_audio::bit_perfect::{Alteration, Verdict};
-use hog_audio::output_mode::OutputMode;
-use hog_audio::transitions::PlayerState;
-use hog_audio::tuning::curve::{Curve, CurvePoint};
-use hog_audio::tuning::design::DEFAULT_TAPS;
 
 use crate::device::{Device, Sample};
 use crate::hal;

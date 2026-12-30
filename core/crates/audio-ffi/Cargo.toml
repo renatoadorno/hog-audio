@@ -11,6 +11,7 @@ name = "hog_audio"
 crate-type = ["lib", "staticlib"]
 
 [dependencies]
+audio-domain = { path = "../audio-domain" }
 audio-hal = { path = "../audio-hal" }
 uniffi.workspace = true
 
