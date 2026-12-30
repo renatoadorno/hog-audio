@@ -68,11 +68,16 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, channels: 2,
         codec: "flac", deviceName: "Fake", totalSeconds: 10)
 
+    // A carga que falha já com a fila na faixa nova, que fica sem formato: é o que o engine faz quando
+    // o arquivo não abre ou o device se perde.
+    var loadFailure: Error?
+    var playFailure: Error?
+
     private func track() -> TrackFormat { fileFormat }
     func loadedTrack() -> TrackFormat? {
         lock.lock()
         defer { lock.unlock() }
-        return items.isEmpty ? nil : fileFormat
+        return items.isEmpty || loadFailure != nil ? nil : fileFormat
     }
     /// Como no engine, cada entrada nova ganha um id acima de todos os que já existem.
     private func newItem(_ path: String) -> QueueItem {
@@ -108,6 +113,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         guard Int(index) < items.count else { throw PlayerError.State(message: "índice inválido") }
         calls.append("select")
         currentIndex = index
+        if let loadFailure { throw loadFailure }
         if state != .playing { state = .loaded }
         return track()
     }
@@ -136,6 +142,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         advances += 1
         guard let current = currentIndex, Int(current + 1) < items.count else { return nil }
         currentIndex = current + 1
+        if let loadFailure { throw loadFailure }
         state = .playing
         if problemAgainOnAdvance { problemSeq += 1 }
         return track()
@@ -168,6 +175,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
                 return nil
             }
             currentIndex = UInt32(index)
+            if let loadFailure { throw loadFailure }
             return track()
         }
         if let currentBefore, index < currentBefore {
@@ -186,6 +194,10 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     func play() throws {
         lock.lock()
         calls.append("play")
+        if let playFailure {
+            lock.unlock()
+            throw playFailure
+        }
         state = .playing
         if let warning = warningOnPlay {
             problem = warning
@@ -273,6 +285,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         }
         let target = min(max(Int(current) + Int(steps), 0), items.count - 1)
         currentIndex = UInt32(target)
+        if let loadFailure { throw loadFailure }
         if state != .playing { state = .loaded }
         return track()
     }

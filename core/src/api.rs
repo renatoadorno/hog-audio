@@ -163,8 +163,8 @@ impl AudioPlayer {
     }
 
     /// O formato da faixa carregada, ou `None` se nenhuma foi negociada com um device. Leia de novo depois
-    /// de um comando que faz tocar: ele reabre o arquivo, que pode ter sido trocado no disco desde a
-    /// carga. Espera o comando em curso, e por isso não serve ao poll.
+    /// de um comando que faz tocar, porque ele pode reabrir o arquivo, trocado no disco desde a carga, e
+    /// depois de um que falha. Espera o comando em curso, e por isso não serve ao poll.
     pub fn loaded_track(&self) -> Option<TrackFormat> {
         self.engine.loaded_track().map(track_format)
     }

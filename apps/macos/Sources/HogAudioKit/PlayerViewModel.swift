@@ -233,10 +233,17 @@ public final class PlayerViewModel {
         pendingCommand = task
     }
 
-    /// Todo comando que põe a faixa para tocar reabre o arquivo dela, que pode ter sido trocado no disco
-    /// desde a carga: a linha técnica mostra o que toca. Fora da main actor, porque espera o engine.
+    /// O comando que põe a faixa para tocar pode reabrir o arquivo dela, trocado no disco desde a carga, e
+    /// o que falha pode deixar outra faixa carregada: a linha técnica mostra a que está no core. Fora da
+    /// main actor, porque espera o engine.
     private func reloadFormat() async {
         format = await Task.detached { [player] in player.loadedTrack() }.value
+    }
+
+    private func show(failure: any Error) async {
+        errorMessage = "\(failure)"
+        await reloadFormat()
+        refresh()
     }
 
     public func open(url: URL) {
@@ -402,8 +409,7 @@ public final class PlayerViewModel {
                 }
                 apply(loaded: loaded)
             } catch {
-                errorMessage = "\(error)"
-                refresh()
+                await show(failure: error)
             }
         }
         serializedCommand = task
@@ -439,8 +445,7 @@ public final class PlayerViewModel {
                     refresh()
                 }
             } catch {
-                errorMessage = "\(error)"
-                refresh()
+                await show(failure: error)
             }
         }
         serializedCommand = task
@@ -480,8 +485,7 @@ public final class PlayerViewModel {
             let loaded = try await timed(command, queuedAt: queuedAt, select)
             apply(loaded: loaded)
         } catch {
-            errorMessage = "\(error)"
-            refresh()
+            await show(failure: error)
         }
     }
 
@@ -577,8 +581,7 @@ public final class PlayerViewModel {
                     refresh()
                 }
             } catch {
-                errorMessage = "\(error)"
-                refresh()
+                await show(failure: error)
             }
         }
         serializedCommand = task
@@ -614,13 +617,13 @@ public final class PlayerViewModel {
                         try player.play()
                     }
                 }
-                if shouldPlay { await reloadFormat() }
                 // Limpa uma falha anterior: sem isto, um play() que falhou deixaria a
                 // mensagem de erro presa na tela mesmo depois de um pause() bem-sucedido.
                 clearErrorFromBeforeCommand()
             } catch {
                 errorMessage = "\(error)"
             }
+            if shouldPlay { await reloadFormat() }
             // Só o `play()` publica volume no `SharedStatus` do lado Rust — quando o teto de
             // segurança agiu, é aqui, ao fim do comando, que o slider precisa reler o valor
             // real do hardware.
@@ -650,11 +653,11 @@ public final class PlayerViewModel {
                 try await timed("troca de modo", queuedAt: queuedAt) { [player] in
                     try player.setOutputMode(mode: target)
                 }
-                await reloadFormat()
                 clearErrorFromBeforeCommand()
             } catch {
                 errorMessage = "\(error)"
             }
+            await reloadFormat()
             // Mesmo recusada, a escolha fica no core: guarda-se a dele.
             let snapshot = player.snapshot()
             outputModePreference.save(snapshot.outputMode)
