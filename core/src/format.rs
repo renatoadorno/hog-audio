@@ -362,6 +362,10 @@ pub fn negotiate(file: &FileFormat, route: Route, caps: &DeviceCaps) -> Decision
         d.reason = "arquivo sem canais de áudio".to_string();
         return d;
     }
+    if caps.physical_formats.is_empty() {
+        d.reason = "o device não publica nenhum formato físico em PCM".to_string();
+        return d;
+    }
     let mut offered = 0;
     for fmt in &caps.physical_formats {
         offered = offered.max(fmt.channels);
@@ -1227,7 +1231,13 @@ mod tests {
             physical_formats: vec![],
         };
 
-        assert!(!negotiate(&file(44100.0, 24, 2), &caps).play);
+        let d = negotiate(&file(44100.0, 24, 2), &caps);
+
+        assert!(!d.play);
+        assert_eq!(
+            d.reason,
+            "o device não publica nenhum formato físico em PCM"
+        );
     }
 
     // --- faixa com perda (ADR 0004) ------------------------------------------

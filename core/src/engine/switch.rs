@@ -227,7 +227,7 @@ mod tests {
             "{erro}"
         );
         assert!(
-            erro.contains("o device oferece 0"),
+            erro.contains("o device não publica nenhum formato físico em PCM"),
             "a negociação do exclusivo: {erro}"
         );
         assert_eq!(
