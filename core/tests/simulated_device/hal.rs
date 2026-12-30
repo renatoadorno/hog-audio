@@ -251,11 +251,11 @@ fn inspect<T>(look: impl FnOnce(&World) -> T) -> T {
     look(guard.as_ref().expect("o Mac simulado está instalado"))
 }
 
-/// Outro app toma o hog do device que o usuário escolheu.
+/// Outro app toma o hog do device que o usuário escolheu, e o HAL avisa.
 pub(crate) fn take_by_other_app() {
-    let mut guard = world();
-    let world = guard.as_mut().expect("o Mac simulado está instalado");
-    world.devices[0].other_app = true;
+    turn(&[kAudioDevicePropertyHogMode], |device| {
+        device.other_app = true;
+    });
 }
 
 /// O outro app solta o device, e ele volta a ser a saída padrão. O hog que o player tinha antes não volta.

@@ -369,6 +369,54 @@ fn o_device_que_some_logo_depois_da_conferencia_nao_apaga_o_pedido() {
     }
 }
 
+/// Outro app tomou o device no fim da faixa, ou no meio dela, e o pôs em 100%. O volume é dele: se virasse pedido, a
+/// faixa seguinte partiria em 100%, sem teto e sem o ouvinte pedir.
+#[test]
+fn o_volume_de_quem_tomou_o_device_nao_vira_pedido() {
+    let track = track_44_16();
+    for polled in [false, true] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.3)));
+        rig.play(&track);
+        rig.listen_to_end();
+        hal::take_by_other_app();
+        hal::turn_volume(1.0, false);
+        if polled {
+            rig.engine.poll_finished();
+        }
+        assert_eq!(rig.engine.status().volume(), Some(0.3), "visto: {polled}");
+
+        rig.engine.play().expect_err("o device é de outro app");
+        hal::give_back_by_other_app();
+        rig.play(&track);
+
+        assert_eq!(hal::settings().volume, Some(0.5), "visto: {polled}");
+        assert_eq!(rig.engine.status().volume(), Some(0.5), "visto: {polled}");
+    }
+}
+
+#[test]
+fn a_troca_de_modo_nao_leva_o_volume_de_quem_tomou_o_device() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.3)));
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("parado, a troca só escolhe");
+    rig.play(&track);
+    rig.listen_to_end();
+    hal::take_by_other_app();
+    hal::turn_volume(1.0, false);
+
+    rig.engine
+        .set_output_mode(OutputMode::Exclusive)
+        .expect("no fim da faixa, a troca só solta");
+    let shown = rig.engine.status().volume();
+    hal::give_back_by_other_app();
+    rig.play(&track);
+
+    assert_eq!(hal::settings().volume, shown, "não é o da tela");
+    assert_eq!(shown, Some(0.3));
+}
+
 /// O device que anda de 10 em 10% responde erro aos 87% e vai a 90%. A tela mostra onde ele ficou, com ou sem os
 /// avisos dele, e a faixa seguinte parte dali.
 #[test]

@@ -1025,7 +1025,8 @@ impl Engine {
             PlayerState::Playing | PlayerState::Paused | PlayerState::Finished => true,
             PlayerState::Idle | PlayerState::Loaded | PlayerState::Failed => false,
         };
-        if !holding {
+        // Sob suspeita o device pode ser de outro app, e o volume, dele. O `recover` lê depois de conferir.
+        if !holding || self.status.device_suspect() {
             return;
         }
         let (Some(hogged), Some(watch)) = (inner.hogged.as_ref(), inner.watch.as_ref()) else {
@@ -1038,6 +1039,15 @@ impl Engine {
         inner.volume_seen = generation;
         let device = hogged.device_id();
         self.adopt_live_volume(inner, device);
+    }
+
+    /// O volume que o device tem agora é o do ouvinte. Com outro app no device, ele é do outro app: adotado, a
+    /// faixa seguinte partiria nele sem teto.
+    fn volume_is_ours(&self, inner: &EngineInner) -> bool {
+        match self.live_problem(inner) {
+            None | Some(Problem::FormatChanged | Problem::RateChanged) => true,
+            Some(Problem::Disconnected | Problem::HogLost { .. }) => false,
+        }
     }
 
     /// Volume e mudo lidos agora. Um volume diferente do que o engine aplicou por último foi
@@ -1806,6 +1816,7 @@ impl Engine {
             .hogged
             .as_ref()
             .filter(|hogged| adopt_volume && hogged.baseline().is_some())
+            .filter(|_| self.volume_is_ours(inner))
             .map(HoggedDevice::device_id);
         if let Some(device) = acquired {
             self.adopt_live_volume(inner, device);
