@@ -490,9 +490,13 @@ fn run() -> i32 {
         }
     }
 
-    let by_user = interrupted();
     let early_end = engine.early_end();
-    if let Some(problem) = &early_end {
+    let ending = Ending {
+        early_end: early_end.as_deref(),
+        lost_device,
+        interrupted: interrupted(),
+    };
+    if let Some(problem) = ending.early_end {
         eprintln!("erro: {problem}");
     }
     let underruns = engine.status().underruns();
@@ -509,25 +513,43 @@ fn run() -> i32 {
         return 1;
     }
 
-    if lost_device {
-        return 1;
+    if !ending.lost_device {
+        match options.mode {
+            OutputMode::Exclusive => println!("fim      : device restaurado"),
+            // O rate só volta se o device ainda estiver no que o player pôs.
+            OutputMode::Shared => println!("fim      : device solto"),
+        }
     }
-    match options.mode {
-        OutputMode::Exclusive => println!("fim      : device restaurado"),
-        // O rate só volta se o device ainda estiver no que o player pôs.
-        OutputMode::Shared => println!("fim      : device solto"),
+    exit_code(ending)
+}
+
+/// Como a música parou.
+#[derive(Clone, Copy, Debug, Default)]
+struct Ending<'a> {
+    /// O aviso da faixa que acabou antes da hora.
+    early_end: Option<&'a str>,
+    lost_device: bool,
+    interrupted: bool,
+}
+
+/// Com que código a CLI sai depois de tocar. Faixa incompleta e device perdido são erro mesmo que o
+/// ouvinte interrompa logo em seguida.
+fn exit_code(ending: Ending<'_>) -> i32 {
+    /// 128 mais o número do SIGINT, como o shell relata quem morre por Ctrl+C.
+    const INTERRUPTED: i32 = 130;
+    if ending.early_end.is_some() || ending.lost_device {
+        1
+    } else if ending.interrupted {
+        INTERRUPTED
+    } else {
+        0
     }
-    if early_end.is_some() {
-        return 1;
-    }
-    if by_user { 130 } else { 0 }
 }
 
 /// Consome o ring exatamente como o IOProc faria, mas grava em disco. O pipeline é o mesmo —
 /// decodificador, ring buffer, alinhamento de frame — porque um atalho que apenas
 /// decodificasse pularia justamente as partes onde estiveram os bugs mais caros.
 fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
-    let pause_at = options.pause_at;
     let (playback, client) = match engine.start_offline() {
         Ok(pair) => pair,
         Err(error) => {
@@ -571,7 +593,7 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
             // chamado por um tempo. O ring buffer não é tocado, a produtora enche e bloqueia, e
             // ao voltar a leitura continua no byte seguinte. Se algum dia a pausa passar a
             // descartar ou reiniciar o buffer, a saída deixa de bater e este teste reprova.
-            if let Some(limit) = pause_at
+            if let Some(limit) = options.pause_at
                 && !already_paused
                 && frames_written >= limit as u64
             {
@@ -597,7 +619,11 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
         eprintln!("aviso    : {error}");
         return 1;
     }
-    i32::from(early_end.is_some())
+    // O dump interrompido sai com 0: quem o pediu ficou com o que já estava gravado.
+    exit_code(Ending {
+        early_end: early_end.map(String::as_str),
+        ..Ending::default()
+    })
 }
 
 #[cfg(test)]
@@ -630,6 +656,28 @@ mod tests {
             let linha = tuning_line(None, lossy, OutputMode::Shared);
             assert!(!linha.contains("bit-perfect"), "{linha}");
             assert!(linha.contains("compartilhado"), "{linha}");
+        }
+    }
+
+    /// Quem chama a CLI num script só tem o código para saber se a música saiu inteira.
+    #[test]
+    fn o_codigo_de_saida_diz_se_a_musica_saiu_inteira() {
+        let short = Some("veio curta");
+        for (early_end, lost_device, interrupted, code) in [
+            (None, false, false, 0),
+            (None, false, true, 130),
+            (short, false, false, 1),
+            (short, false, true, 1),
+            (None, true, false, 1),
+            (None, true, true, 1),
+            (short, true, true, 1),
+        ] {
+            let ending = Ending {
+                early_end,
+                lost_device,
+                interrupted,
+            };
+            assert_eq!(exit_code(ending), code, "{ending:?}");
         }
     }
 
