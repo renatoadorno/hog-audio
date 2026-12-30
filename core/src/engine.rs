@@ -1739,7 +1739,7 @@ fn volume_generation(watch: &WatchState) -> u64 {
 
 /// A negociação da carga e a da partida são a mesma: a diferença é só como cada uma classifica a
 /// recusa. `Err` traz o motivo. No compartilhado o formato físico não é tocado, e só o atual entra.
-/// `route` é a do exclusivo: o compartilhado passa sempre pelo mixer.
+/// `route` é a do exclusivo, nos dois modos.
 fn negotiate_on(
     device: &OutputDevice,
     file_format: &format::FileFormat,
@@ -1752,8 +1752,7 @@ fn negotiate_on(
             let family = device
                 .current_family
                 .ok_or("não consegui ler o formato atual do device")?;
-            let caps = format::shared_caps(&device.caps, family);
-            format::negotiate(file_format, Route::ThroughFloat32, &caps)
+            format::negotiate_shared(file_format, route, &device.caps, family)
         }
     };
     if decision.play {

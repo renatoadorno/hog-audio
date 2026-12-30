@@ -427,10 +427,55 @@ pub struct FormatFamily {
     pub channels: u32,
 }
 
+impl std::fmt::Display for FormatFamily {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            sample_type,
+            bits_per_channel,
+            channels,
+        } = *self;
+        let sample = match sample_type {
+            SampleType::Integer => "inteiro",
+            SampleType::Float => "float",
+        };
+        let plural = if channels == 1 { "canal" } else { "canais" };
+        write!(
+            f,
+            "{sample} de {bits_per_channel} bits, {channels} {plural}"
+        )
+    }
+}
+
+/// A negociação do modo compartilhado, em que o device fica no formato físico em que está, `current`.
+/// `exclusive_route` é por onde a faixa iria no exclusivo. Se nem ele a toca, o motivo que vale é o dele:
+/// o que falta é do device, e não do modo.
+pub fn negotiate_shared(
+    file: &FileFormat,
+    exclusive_route: Route,
+    caps: &DeviceCaps,
+    current: FormatFamily,
+) -> Decision {
+    let shared = negotiate(file, Route::ThroughFloat32, &shared_caps(caps, current));
+    if shared.play {
+        return shared;
+    }
+    let exclusive = negotiate(file, exclusive_route, caps);
+    if !exclusive.play {
+        return exclusive;
+    }
+    Decision {
+        reason: format!(
+            "o device está em {current}, que não serve a esta faixa, e o modo compartilhado não troca \
+             o formato físico; no modo exclusivo ela toca"
+        ),
+        ..shared
+    }
+}
+
 /// No modo compartilhado o formato físico não é tocado: a negociação só vê os formatos da
 /// família atual, em cada rate que o device oferece. Os índices ficam como estão, porque
 /// apontam para a lista que a camada HAL enumerou.
-pub fn shared_caps(caps: &DeviceCaps, current: FormatFamily) -> DeviceCaps {
+fn shared_caps(caps: &DeviceCaps, current: FormatFamily) -> DeviceCaps {
     DeviceCaps {
         rates: caps.rates.clone(),
         physical_formats: caps
@@ -457,23 +502,10 @@ impl std::fmt::Display for PcmFormat {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let Self {
             sample_rate,
-            family:
-                FormatFamily {
-                    sample_type,
-                    bits_per_channel,
-                    channels,
-                },
+            family,
         } = *self;
-        let sample = match sample_type {
-            SampleType::Integer => "inteiro",
-            SampleType::Float => "float",
-        };
-        let plural = if channels == 1 { "canal" } else { "canais" };
         let rate = rate_text(sample_rate);
-        write!(
-            f,
-            "{rate} Hz, {sample} de {bits_per_channel} bits, {channels} {plural}"
-        )
+        write!(f, "{rate} Hz, {family}")
     }
 }
 
@@ -1303,13 +1335,46 @@ mod tests {
         let mut caps = built_in_like();
         caps.physical_formats = vec![int_format(0, 44100.0, 16), int_format(1, 96000.0, 24)];
 
-        let d = negotiate(
+        let d = negotiate_shared(
             &file(96000.0, 24, 2),
-            &shared_caps(&caps, family(SampleType::Integer, 16)),
+            Route::Direct,
+            &caps,
+            family(SampleType::Integer, 16),
         );
 
         assert!(!d.play);
-        assert!(d.reason.contains("24 bits"), "{}", d.reason);
+        assert_eq!(d.physical_format_index, -1);
+        assert_eq!(
+            d.reason,
+            "o device está em inteiro de 16 bits, 2 canais, que não serve a esta faixa, e o modo \
+             compartilhado não troca o formato físico; no modo exclusivo ela toca"
+        );
+    }
+
+    /// Prometer o exclusivo a quem ele também recusa mandaria o ouvinte trocar de modo à toa.
+    #[test]
+    fn no_compartilhado_a_recusa_so_promete_o_exclusivo_se_ele_tocar() {
+        let caps = caps_at_96k(vec![int_format(0, 96000.0, 16), int_format(1, 96000.0, 32)]);
+        let shared = |file: &FileFormat, route| {
+            negotiate_shared(file, route, &caps, family(SampleType::Integer, 16)).reason
+        };
+
+        for refused in [
+            file(96000.0, 32, 2),
+            file(96000.0, 24, 6),
+            file(192000.0, 24, 2),
+            float_file(96000.0, 32),
+            lossy(96000.0),
+        ] {
+            assert_eq!(
+                shared(&refused, Route::Direct),
+                negotiate(&refused, &caps).reason
+            );
+        }
+
+        // Com a afinação ligada, o exclusivo toca o de 32 bits.
+        let tuned = shared(&file(96000.0, 32, 2), Route::ThroughFloat32);
+        assert!(tuned.ends_with("no modo exclusivo ela toca"), "{tuned}");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::assumed::track_44_32;
 use crate::device::{Device, Layout, Sample};
 use crate::hal;
 use crate::mac::{Rig, assert_only_silence_after, assert_whole};
-use crate::track::{Spec, Track};
+use crate::track::{Container, Spec, Track};
 
 fn dac_with(layouts: &[Layout]) -> Device {
     Device::publishing("DAC simulado", &[44_100.0, 48_000.0], layouts)
@@ -170,6 +170,41 @@ fn no_compartilhado_o_inteiro_de_32_bits_continua_tocando() {
     rig.listen_to_end();
 
     assert_eq!(rig.engine.state(), PlayerState::Finished);
+}
+
+/// O compartilhado não troca o formato físico. A recusa diz isso, e a promessa que ela faz é cumprida.
+#[test]
+fn no_compartilhado_a_recusa_fala_do_formato_em_uso_e_a_faixa_toca_no_exclusivo() {
+    let samples = [Sample::Int16, Sample::Int24, Sample::Float32];
+    let device = Device::new("DAC simulado", &[48_000.0], &samples);
+    let of_24 = Track::noise(Spec::stereo24(48_000, 2));
+    for track in [
+        of_24.stored_as(Container::Aac),
+        Track::float_noise(Spec::float32(48_000, 2)),
+        of_24,
+    ] {
+        eprintln!("{}", track.file_name());
+        let rig = Rig::with(device.clone());
+        rig.engine
+            .set_output_mode(OutputMode::Shared)
+            .expect("parado, a troca só escolhe");
+
+        let refused = rig.engine.load(track.path());
+
+        assert_eq!(
+            refused.expect_err("o formato em uso tem 16 bits"),
+            "o device está em inteiro de 16 bits, 2 canais, que não serve a esta faixa, e o modo \
+             compartilhado não troca o formato físico; no modo exclusivo ela toca"
+        );
+        assert_eq!(hal::writes(), []);
+
+        rig.engine
+            .set_output_mode(OutputMode::Exclusive)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.listen_to_end();
+        assert_eq!(rig.engine.state(), PlayerState::Finished);
+    }
 }
 
 /// As duas variantes guardam os 24 bits. Entre iguais vale a ordem do device.
