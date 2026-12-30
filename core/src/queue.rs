@@ -7,6 +7,33 @@ pub enum QueueAction {
     Stop,
 }
 
+/// Por que a faixa está marcada na fila. A tela mostra as duas marcas do mesmo jeito; quem as separa é o
+/// auto-avanço.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TrackFailure {
+    /// Não carregou ou não partiu: o auto-avanço a pula.
+    Unplayable(String),
+    /// Partiu, e o som acabou antes da hora: o auto-avanço volta a tocá-la.
+    EndedEarly(String),
+}
+
+impl TrackFailure {
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            TrackFailure::Unplayable(message) | TrackFailure::EndedEarly(message) => message,
+        }
+    }
+
+    /// Se a marca ainda vale para a faixa que acabou de partir do frame `from_frame`. Partindo do meio, a
+    /// que acabou antes da hora ainda não provou que toca inteira.
+    pub(crate) fn outlives_a_start_from(&self, from_frame: u64) -> bool {
+        match self {
+            TrackFailure::Unplayable(_) => false,
+            TrackFailure::EndedEarly(_) => from_frame > 0,
+        }
+    }
+}
+
 /// Limite do padrão de player: antes disso, Previous navega; a partir daqui, rebobina.
 pub const RESTART_THRESHOLD_SECONDS: f64 = 3.0;
 

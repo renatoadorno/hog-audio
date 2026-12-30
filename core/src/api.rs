@@ -4,9 +4,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry, TrackFailure};
+use crate::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry};
 use crate::output_mode::OutputMode;
-use crate::queue::{QueueAction, next_playable, on_navigate, on_next, on_previous};
+use crate::queue::{QueueAction, TrackFailure, next_playable, on_navigate, on_next, on_previous};
 use crate::source::AudioSource;
 use crate::transitions::PlayerState;
 use crate::volume::{VolumeRequest, VolumeUnit, parse_volume};
