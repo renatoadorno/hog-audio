@@ -1,5 +1,5 @@
 //! Regras puras de perda do device: o que o HAL diz agora, comparado com o que o device era
-//! no fim da aquisição. Sem hardware, para cobrir cada caso em teste.
+//! no fim da partida. Sem hardware, para cobrir cada caso em teste.
 
 use coreaudio_sys::AudioStreamBasicDescription;
 

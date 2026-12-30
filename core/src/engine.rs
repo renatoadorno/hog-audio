@@ -758,7 +758,7 @@ impl Engine {
     }
 
     /// O veredito ao vivo do device retido: `None` se nada está retido ou se ele continua
-    /// como a aquisição o deixou. Cada modo tem o seu.
+    /// como a partida o deixou. Cada modo tem o seu.
     fn live_problem(&self, inner: &EngineInner) -> Option<Problem> {
         let hogged = inner.hogged.as_ref()?;
         if let Some(baseline) = hogged.shared_baseline() {
@@ -2981,9 +2981,7 @@ mod tests {
         // Não precisa de hardware: um `HoggedDevice` que nunca passou por `acquire()` não tem
         // nada para `finish()` desfazer, e `finish()` devolve `Ok(())`. O que isto prova é que
         // `finish_with_error` não inventa sucesso nem troca o erro original por outra coisa
-        // nesse caminho — a rota que um `restore_error` de verdade percorreria só é
-        // exercitável com um device real recusando a restauração, fora do alcance de um teste
-        // sem hardware.
+        // nesse caminho. A volta que falha de verdade está em `tests/simulated_device/failures.rs`.
         let hogged = HoggedDevice::new();
         let engine = Engine::new();
         let erro = engine

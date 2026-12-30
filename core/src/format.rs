@@ -177,8 +177,8 @@ const FLOAT_EXACT_BITS: u32 = 24;
 /// O float que o decodificador entrega na faixa com perda, e o único do arquivo sem perda que toca.
 const FLOAT32_BITS: u32 = 32;
 
-// O float32, do decodificador na faixa com perda (ADR 0004) ou do próprio arquivo, só chega intacto a um
-// formato físico float32: num inteiro o app arredondaria, e cortaria os picos acima de 0 dB.
+// O float32, do decodificador na faixa com perda (ADR 0004) ou do próprio arquivo, só chega intacto a outro
+// float32, no físico e no callback: num inteiro ele seria arredondado, e os picos acima de 0 dB, cortados.
 fn preserves_every_bit(
     sample_type: SampleType,
     bits_per_channel: u32,
@@ -308,7 +308,7 @@ pub fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
     d
 }
 
-/// O formato físico que o device usa agora, sem o rate.
+/// O tipo da amostra, os bits e os canais de um formato, sem o rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FormatFamily {
     pub sample_type: SampleType,
@@ -375,8 +375,9 @@ pub struct Assumed {
     pub callback: Option<PcmFormat>,
 }
 
-/// Confere se o device, como ficou, recebe a faixa sem ninguém converter uma amostra: nem o decodificador, para
-/// o formato do callback, nem o macOS, dali para o físico. `Err` traz o que a faixa pede e o que o device assumiu.
+/// Confere se o device, como ficou, recebe a faixa sem perder um bit: nem no decodificador, que entrega no
+/// formato do callback, nem no macOS, que leva dali ao físico. `Err` traz o que a faixa pede e o que o device
+/// assumiu.
 pub fn check_assumed(file: &FileFormat, assumed: &Assumed) -> Result<(), String> {
     let Assumed {
         nominal_rate,

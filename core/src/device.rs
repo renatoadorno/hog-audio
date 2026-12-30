@@ -555,8 +555,7 @@ pub struct HoggedDevice {
     original_physical: AudioStreamBasicDescription,
     original_virtual: AudioStreamBasicDescription,
     saved_formats: bool,
-    /// O device como ficou no fim da aquisição, lido do HAL: é contra isto que a perda é
-    /// julgada.
+    /// O device como ficou no fim da partida, lido do HAL: é contra isto que a perda é julgada.
     baseline: Option<Baseline>,
     /// Segura o device no compartilhado, desde o começo de `acquire_shared`. Com isto, `restore`
     /// nunca escreve no device, mesmo se a aquisição parou no meio.
@@ -786,13 +785,13 @@ impl HoggedDevice {
             "não consegui ler o formato que o device vai entregar ao callback".to_string()
         })?;
 
-        self.read_baseline()?;
+        self.record_baseline()?;
         Ok(())
     }
 
-    /// Lê o rate e o formato físico em que o device ficou, e os guarda como linha de base: é o que ele
+    /// Guarda como linha de base o rate e o formato físico em que o device ficou, e os devolve: é o que ele
     /// assumiu, não o que pedimos, e é contra isso que uma mudança por fora é julgada depois.
-    fn read_baseline(&mut self) -> Result<(f64, AudioStreamBasicDescription), String> {
+    fn record_baseline(&mut self) -> Result<(f64, AudioStreamBasicDescription), String> {
         let rate = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
         let physical = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
         let (Ok(nominal_rate), Ok(physical)) = (
@@ -812,10 +811,10 @@ impl HoggedDevice {
     }
 
     /// A última conferência do modo exclusivo, com o volume já no lugar e antes de `start`: o device recebe
-    /// a faixa sem conversão, e o callback ainda pede o formato em que o som foi preparado. O `noErr` das
+    /// a faixa sem perda, e o callback ainda pede o formato em que o som foi preparado. O `noErr` das
     /// escritas não garante nenhum dos dois, e um device lento pode mudar depois da aquisição.
     pub fn confirm_assumed(&mut self, file: &FileFormat) -> Result<(), String> {
-        let (nominal_rate, physical) = self.read_baseline()?;
+        let (nominal_rate, physical) = self.record_baseline()?;
         let callback = property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL);
         let callback = get_property::<AudioStreamBasicDescription>(self.stream_id, &callback)
             .map_err(|_| "não consegui reler o formato do callback antes de tocar".to_string())?;
