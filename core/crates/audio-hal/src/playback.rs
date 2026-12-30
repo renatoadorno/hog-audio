@@ -346,9 +346,8 @@ impl Playback {
         self.drained.load(Ordering::Acquire)
     }
 
-    /// Antes de religar o device, e não logo depois de pará-lo: um callback atrasado levaria música que
-    /// ninguém ouviria.
-    pub fn end_pause(&self) {
+    /// Só quem religa o device chama isto (`RegisteredCallback::run`).
+    pub(crate) fn end_pause(&self) {
         self.pausing.store(false, Ordering::Release);
     }
 }

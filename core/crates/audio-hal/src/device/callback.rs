@@ -42,7 +42,10 @@ impl RegisteredCallback {
         })
     }
 
+    /// Liga o device, na partida ou depois de uma pausa. A música volta aqui, e não logo depois de parar: um
+    /// callback atrasado a levaria sem ninguém ouvir.
     pub(super) fn run(&mut self) -> Result<(), OSStatus> {
+        self.playback.end_pause();
         if self.running {
             return Ok(());
         }

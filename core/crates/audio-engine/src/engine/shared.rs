@@ -213,9 +213,6 @@ impl Engine {
                 let held = inner.hogged.as_mut().ok_or_else(|| {
                     PlayFailure::State("pausado sem device; recarregue a faixa".to_string())
                 })?;
-                if let Some(playback) = inner.playback.as_ref() {
-                    playback.end_pause();
-                }
                 held.resume().map_err(PlayFailure::Device)
             }
             // O Play é o pedido explícito de voltar ao rate da faixa, na mesma posição. Se o

@@ -1098,9 +1098,6 @@ impl Engine {
                 None => {
                     self.deliver_volume(&mut inner)
                         .map_err(PlayFailure::Device)?;
-                    if let Some(playback) = inner.playback.as_ref() {
-                        playback.end_pause();
-                    }
                     // O device já deveria estar retido neste estado; sem ele, o problema não é o
                     // hardware ter recusado algo, é o player estar num estado que ele mesmo não
                     // sabe mais resolver — por isso `State`, não `Device`.

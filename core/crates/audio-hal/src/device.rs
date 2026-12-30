@@ -358,7 +358,7 @@ impl HoggedDevice {
         }
     }
 
-    /// Retoma com o mesmo callback de `start`.
+    /// Acaba com a pausa e retoma do frame seguinte, com o mesmo callback de `start`.
     pub fn resume(&mut self) -> Result<(), String> {
         let Some(callback) = self.callback.as_mut() else {
             return Err("não há callback registrado para retomar".to_string());
