@@ -456,6 +456,10 @@ impl Device {
         self.faults.push(fault);
     }
 
+    pub(crate) fn recover_from(&mut self, fault: Fault) {
+        self.faults.retain(|known| *known != fault);
+    }
+
     pub(crate) fn with_faults(mut self, faults: &[Fault]) -> Self {
         self.faults = faults.to_vec();
         self

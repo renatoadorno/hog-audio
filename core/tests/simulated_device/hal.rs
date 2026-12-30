@@ -215,6 +215,13 @@ pub(crate) fn hide_mute() {
     });
 }
 
+/// Corre `command` com o device respondendo `noErr` ao volume sem mudá-lo.
+pub(crate) fn while_ignoring_volume(command: impl FnOnce()) {
+    turn(&[], |device| device.develop(Fault::VolumeIgnored));
+    command();
+    turn(&[], |device| device.recover_from(Fault::VolumeIgnored));
+}
+
 fn turn(selectors: &[u32], change: impl FnOnce(&mut Device)) {
     let device = {
         let mut guard = world();

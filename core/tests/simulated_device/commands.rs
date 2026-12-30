@@ -334,16 +334,19 @@ fn o_slider_mexido_antes_do_play_num_device_sem_volume_ajustavel_e_descartado() 
 #[test]
 fn o_volume_que_o_device_recusou_nao_vira_o_pedido_da_proxima_faixa() {
     let track = track_44_16();
-    let rig = Rig::with(Device::dac().with_faults(&[Fault::VolumeNeverRises]));
+    let rig = Rig::with(Device::dac().with_volume(Some(0.4)));
     rig.play(&track);
     rig.engine.set_volume(0.2).expect("deveria baixar");
-    rig.engine
-        .set_volume(0.9)
-        .expect_err("este device só abaixa");
+    hal::while_ignoring_volume(|| {
+        rig.engine
+            .set_volume(0.9)
+            .expect_err("o device não assumiu o pedido");
+    });
 
     rig.play(&track);
 
-    assert_eq!(hal::settings().volume, Some(0.2));
+    // Os 40% de antes do player voltam entre uma faixa e outra.
+    assert_eq!(hal::settings().volume, Some(0.2), "vale o pedido anterior");
 }
 
 #[test]
