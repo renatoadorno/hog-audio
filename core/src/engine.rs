@@ -2658,6 +2658,21 @@ mod tests {
         assert_eq!(engine.early_end(), None);
     }
 
+    /// O mesmo na partida: quem partiu foi a faixa que saiu, e da que ficou no lugar nada se sabe.
+    #[test]
+    fn a_partida_da_faixa_que_saiu_da_fila_nao_apaga_a_marca_da_que_ficou_no_lugar() {
+        let engine = engine_with_a_short_track();
+        engine.mark_queue_failure(1, "não abre".to_string());
+        engine.remove_queue_entry(0).expect("a faixa está na fila");
+        assert_eq!(engine.queue_position(), (Some(0), 1));
+        let marked = marks(&engine);
+        assert!(marked[0].is_some());
+
+        engine.clear_old_mark(&mut engine.lock(), 0);
+
+        assert_eq!(marks(&engine), marked);
+    }
+
     #[test]
     fn limpar_as_entradas_esvazia_a_fila_e_incrementa_a_versao() {
         let engine = Engine::new();
