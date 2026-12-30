@@ -486,6 +486,26 @@ pub fn live_signals(device: AudioObjectID, stream: AudioObjectID) -> LiveSignals
     }
 }
 
+/// Um device cuja volta ao estado de antes do player falhou.
+#[derive(Debug)]
+pub struct Unrestored {
+    device_id: AudioObjectID,
+    stream_id: AudioObjectID,
+    original_physical: PhysicalFormat,
+    error: String,
+}
+
+impl Unrestored {
+    /// O erro da volta, enquanto o formato físico, que inclui o rate, for outro. `None` se alguém já ajustou
+    /// o device ou se ele sumiu.
+    pub fn pending_error(&self) -> Option<&str> {
+        let differs = live_signals(self.device_id, self.stream_id)
+            .physical
+            .is_some_and(|format| !format.same_as(&self.original_physical));
+        differs.then_some(self.error.as_str())
+    }
+}
+
 /// Toma o device para uso exclusivo e trava rate e formato físico. O `Drop` devolve tudo ao
 /// estado anterior — inclusive quando a aquisição falha no meio do caminho.
 #[expect(
@@ -1223,6 +1243,16 @@ impl HoggedDevice {
         match self.restore_error.take() {
             Some(error) => Err(error),
             None => Ok(()),
+        }
+    }
+
+    /// Para quem vai conferir o device depois de `finish` falhar com `error`.
+    pub fn unrestored(&self, error: String) -> Unrestored {
+        Unrestored {
+            device_id: self.device_id,
+            stream_id: self.stream_id,
+            original_physical: PhysicalFormat::from_asbd(&self.original_physical),
+            error,
         }
     }
 

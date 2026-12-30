@@ -153,6 +153,13 @@ pub(crate) fn take_by_other_app() {
     world.devices[0].other_app = true;
 }
 
+/// O usuário deixa o device dele assim, na Configuração de Áudio e MIDI.
+pub(crate) fn adjust_by_hand(settings: Settings) {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    world.devices[0].adjust_by_hand(settings);
+}
+
 /// Como está o device que o usuário escolheu.
 pub(crate) fn settings() -> Settings {
     inspect(|world| world.devices[0].settled())

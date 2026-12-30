@@ -15,7 +15,7 @@ use crate::tuning::process::Processor;
 use crate::tuning::quantize::{OutputFormat, Quantizer};
 
 use crate::device::{
-    HoggedDevice, OutputDevice, PendingVolume, live_signals, process_name,
+    HoggedDevice, OutputDevice, PendingVolume, Unrestored, live_signals, process_name,
     query_default_output_device,
 };
 use crate::device_watch::{WatchState, Watched};
@@ -198,6 +198,8 @@ struct EngineInner {
     track: Option<LoadedTrack>,
     client: Option<AudioStreamBasicDescription>,
     hogged: Option<HoggedDevice>,
+    /// Os devices que não voltaram ao que eram, para o `shutdown` não dizer que deu certo.
+    unrestored: Vec<Unrestored>,
     playback: Option<Arc<Playback>>,
     producer: Option<JoinHandle<()>>,
     stop_producer: Arc<AtomicBool>,
@@ -242,6 +244,36 @@ struct EngineInner {
     follow_pending: bool,
 }
 
+impl EngineInner {
+    /// Consome o `HoggedDevice` e concatena ao erro original o que a restauração relatar, para que
+    /// um erro entre `acquire()` e a atribuição a `inner.hogged` nunca engula o outro — ver o
+    /// comentário em `start_playback` sobre por que um `?` solto ali é o bug.
+    fn finish_with_error(&mut self, mut hogged: HoggedDevice, error: String) -> String {
+        match give_back(&mut hogged, &mut self.unrestored) {
+            Ok(()) => error,
+            Err(restore_error) => {
+                format!("{error}; além disso, a restauração falhou: {restore_error}")
+            }
+        }
+    }
+
+    /// O erro da volta que falhou mais cedo, se o device dela continua diferente do que era. Os que já
+    /// voltaram saem da lista; os outros ficam, porque nem toda resposta do `shutdown` chega à tela.
+    fn still_unrestored(&mut self) -> Result<(), String> {
+        let mut oldest = Ok(());
+        self.unrestored.retain(|device| {
+            let Some(error) = device.pending_error() else {
+                return false;
+            };
+            if oldest.is_ok() {
+                oldest = Err(error.to_string());
+            }
+            true
+        });
+        oldest
+    }
+}
+
 impl Engine {
     pub fn new() -> Self {
         Self::with_probe(Box::new(HalProbe))
@@ -262,6 +294,7 @@ impl Engine {
                 track: None,
                 client: None,
                 hogged: None,
+                unrestored: Vec::new(),
                 playback: None,
                 producer: None,
                 stop_producer: Arc::new(AtomicBool::new(false)),
@@ -1087,7 +1120,7 @@ impl Engine {
         Self::teardown(&mut inner);
         inner.state = PlayerState::Idle;
         self.status.set_state(PlayerState::Idle);
-        restore.and(shared_rate)
+        restore.and(shared_rate).and(inner.still_unrestored())
     }
 
     pub fn output_mode(&self) -> OutputMode {
@@ -1263,7 +1296,7 @@ impl Engine {
         // com a restauração tendo falhado. `finish_with_error` fecha essa fresta: finaliza
         // `hogged` explicitamente e concatena os dois erros, para nenhum se perder.
         if let Err(error) = acquired {
-            return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+            return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
         }
         self.timings.record(Phase::Acquire, acquiring);
 
@@ -1284,14 +1317,14 @@ impl Engine {
         let volume_start = match volume_started {
             Ok(start) => start,
             Err(error) => {
-                return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         };
         self.timings.record(Phase::Volume, applying_volume);
 
         let stream = hogged.stream_format();
         if stream.mFormatID != coreaudio_sys::kAudioFormatLinearPCM {
-            return Err(PlayFailure::Device(finish_with_error(
+            return Err(PlayFailure::Device(inner.finish_with_error(
                 hogged,
                 "o device não está em PCM linear; não vou alimentá-lo".to_string(),
             )));
@@ -1304,7 +1337,7 @@ impl Engine {
             client.mChannelsPerFrame,
         );
         if !check.ok {
-            return Err(PlayFailure::Device(finish_with_error(
+            return Err(PlayFailure::Device(inner.finish_with_error(
                 hogged,
                 format!("formato de entrega inconsistente: {}", check.reason),
             )));
@@ -1321,17 +1354,17 @@ impl Engine {
         };
 
         if let Err(error) = source.set_client_format(&delivery) {
-            return Err(PlayFailure::Track(finish_with_error(hogged, error)));
+            return Err(PlayFailure::Track(inner.finish_with_error(hogged, error)));
         }
 
         // O decodificador pode ajustar o que aceitou. Divergência aqui é a diferença entre
         // silêncio e ruído em volume total.
         let effective = match source.effective_client_format() {
             Ok(effective) => effective,
-            Err(error) => return Err(PlayFailure::Track(finish_with_error(hogged, error))),
+            Err(error) => return Err(PlayFailure::Track(inner.finish_with_error(hogged, error))),
         };
         if let Err(error) = assert_same_delivery(&effective, &delivery) {
-            return Err(PlayFailure::Track(finish_with_error(hogged, error)));
+            return Err(PlayFailure::Track(inner.finish_with_error(hogged, error)));
         }
 
         // Depois do formato de entrega e antes da produtora: a primeira leitura já é o frame
@@ -1340,7 +1373,7 @@ impl Engine {
         if from_frame > 0
             && let Err(error) = source.seek(from_frame.cast_signed())
         {
-            return Err(PlayFailure::Track(finish_with_error(hogged, error)));
+            return Err(PlayFailure::Track(inner.finish_with_error(hogged, error)));
         }
 
         #[expect(
@@ -1367,7 +1400,7 @@ impl Engine {
                     // Filtro que não se desenha é erro de partida, não de faixa: o arquivo
                     // está bom, quem não serve é a curva ou o formato do device.
                     Err(error) => {
-                        return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+                        return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
                     }
                 }
             }
@@ -1432,7 +1465,7 @@ impl Engine {
                     reason = "um pânico da produtora não muda o erro que já vai ser devolvido"
                 )]
                 let _ = producer.join();
-                return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         };
         self.timings.record(Phase::Volume, confirming_volume);
@@ -1463,7 +1496,7 @@ impl Engine {
                     reason = "um pânico da produtora não muda o erro que já vai ser devolvido"
                 )]
                 let _ = producer.join();
-                return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         }
 
@@ -1556,7 +1589,7 @@ impl Engine {
         // ponteiro cru dele. Se nem o stop nem o destroy funcionaram, o callback pode
         // continuar vivo, e o `Playback` fica vazado de propósito.
         let restore = match inner.hogged.as_mut() {
-            Some(hogged) => hogged.finish(),
+            Some(hogged) => give_back(hogged, &mut inner.unrestored),
             None => Ok(()),
         };
         if inner
@@ -1717,14 +1750,13 @@ fn negotiate_on(
     }
 }
 
-/// Consome o `HoggedDevice` e concatena ao erro original o que a restauração relatar, para que
-/// um erro entre `acquire()` e a atribuição a `inner.hogged` nunca engula o outro — ver o
-/// comentário em `start_common` sobre por que um `?` solto ali é o bug.
-fn finish_with_error(mut hogged: HoggedDevice, error: String) -> String {
-    match hogged.finish() {
-        Ok(()) => error,
-        Err(restore_error) => format!("{error}; além disso, a restauração falhou: {restore_error}"),
+/// Devolve o device ao que era. O que falhar fica em `unrestored`, para o `shutdown` conferir.
+fn give_back(hogged: &mut HoggedDevice, unrestored: &mut Vec<Unrestored>) -> Result<(), String> {
+    let restored = hogged.finish();
+    if let Err(error) = &restored {
+        unrestored.push(hogged.unrestored(error.clone()));
     }
+    restored
 }
 
 /// O decodificador entrega sempre intercalado, que é como o ring buffer guarda; o IOProc
@@ -2952,7 +2984,10 @@ mod tests {
         // exercitável com um device real recusando a restauração, fora do alcance de um teste
         // sem hardware.
         let hogged = HoggedDevice::new();
-        let erro = finish_with_error(hogged, "erro original".to_string());
+        let engine = Engine::new();
+        let erro = engine
+            .lock()
+            .finish_with_error(hogged, "erro original".to_string());
         assert_eq!(erro, "erro original");
     }
 

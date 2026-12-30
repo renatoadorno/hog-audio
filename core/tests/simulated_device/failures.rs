@@ -331,6 +331,48 @@ fn falha_na_volta_nao_esconde_a_falha_da_aquisicao() {
     assert!(!hal::settings().hogged, "o hog é solto mesmo assim");
 }
 
+/// Quem fecha o player tem de saber que o DAC ficou noutro formato. Responde assim todas as vezes: a fila
+/// chama o `shutdown` por conta própria e descarta a resposta.
+#[test]
+fn o_shutdown_nao_diz_que_deu_certo_com_o_device_noutro_formato() {
+    for start_fault in [Fault::CallbackFormatUnreadable, Fault::StartRefused] {
+        let track = track_96_24();
+        let faults = [start_fault, Fault::OriginalFormatRefused];
+        let rig = Rig::with(device_for(OutputMode::Exclusive).with_faults(&faults));
+        let before = hal::settings();
+        rig.engine.load(track.path()).expect("deveria carregar");
+        rig.engine.play().expect_err("a partida deveria falhar");
+        assert_eq!(hal::settings().physical, Sample::Int24);
+
+        for _ in 0..2 {
+            let error = rig
+                .engine
+                .shutdown()
+                .expect_err("o device continua noutro formato");
+            assert!(error.contains(NOT_GIVEN_BACK), "{start_fault:?}: {error}");
+        }
+
+        hal::adjust_by_hand(before);
+        assert_eq!(rig.engine.shutdown(), Ok(()), "o device já voltou");
+    }
+}
+
+/// A faixa seguinte toma por original o formato que a anterior deixou, e a volta dela dá certo.
+#[test]
+fn a_volta_que_falhou_entre_as_faixas_tambem_chega_ao_shutdown() {
+    let faults = [Fault::OriginalFormatRefused];
+    let rig = Rig::with(device_for(OutputMode::Exclusive).with_faults(&faults));
+    rig.play(&track_96_24());
+    rig.play(&track_96_24());
+
+    let error = rig
+        .engine
+        .shutdown()
+        .expect_err("o device continua noutro formato");
+
+    assert!(error.contains(NOT_GIVEN_BACK), "{error}");
+}
+
 /// Depois que o device some, nada mais pode ser escrito nele.
 #[test]
 fn device_que_some_na_partida_nao_recebe_mais_nada() {

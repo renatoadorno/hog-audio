@@ -307,6 +307,11 @@ impl Device {
         }
     }
 
+    pub(crate) fn adjust_by_hand(&mut self, settings: Settings) {
+        self.settings = settings;
+        self.upcoming = None;
+    }
+
     pub(crate) fn format_for_callback(&self) -> Format {
         let rate = self.settings.rate;
         if let Some(surprise) = self.surprise.filter(|_| self.written) {
