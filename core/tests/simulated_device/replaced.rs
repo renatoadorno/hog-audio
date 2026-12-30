@@ -8,7 +8,7 @@ use hog_audio::transitions::PlayerState;
 
 use crate::device::{BLOCK, Device, Sample};
 use crate::hal;
-use crate::mac::{SimulatedMac, assert_whole};
+use crate::mac::{Rig, SimulatedMac, assert_whole};
 use crate::track::{Spec, Track};
 
 const FLOAT_FRAME: usize = 8;
@@ -116,6 +116,46 @@ fn o_arquivo_trocado_por_um_que_o_device_recusa_nao_toca_e_fica_marcado() {
     assert!(message.contains("192000 Hz"), "{message}");
     assert_eq!(player.queue_items()[0].failure, Some(message));
     assert_eq!(hal::writes(), [], "o device nem foi tocado");
+}
+
+/// O contrário: o arquivo é o mesmo, e quem mudou foi a saída. A faixa toca noutro device, e a fila não pode
+/// pulá-la.
+#[test]
+fn a_saida_nova_que_recusa_a_faixa_nao_a_marca() {
+    let track = cd_track();
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&track);
+    player.play().expect("deveria tocar");
+    mac.listen(1);
+
+    hal::take_by_other_app();
+    assert!(
+        player.recover().expect("deveria responder"),
+        "o fone se foi"
+    );
+    let error = player.play().expect_err("as caixas só tocam 48 kHz");
+
+    let PlayerError::Device { message } = error else {
+        panic!("a recusa é do device: {error:?}");
+    };
+    assert!(message.contains("44100 Hz"), "{message}");
+    assert_eq!(player.queue_items()[0].failure, None);
+}
+
+/// É o que a CLI mostra como "negociado".
+#[test]
+fn o_relatorio_do_device_diz_o_que_a_partida_negociou() {
+    let track = cd_track();
+    let new = Track::noise(Spec::stereo24(96_000, 5));
+    let rig = Rig::with(Device::headphones());
+    let negotiated = || rig.engine.device_report().map(|report| report.negotiated);
+    rig.engine.load(track.path()).expect("deveria carregar");
+    assert_eq!(negotiated().as_deref(), Some("44100 Hz / 32 bits float"));
+
+    track.overwrite_file_with(&new);
+    rig.engine.play().expect("deveria tocar");
+
+    assert_eq!(negotiated().as_deref(), Some("96000 Hz / 32 bits float"));
 }
 
 /// Pular para outra faixa abre o arquivo dela, solta o device e só então o reabre para tocar.

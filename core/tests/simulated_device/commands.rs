@@ -267,14 +267,17 @@ fn sem_duracao_declarada_a_troca_de_modo_continua_do_frame_seguinte() {
     let playing = Rig::with(Device::headphones());
     playing.play(&track);
     assert_eq!(playing.engine.status().total_frames(), 0);
-    playing.mac.listen(20);
-    playing
-        .engine
-        .set_output_mode(OutputMode::Shared)
-        .expect("deveria trocar de modo");
-    let shown = playing.engine.status().elapsed_seconds();
-    let played = f64::from(20 * BLOCK) / 44_100.0;
-    assert!((shown - played).abs() < 1e-6, "a tela mostra {shown} s");
+    // Duas trocas: a segunda parte de quem já não começou do início.
+    for (blocks, mode) in [(20, OutputMode::Shared), (40, OutputMode::Exclusive)] {
+        playing.mac.listen(20);
+        playing
+            .engine
+            .set_output_mode(mode)
+            .expect("deveria trocar de modo");
+        let shown = playing.engine.status().elapsed_seconds();
+        let played = f64::from(blocks * BLOCK) / 44_100.0;
+        assert!((shown - played).abs() < 1e-6, "a tela mostra {shown} s");
+    }
     playing.listen_to_end();
     assert_whole(&playing.mac.heard(), &music);
     drop(playing);
@@ -420,6 +423,27 @@ fn comecar_no_meio_sai_do_frame_pedido() {
     assert!(missed.abs() < 0.5, "a tela mostra {shown} s");
     let music = track.in_stereo(Sample::Float32);
     assert_whole(&rig.mac.heard(), &music[START as usize * FLOAT_FRAME..]);
+}
+
+/// A cauda do filtro sai depois do último frame do arquivo: a posição para nele, senão o decodificador
+/// recusaria a partida no modo novo.
+#[test]
+fn trocar_de_modo_na_cauda_do_filtro_nao_passa_do_fim_da_faixa() {
+    let track = Track::noise(Spec::stereo24(44_100, 5));
+    let rig = Rig::with(Device::headphones());
+    let flat = [20.0, 20_000.0].map(|hz| CurvePoint { hz, db: 0.0 });
+    rig.engine
+        .set_tuning(Some(Curve::from_points(flat.to_vec()).expect("curva")));
+    rig.play(&track);
+    rig.mac.listen(track.spec.frames / BLOCK + 3);
+
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("deveria trocar de modo");
+
+    let status = rig.engine.status();
+    assert_eq!(status.elapsed_seconds(), status.total_seconds());
+    rig.listen_to_end();
 }
 
 #[test]
