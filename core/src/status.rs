@@ -35,10 +35,11 @@ mod packed_path {
         Output::AirPlay,
         Output::Unrecognized,
     ];
-    const VOLUMES: [VolumeLevel; 5] = [
+    const VOLUMES: [VolumeLevel; 6] = [
         VolumeLevel::NoControl,
         VolumeLevel::Unreadable,
         VolumeLevel::BelowFull,
+        VolumeLevel::FullWithGain,
         VolumeLevel::Unbalanced,
         VolumeLevel::Full,
     ];
@@ -586,6 +587,7 @@ mod tests {
                 VolumeLevel::NoControl,
                 VolumeLevel::Unreadable,
                 VolumeLevel::BelowFull,
+                VolumeLevel::FullWithGain,
                 VolumeLevel::Unbalanced,
                 VolumeLevel::Full,
             ] {

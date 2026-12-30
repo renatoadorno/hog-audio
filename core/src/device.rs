@@ -538,6 +538,12 @@ pub fn has_unseen_volume(device: AudioObjectID, channels: u32, muted: Option<boo
     false
 }
 
+/// O volume do device em decibéis. `None` se ele não os publica ou se a leitura falhou.
+pub fn live_decibels(device: AudioObjectID) -> Option<f32> {
+    let address = property_address(kAudioDevicePropertyVolumeDecibels, SCOPE_OUTPUT);
+    get_property(device, &address).ok()
+}
+
 /// O balanço do device, de 0 a 1 e com o centro em 0,5. `None` se ele não tem, e NaN se a leitura falhou.
 pub fn live_balance(device: AudioObjectID) -> Option<f32> {
     let address = property_address(kAudioDevicePropertyStereoPan, SCOPE_OUTPUT);
@@ -1099,11 +1105,7 @@ impl HoggedDevice {
             &property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT),
         )
         .ok()?;
-        let decibels = get_property::<f32>(
-            self.device_id,
-            &property_address(kAudioDevicePropertyVolumeDecibels, SCOPE_OUTPUT),
-        )
-        .ok()?;
+        let decibels = live_decibels(self.device_id)?;
         Some((scalar, f64::from(decibels)))
     }
 

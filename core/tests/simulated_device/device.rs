@@ -216,6 +216,8 @@ pub(crate) enum Fault {
     VolumeAlsoPerChannel,
     MuteUnreadable,
     DecibelsUnreadable,
+    /// Em 100% o device amplifica: são +6 dB.
+    GainAtFull,
     /// O device não avisa ninguém do que muda nele.
     ListenersRefused,
     /// `noErr`, e o volume continua o mesmo.
@@ -605,7 +607,14 @@ impl Device {
         let level = match selector {
             kAudioDevicePropertyVolumeScalar => volume,
             kAudioDevicePropertyVolumeDecibels if self.has(Fault::DecibelsUnreadable) => None,
-            kAudioDevicePropertyVolumeDecibels => volume.map(|scalar| -63.5 * (1.0 - scalar)),
+            kAudioDevicePropertyVolumeDecibels => {
+                let full = if self.has(Fault::GainAtFull) {
+                    6.0
+                } else {
+                    0.0
+                };
+                volume.map(|scalar| full - 63.5 * (1.0 - scalar))
+            }
             kAudioDevicePropertyStereoPan => self.balance,
             kAudioDevicePropertyMute => {
                 let has_mute = self.settings.volume.is_some() || self.mute != 0;

@@ -300,6 +300,23 @@ fn o_volume_que_a_tela_le_acompanha_a_passagem_pelos_100_por_cento() {
     }
 }
 
+/// O USB Audio deixa o volume passar de 0 dB. Nesse DAC, os 100% que o ouvinte vê já são ganho.
+#[test]
+fn em_100_por_cento_com_ganho_nao_se_afirma() {
+    let gain = unknown(Doubt::GainAtFullVolume);
+    let device = at_full_volume(Device::dac()).with_faults(&[Fault::GainAtFull]);
+    let rig = without_ceiling(device);
+
+    rig.play(&short_track());
+    assert_eq!(next_poll(&rig), gain, "na partida");
+
+    rig.engine.set_volume(0.5).expect("deveria ajustar");
+    assert_eq!(next_poll(&rig), unknown(Doubt::ExternalVolume));
+
+    hal::turn_volume(1.0, false);
+    assert_eq!(next_poll(&rig), gain, "pelo próprio aparelho");
+}
+
 /// O fone do Mac tem um balanço à parte, e em 100% ele abaixa só um dos lados.
 #[test]
 fn o_balanco_fora_do_centro_nao_se_afirma() {
@@ -341,7 +358,7 @@ fn o_volume_mexido_na_tela_muda_o_veredito_sem_esperar_o_poll() {
     assert_eq!(status.verdict(), Some(VOLUME_OF_HEADPHONES));
 }
 
-/// Os decibéis só servem ao relatório da CLI. Sem eles, o volume ainda se lê.
+/// Sem os decibéis, o volume ainda se lê, e nada indica que 100% sejam ganho.
 #[test]
 fn o_device_que_nao_diz_os_decibeis_continua_com_veredito() {
     let device = at_full_volume(Device::dac()).with_faults(&[Fault::DecibelsUnreadable]);

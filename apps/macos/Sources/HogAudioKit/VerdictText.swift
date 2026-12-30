@@ -46,6 +46,7 @@ private func label(for doubt: Doubt, muted: Bool) -> String {
     case .moreThanTwoChannels: "mais de 2 canais"
     case .unreadableVolume: "volume ilegível"
     case .externalVolume: muted ? "mudo" : "volume do DAC < 100%"
+    case .gainAtFullVolume: "100% não é 0 dB"
     case .balance: "balanço fora do centro"
     }
 }
@@ -78,6 +79,8 @@ private func sentence(for doubt: Doubt, muted: Bool) -> String {
         muted
             ? mutedSentence
             : "O volume está abaixo de 100%, e o player não sabe onde o device o aplica."
+    case .gainAtFullVolume:
+        "Em 100%, o volume deste device não é 0 dB, e o player não sabe onde ele o aplica."
     case .balance: "O balanço está fora do centro, e o player não sabe onde o macOS o aplica."
     }
 }

@@ -17,7 +17,7 @@ use crate::tuning::quantize::{OutputFormat, Quantizer};
 use crate::bit_perfect::{SoundPath, VolumeLevel, is_full};
 use crate::device::{
     HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_unseen_volume, has_volume_control,
-    live_balance, live_signals, process_name, query_default_output_device,
+    live_balance, live_decibels, live_signals, process_name, query_default_output_device,
 };
 use crate::device_watch::{WatchState, Watched};
 use crate::format::{self, Decision, Route, SampleRateRange};
@@ -1791,18 +1791,20 @@ fn volume_generation(watch: &WatchState) -> u64 {
 /// O volume do device para o veredito, a partir do que foi lido dele. O pedido pelo ouvinte não serve: pode
 /// não ter chegado lá.
 fn volume_level(device: AudioObjectID, scalar: Option<f32>, muted: bool) -> VolumeLevel {
+    let decibels = || live_decibels(device);
     let balance = || live_balance(device);
     if let Some(scalar) = scalar {
-        return VolumeLevel::at(scalar, muted, balance);
+        return VolumeLevel::at(scalar, muted, decibels, balance);
     }
     if has_volume_control(device) {
         return VolumeLevel::Unreadable;
     }
-    match VolumeLevel::at(1.0, muted, balance) {
+    match VolumeLevel::at(1.0, muted, decibels, balance) {
         VolumeLevel::Full => VolumeLevel::NoControl,
         lowered @ (VolumeLevel::NoControl
         | VolumeLevel::Unreadable
         | VolumeLevel::BelowFull
+        | VolumeLevel::FullWithGain
         | VolumeLevel::Unbalanced) => lowered,
     }
 }

@@ -29,18 +29,29 @@ pub enum VolumeLevel {
     Unreadable,
     /// Abaixo de 100%, ou mudo.
     BelowFull,
+    /// Em 100%, que neste device não são 0 dB.
+    FullWithGain,
     /// Em 100%, com o balanço puxado para um lado.
     Unbalanced,
     Full,
 }
 
 impl VolumeLevel {
-    /// `balance` é `None` no device que não tem balanço, e NaN se a leitura falhou. Só é chamada quando
-    /// decide: no arrasto do slider, cada leitura do device conta.
-    pub fn at(scalar: f32, muted: bool, balance: impl FnOnce() -> Option<f32>) -> Self {
+    /// `decibels` é `None` se eles não se leem, o que não muda nada: o volume ainda se lê. `balance` é `None`
+    /// no device que não tem balanço, e NaN se a leitura falhou. As duas só são chamadas quando decidem: no
+    /// arrasto do slider, cada leitura do device conta.
+    pub fn at(
+        scalar: f32,
+        muted: bool,
+        decibels: impl FnOnce() -> Option<f32>,
+        balance: impl FnOnce() -> Option<f32>,
+    ) -> Self {
         const CENTER: f32 = 0.5;
         if !is_full(scalar) || muted {
             return VolumeLevel::BelowFull;
+        }
+        if decibels().is_some_and(|decibels| decibels.abs() > 0.0) {
+            return VolumeLevel::FullWithGain;
         }
         let Some(balance) = balance() else {
             return VolumeLevel::Full;
@@ -112,6 +123,7 @@ pub enum Doubt {
     MoreThanTwoChannels,
     UnreadableVolume,
     ExternalVolume,
+    GainAtFullVolume,
     Balance,
 }
 
@@ -155,6 +167,9 @@ impl std::fmt::Display for Doubt {
             Doubt::UnreadableVolume => "o player não consegue acompanhar o volume deste device",
             Doubt::ExternalVolume => {
                 "o volume está abaixo de 100%, e o player não sabe onde o device o aplica"
+            }
+            Doubt::GainAtFullVolume => {
+                "em 100%, o volume deste device não é 0 dB, e o player não sabe onde ele o aplica"
             }
             Doubt::Balance => {
                 "o balanço está fora do centro, e o player não sabe onde o macOS o aplica"
@@ -236,6 +251,7 @@ fn doubt(path: &SoundPath, playing: Playing) -> Option<Doubt> {
     match volume {
         VolumeLevel::Full => None,
         VolumeLevel::BelowFull => Some(Doubt::ExternalVolume),
+        VolumeLevel::FullWithGain => Some(Doubt::GainAtFullVolume),
         VolumeLevel::Unbalanced => Some(Doubt::Balance),
         VolumeLevel::Unreadable => Some(Doubt::UnreadableVolume),
         // Todo fone do Mac tem volume: um que diga não ter é um que o player não entende.
@@ -367,43 +383,23 @@ mod tests {
             (SoundPath { channels: 3, ..DAC }, Doubt::MoreThanTwoChannels),
             (
                 SoundPath {
-                    volume: VolumeLevel::Unreadable,
-                    ..DAC
-                },
-                Doubt::UnreadableVolume,
-            ),
-            (
-                SoundPath {
-                    volume: VolumeLevel::Unreadable,
-                    ..HEADPHONES
-                },
-                Doubt::UnreadableVolume,
-            ),
-            (
-                SoundPath {
                     volume: VolumeLevel::BelowFull,
                     ..DAC
                 },
                 Doubt::ExternalVolume,
             ),
-            (
-                SoundPath {
-                    volume: VolumeLevel::Unbalanced,
-                    ..HEADPHONES
-                },
-                Doubt::Balance,
-            ),
-            (
-                SoundPath {
-                    volume: VolumeLevel::Unbalanced,
-                    ..DAC
-                },
-                Doubt::Balance,
-            ),
         ] {
             assert_eq!(judge(&path, HEALTHY), unknown(doubt), "{path:?}");
         }
         for path in [HEADPHONES, DAC] {
+            for (volume, doubt) in [
+                (VolumeLevel::Unreadable, Doubt::UnreadableVolume),
+                (VolumeLevel::FullWithGain, Doubt::GainAtFullVolume),
+                (VolumeLevel::Unbalanced, Doubt::Balance),
+            ] {
+                let path = SoundPath { volume, ..path };
+                assert_eq!(judge(&path, HEALTHY), unknown(doubt), "{path:?}");
+            }
             let changing = Playing {
                 confirmed: false,
                 ..HEALTHY
@@ -467,21 +463,50 @@ mod tests {
 
     #[test]
     fn so_100_por_cento_sem_mudo_e_no_centro_e_volume_cheio() {
+        let zero = || Some(0.0);
         for balance in [None, Some(0.5)] {
-            assert_eq!(VolumeLevel::at(1.0, false, || balance), VolumeLevel::Full);
+            assert_eq!(
+                VolumeLevel::at(1.0, false, zero, || balance),
+                VolumeLevel::Full
+            );
         }
         for balance in [0.0, 0.49, 1.0, f32::NAN] {
             assert_eq!(
-                VolumeLevel::at(1.0, false, || Some(balance)),
+                VolumeLevel::at(1.0, false, zero, || Some(balance)),
                 VolumeLevel::Unbalanced,
                 "{balance}"
             );
         }
         for (scalar, muted) in [(1.0, true), (0.999, false), (0.0, false), (f32::NAN, false)] {
             assert_eq!(
-                VolumeLevel::at(scalar, muted, || unreachable!("o balanço não decide aqui")),
+                VolumeLevel::at(
+                    scalar,
+                    muted,
+                    || unreachable!("os decibéis não decidem aqui"),
+                    || unreachable!("o balanço não decide aqui")
+                ),
                 VolumeLevel::BelowFull,
                 "{scalar} {muted}"
+            );
+        }
+    }
+
+    /// Um volume que não chega a 0 dB em 100% altera tanto quanto um que passa.
+    #[test]
+    fn em_100_por_cento_so_0_db_e_volume_cheio() {
+        let centered = || Some(0.5);
+        for decibels in [Some(0.0), Some(-0.0), Some(f32::NAN), None] {
+            assert_eq!(
+                VolumeLevel::at(1.0, false, || decibels, centered),
+                VolumeLevel::Full,
+                "{decibels:?}"
+            );
+        }
+        for decibels in [6.0, 0.004, -0.004, -3.0] {
+            assert_eq!(
+                VolumeLevel::at(1.0, false, || Some(decibels), centered),
+                VolumeLevel::FullWithGain,
+                "{decibels}"
             );
         }
     }

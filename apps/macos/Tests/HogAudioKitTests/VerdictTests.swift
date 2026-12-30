@@ -83,6 +83,10 @@ private let reasons = [
         "O volume está abaixo de 100%, e o player não sabe onde o device o aplica."
     ),
     Reason(
+        .unknown(doubt: .gainAtFullVolume), "100% não é 0 dB",
+        "Em 100%, o volume deste device não é 0 dB, e o player não sabe onde ele o aplica."
+    ),
+    Reason(
         .unknown(doubt: .balance), "balanço fora do centro",
         "O balanço está fora do centro, e o player não sabe onde o macOS o aplica."
     ),
