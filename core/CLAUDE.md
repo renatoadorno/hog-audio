@@ -17,7 +17,8 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
   formato do que toca é o de `loaded_track()`, e não o que a carga devolveu.
 - **`total_frames` 0 é duração não declarada,** e não faixa vazia. Para saber se uma posição cabe na faixa,
   use `fits_in_track`.
-- **Os format flags e o `mBitsPerChannel` mudam de sentido com o codec.** Só `classify` os lê.
+- **No formato do arquivo, os flags e o `mBitsPerChannel` mudam de sentido com o codec.** Só `classify` os
+  interpreta.
 
 ## Device
 

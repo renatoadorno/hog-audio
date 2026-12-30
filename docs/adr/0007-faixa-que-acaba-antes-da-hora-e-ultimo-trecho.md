@@ -36,15 +36,19 @@ faltou:
 A tela mostra as duas do mesmo jeito, a [marca de problema](../../GLOSSARY.md). Quem as separa é o
 auto-avanço:
 
-- **Não toca:** a faixa não carregou, ou não partiu, por causa do arquivo ou de um formato que o device não
-  aceita.
+- **Não toca:** a faixa não carregou, ou não partiu, por causa do arquivo ou de um formato que o device em uso
+  não aceita.
   - O auto-avanço a pula. Quem a tenta de novo é o ouvinte.
   - Some quando ela volta a carregar ou parte, do início ou do meio.
 - **Acabou antes da hora:** a faixa tocou, e o som acabou antes do que devia.
   - O auto-avanço não a pula: a música pode estar toda no arquivo, ou o disco ter falhado só daquela vez.
   - Some quando ela volta a carregar ou parte do início. Partir do meio não prova que ela toca inteira.
 
-Uma falha do próprio device, como outro app tomá-lo, não marca a faixa nem apaga a marca que ela tem.
+Quando o problema é da saída, a faixa não ganha marca nem perde a que tem. É assim quando outro app toma o
+device, e quando ela carregou numa saída e é a saída nova, ou o modo novo, que não a aceita.
+
+A linha mostra o mesmo triângulo quando a tela não conseguiu ler o arquivo ao pôr a faixa na fila. Esse não
+muda o auto-avanço e fica até a faixa sair da fila.
 
 ### O último trecho
 
@@ -58,7 +62,7 @@ Uma falha do próprio device, como outro app tomá-lo, não marca a faixa nem ap
 ### O arquivo
 
 - **Toda partida negocia com o arquivo que acabou de abrir.** A linha técnica mostra o formato dele. Se o
-  device não o aceita, a faixa não toca e fica marcada.
+  device que tinha aceitado a faixa recusa o arquivo novo no Play, ela não toca e fica marcada.
 - **Float de 32 bits** toca só em saída float32. O float de outra largura é recusado em qualquer saída.
 - **µ-law e A-law** são recusados, como todo codec com perda que não seja AAC-LC ou MP3.
 
@@ -72,19 +76,23 @@ Uma falha do próprio device, como outro app tomá-lo, não marca a faixa nem ap
   fio.
 - **Float de 32 bits num DAC de inteiro de 32.** A largura é a mesma, mas o inteiro arredonda e corta os picos
   acima de 0 dB.
-- **Recusar a partida quando o arquivo mudou no disco.** O arquivo novo toca certo, e o ouvinte teria de
-  carregá-lo de novo sem ganhar nada.
+- **Recusar a partida quando o arquivo mudou no disco.** Do início, o arquivo novo toca certo, e o ouvinte
+  teria de carregá-lo de novo sem ganhar nada.
 
 ## Consequências
 
 - Nenhuma amostra de arquivo íntegro muda.
 - Pausar leva o tempo de o device tocar o que recebeu, em geral alguns centésimos de segundo.
-- A API ganha `loaded_track()`, que o app lê depois de cada comando que faz tocar.
+- A API ganha `loaded_track()`, o formato da faixa que está no core. O app o lê depois do Play, da troca de
+  modo, da recuperação do device e de um comando que falhou; os outros comandos já o devolvem.
 
 **Limites conhecidos:**
 
 - **WAV, CAF e W64 cortados não avisam:** o macOS ajusta a duração declarada ao que restou do arquivo.
 - **ALAC com bits trocados não avisa:** o decodificador entrega todos os frames, sem erro.
+- **Arquivo trocado com a faixa no meio.** A posição se guarda em frames: num arquivo de outro rate ela cai
+  noutro instante, e num mais curto a partida é recusada até a faixa ser carregada de novo. O selo de
+  qualidade e a duração na linha da fila são os de quando a faixa entrou nela.
 - **A troca de modo, a mudança de saída e a parada por rate trocado** param o device sem esperar. O que ele
   guardava, alguns milissegundos, pode se perder.
 - **Device que guarda mais de 1 s** perde um pedaço da música na pausa. No fim da faixa o limite é 5 s.

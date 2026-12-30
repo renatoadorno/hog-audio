@@ -1200,8 +1200,9 @@ impl Engine {
         //
         // Depois de perder o device a negociação foi esquecida. Só um Play explícito chega aqui
         // assim, e é ele que escolhe o device padrão atual; a recusa dele é do device, não da
-        // faixa, que não pode ser marcada como falha por isso. Com o device de antes, que já tinha
-        // aceitado a faixa, quem mudou foi o arquivo.
+        // faixa, que não pode ser marcada como falha por isso. Com o device que já tinha aceitado a
+        // faixa, quem mudou foi o arquivo. O device novo que vem de `start_on` também cai aqui, mas
+        // dali só o texto da recusa segue.
         let (device, refused): (_, fn(String) -> PlayFailure) = match inner.device.clone() {
             Some(device) => (device, PlayFailure::Track),
             None => (
