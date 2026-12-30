@@ -29,6 +29,10 @@ name = "simulated_device"
 path = "../../tests/simulated_device/main.rs"
 
 [[test]]
+name = "system_core_audio"
+path = "../../tests/system_core_audio.rs"
+
+[[test]]
 name = "volume_latency"
 path = "../../tests/volume_latency.rs"
 
@@ -40,6 +44,9 @@ path = "../../tests/volume_notification.rs"
 audio-domain = { path = "../audio-domain" }
 coreaudio-sys = "0.2.18"
 uniffi = { version = "0.32", features = ["cli"] }
+
+[dev-dependencies]
+audio-simulated-device = { path = "../audio-simulated-device" }
 
 [lints]
 workspace = true

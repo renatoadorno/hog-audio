@@ -1,0 +1,13 @@
+[package]
+name = "audio-simulated-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+coreaudio-sys = "0.2.18"
+hog-audio = { path = "../hog-audio" }
+
+[lints]
+workspace = true

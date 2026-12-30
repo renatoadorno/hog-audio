@@ -8,51 +8,21 @@
 //! de execução (`dlsym`) passaria; o core não faz isso.
 
 use std::panic::catch_unwind;
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Uma função que o binário busca numa biblioteca do sistema.
-#[derive(Clone, Debug)]
-struct Import {
-    name: String,
-    library: String,
-}
+use audio_simulated_device::{Import, imports_of};
 
-impl Import {
-    /// Só o que lê arquivo e o que não é áudio. A lista é do permitido, e não do proibido: o que
-    /// aparecer de novo reprova até alguém decidir.
-    fn is_harmless(&self) -> bool {
-        const NOT_AUDIO: [&str; 2] = ["libSystem", "CoreFoundation"];
-        const FILE_READING: [&str; 2] = ["_ExtAudioFile", "_AudioFile"];
-        if self.library == "AudioToolbox" {
-            return FILE_READING
-                .iter()
-                .any(|prefix| self.name.starts_with(prefix));
-        }
-        NOT_AUDIO.contains(&self.library.as_str())
+/// Só o que lê arquivo e o que não é áudio. A lista é do permitido, e não do proibido: o que
+/// aparecer de novo reprova até alguém decidir.
+fn is_harmless(import: &Import) -> bool {
+    const NOT_AUDIO: [&str; 2] = ["libSystem", "CoreFoundation"];
+    const FILE_READING: [&str; 2] = ["_ExtAudioFile", "_AudioFile"];
+    if import.library == "AudioToolbox" {
+        return FILE_READING
+            .iter()
+            .any(|prefix| import.name.starts_with(prefix));
     }
-}
-
-/// Os imports de um executável, pelo `nm`: `(undefined) external _nome (from Biblioteca)`. Uma linha
-/// noutro formato reprova: pode ser justamente a que importa um device.
-fn imports_of(executable: &str) -> Vec<Import> {
-    let output = Command::new("/usr/bin/nm")
-        .args(["-m", "-u", executable])
-        .output()
-        .expect("o nm deveria rodar");
-    assert!(output.status.success(), "o nm não leu {executable}");
-    let mut imports = Vec::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        let import = line.strip_suffix(')').and_then(|line| {
-            let (symbol, library) = line.split_once(" (from ")?;
-            Some(Import {
-                name: symbol.split_whitespace().last()?.to_string(),
-                library: library.to_string(),
-            })
-        });
-        imports.push(import.unwrap_or_else(|| panic!("não sei ler esta linha do nm: {line}")));
-    }
-    imports
+    NOT_AUDIO.contains(&import.library.as_str())
 }
 
 /// # Panics
@@ -60,7 +30,7 @@ fn imports_of(executable: &str) -> Vec<Import> {
 /// Se este executável alcança o HAL do sistema, ou se não deu para saber.
 fn assert_no_system_hal() {
     let executable = std::env::current_exe().expect("o executável do teste");
-    let imports = imports_of(&executable.to_string_lossy());
+    let imports = imports_of(&executable.to_string_lossy()).expect("os imports deste executável");
     // Todo player lê arquivo. Sem este import na lista, o `nm` não mostrou o que importa.
     assert!(
         imports
@@ -70,7 +40,7 @@ fn assert_no_system_hal() {
     );
     for import in &imports {
         assert!(
-            import.is_harmless(),
+            is_harmless(import),
             "este teste alcançaria o device de verdade: {import:?}"
         );
     }
@@ -99,32 +69,4 @@ pub(crate) fn was_checked() -> bool {
 #[test]
 fn a_trava_corre_antes_de_qualquer_teste() {
     assert!(was_checked());
-}
-
-/// O outro lado da trava: o player que o usuário roda não pode ficar ligado a um simulador.
-#[test]
-fn a_cli_continua_ligada_ao_core_audio_do_sistema() {
-    let mut from_system = Vec::new();
-    for import in imports_of(env!("CARGO_BIN_EXE_hog-audio")) {
-        if import.library == "CoreAudio" {
-            from_system.push(import.name);
-        }
-    }
-    from_system.sort();
-
-    assert_eq!(
-        from_system,
-        [
-            "_AudioDeviceCreateIOProcID",
-            "_AudioDeviceDestroyIOProcID",
-            "_AudioDeviceStart",
-            "_AudioDeviceStop",
-            "_AudioObjectAddPropertyListener",
-            "_AudioObjectGetPropertyData",
-            "_AudioObjectGetPropertyDataSize",
-            "_AudioObjectHasProperty",
-            "_AudioObjectIsPropertySettable",
-            "_AudioObjectSetPropertyData",
-        ]
-    );
 }

@@ -81,6 +81,14 @@ name = "audio-domain"
 version = "0.1.0"
 
 [[package]]
+name = "audio-simulated-device"
+version = "0.1.0"
+dependencies = [
+ "coreaudio-sys",
+ "hog-audio",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -314,6 +322,7 @@ name = "hog-audio"
 version = "0.1.0"
 dependencies = [
  "audio-domain",
+ "audio-simulated-device",
  "coreaudio-sys",
  "uniffi",
 ]
