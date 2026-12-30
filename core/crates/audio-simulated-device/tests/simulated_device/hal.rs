@@ -272,7 +272,9 @@ pub(crate) fn change_callback_format(format: Format) {
 
 /// Sem um Mac instalado, toda chamada ao HAL é recusada.
 pub(crate) fn uninstall() {
-    *world() = None;
+    // Cai já sem a trava: o gancho que nunca correu pode ser o último dono do player, e soltar o device a pede.
+    let world = world().take();
+    drop(world);
 }
 
 fn inspect<T>(look: impl FnOnce(&World) -> T) -> T {
