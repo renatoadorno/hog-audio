@@ -365,6 +365,26 @@ fn o_volume_pedido_no_instante_em_que_o_device_some_vale_na_volta() {
     assert_eq!(hal::settings().volume, Some(0.1));
 }
 
+/// Aqui a suspeita se confirma, e o device continua com o player. O pedido feito durante ela não chegou a ele.
+#[test]
+fn o_volume_pedido_sob_suspeita_nao_espera_o_play_depois_do_rate_trocado() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.3)));
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("parado, a troca só escolhe");
+    rig.play(&track);
+    hal::change_rate_by_other_app(48_000.0);
+    rig.engine.status().set_device_suspect(true);
+    rig.engine.set_volume(0.8).expect("deveria guardar");
+
+    assert!(rig.engine.recover().is_some(), "o rate trocado pausa");
+    assert_eq!(rig.engine.status().volume(), Some(0.3));
+
+    rig.engine.play().expect("deveria retomar");
+    assert_eq!(hal::settings().volume, Some(0.3));
+}
+
 #[test]
 fn o_volume_que_o_device_recusou_nao_vira_o_pedido_da_proxima_faixa() {
     let track = track_44_16();

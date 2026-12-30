@@ -799,16 +799,14 @@ impl Engine {
     pub fn recover(&self) -> Option<String> {
         let mut inner = self.lock();
         let problem = self.check_suspicion(&mut inner);
-        if problem.is_none() {
-            self.return_to_device_volume(&mut inner);
-        }
+        self.return_to_device_volume(&mut inner);
         // Só agora: antes da resposta do HAL, a tela voltaria a afirmar o que ninguém conferiu.
         self.status.set_device_suspect(false);
         problem
     }
 
-    /// O que o slider pediu durante a suspeita não chegou ao device. Ela não se confirmou: a tela volta ao
-    /// volume que ele tem, e o pedido não espera a faixa seguinte para subir de repente.
+    /// O que o slider pediu durante a suspeita não chegou ao device. Se ele continua com o player, a tela volta
+    /// ao volume que ele tem, e o pedido não espera a próxima partida para subir de repente.
     fn return_to_device_volume(&self, inner: &mut EngineInner) {
         let Some(device) = inner.hogged.as_ref().map(HoggedDevice::device_id) else {
             return;
