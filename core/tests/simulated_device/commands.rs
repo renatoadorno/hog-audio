@@ -141,14 +141,38 @@ fn a_pausa_que_desistiu_no_prazo_ainda_retoma() {
         rig.play(&track);
         rig.mac.listen(20);
 
-        // Sem `listen_during`: ninguém chama o callback enquanto a pausa espera.
-        rig.engine.pause().expect("deveria pausar");
+        pause_with_a_silent_device(&rig);
         assert!(hal::running_callback().is_none(), "o device para");
         rig.engine.play().expect("deveria retomar");
         rig.listen_to_end();
 
         assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
     }
+}
+
+/// Pausa sem ninguém chamar o callback. Passado um limite folgado o device volta a pedir, para uma pausa
+/// sem teto reprovar em vez de travar o teste.
+fn pause_with_a_silent_device(rig: &Rig) {
+    const LONGER_THAN_ANY_LIMIT: Duration = Duration::from_secs(10);
+    let paused = AtomicBool::new(false);
+    let started = Instant::now();
+    let result = std::thread::scope(|threads| {
+        threads.spawn(|| {
+            while !paused.load(Ordering::Acquire) && started.elapsed() < LONGER_THAN_ANY_LIMIT {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            rig.mac.listen_during(|| {
+                while !paused.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
+            });
+        });
+        let result = rig.engine.pause();
+        paused.store(true, Ordering::Release);
+        result
+    });
+    result.expect("deveria pausar");
+    assert!(started.elapsed() < LONGER_THAN_ANY_LIMIT, "sem teto");
 }
 
 /// O device que não diz quanto guarda recebe uma folga fixa.
