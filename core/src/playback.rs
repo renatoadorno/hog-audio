@@ -596,6 +596,30 @@ mod tests {
         }
     }
 
+    /// O silêncio do underrun saiu antes desse resto, e não o empurra para fora do device.
+    #[test]
+    fn um_resto_curto_depois_de_um_underrun_recomeca_a_conta_do_silencio() {
+        for non_interleaved in [false, true] {
+            let status = Arc::new(SharedStatus::new());
+            let client = client_format(4, 2);
+            let playback = Playback::new(64, &client, non_interleaved, 10, Arc::clone(&status));
+            for _ in 0..3 {
+                ask_four_frames(&playback); // 12 frames de silêncio, mais do que o device guarda
+            }
+            playback.ring.write(&[7u8; 4]); // 1 frame, e a faixa acaba
+            playback.producer_done.store(true, Ordering::Release);
+
+            let mut silence_before = Vec::new();
+            let mut heard = 0usize;
+            while !playback.finished.load(Ordering::Acquire) {
+                silence_before.push(heard.saturating_sub(1));
+                heard += ask_four_frames(&playback).len() / 4;
+            }
+
+            assert_eq!(silence_before, [0, 3, 7, 11], "{non_interleaved}");
+        }
+    }
+
     #[test]
     fn pausando_o_callback_manda_silencio_e_guarda_a_musica() {
         for non_interleaved in [false, true] {
