@@ -18,7 +18,7 @@ use crate::bit_perfect::{SoundPath, VolumeLevel, is_full};
 use crate::device::{
     HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_adjustable_volume,
     has_level_control, has_level_per_channel, has_mute_control, has_volume_control, live_balance,
-    live_decibels, live_signals, process_name, query_default_output_device,
+    live_decibels, live_signals, process_name, query_default_output_device, without_mixing_flag,
 };
 use crate::device_watch::{WatchState, Watched};
 use crate::format::{self, Decision, Route, SampleRateRange};
@@ -2089,14 +2089,15 @@ fn publish_clips(status: &SharedStatus, production: &TunedProduction, published:
 
 /// O formato em que o decodificador entrega: o do callback, intercalado, no rate da faixa. Um device pode
 /// dizer 96000,000001 Hz, e com esse rate o decodificador reamostraria a faixa inteira. Se a diferença não
-/// for só ruído, o rate fica o do device, e quem julga é a conferência.
+/// for só ruído, o rate fica o do device, e quem julga é a conferência. A marca de não misturável fica de
+/// fora: ela só vale para falar com o HAL.
 pub(crate) fn client_format_for(
     stream: &AudioStreamBasicDescription,
     file_rate: f64,
 ) -> (AudioStreamBasicDescription, bool) {
     let non_interleaved =
         stream.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsNonInterleaved != 0;
-    let mut client = *stream;
+    let mut client = without_mixing_flag(stream);
     if format::same_rate(stream.mSampleRate, file_rate) {
         client.mSampleRate = file_rate;
     }
@@ -3541,6 +3542,22 @@ mod tuning_tests {
         assert_eq!(delivery.mChannelsPerFrame, 2);
         assert_eq!(delivery.mSampleRate, 48000.0);
         assert!(delivery.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsFloat != 0);
+    }
+
+    /// O cabeçalho da Apple diz que essa marca só vale para falar com o HAL (`CoreAudioBaseTypes.h`): um
+    /// decodificador que passasse a recusá-la deixaria de tocar todo arquivo de 32 bits.
+    #[test]
+    fn a_marca_de_nao_misturavel_nao_vai_ao_decodificador() {
+        let known = client_int24_in_32(2);
+        let stream = AudioStreamBasicDescription {
+            mFormatFlags: known.mFormatFlags | coreaudio_sys::kAudioFormatFlagIsNonMixable,
+            ..known
+        };
+
+        let (client, _) = client_format_for(&stream, 48000.0);
+
+        assert_eq!(client.mFormatFlags, known.mFormatFlags);
+        assert!(assert_same_delivery(&client, &stream).is_ok());
     }
 
     /// Cada diferença, sozinha, já estraga o som: o decodificador escreveria um passo e o callback

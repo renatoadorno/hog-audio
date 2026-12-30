@@ -239,7 +239,9 @@ fn wait_for_stream_format(
 
 /// O mesmo formato, sem a marca que diz ao HAL para não misturar: ela não muda como as amostras estão
 /// guardadas.
-fn without_mixing_flag(format: &AudioStreamBasicDescription) -> AudioStreamBasicDescription {
+pub(crate) fn without_mixing_flag(
+    format: &AudioStreamBasicDescription,
+) -> AudioStreamBasicDescription {
     AudioStreamBasicDescription {
         mFormatFlags: format.mFormatFlags & !kAudioFormatFlagIsNonMixable,
         ..*format
