@@ -247,6 +247,13 @@ fn o_volume_que_o_player_nao_ve_ou_nao_acompanha_nao_se_afirma() {
     }
 }
 
+#[test]
+fn o_dac_mudo_nao_se_afirma_nem_sem_ter_volume() {
+    let rig = without_ceiling(Device::dac().with_volume(None).muted());
+    rig.play(&short_track());
+    assert_eq!(next_poll(&rig), unknown(Doubt::ExternalVolume));
+}
+
 /// 99,8% é tão perto que o engine nem conta como mudança de volume, e já altera as amostras.
 #[test]
 fn o_volume_mexido_por_fora_muda_o_veredito_no_proximo_poll() {

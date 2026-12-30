@@ -402,6 +402,11 @@ impl Device {
         self
     }
 
+    pub(crate) fn muted(mut self) -> Self {
+        self.mute = 1;
+        self
+    }
+
     pub(crate) fn with_faults(mut self, faults: &[Fault]) -> Self {
         self.faults = faults.to_vec();
         self
@@ -576,7 +581,10 @@ impl Device {
             kAudioDevicePropertyVolumeDecibels => {
                 volume.map(|scalar| (-63.5 * (1.0 - scalar)).to_ne_bytes().to_vec())
             }
-            kAudioDevicePropertyMute => volume.map(|_| self.mute.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyMute => {
+                let has_mute = self.settings.volume.is_some() || self.mute != 0;
+                published(has_mute.then_some(self.mute))
+            }
             kAudioDevicePropertyTransportType => published(self.transport),
             kAudioDevicePropertyDataSource => published(self.source),
             _ => Err(UNKNOWN_PROPERTY),
