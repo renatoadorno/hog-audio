@@ -4,19 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-build = "../../build.rs"
-
-# O código ainda está em `core/src` e `core/tests`: cada arquivo se move uma vez só, para o crate em que fica.
-[lib]
-path = "../../src/lib.rs"
-
-[[test]]
-name = "balance_notification"
-path = "../../tests/balance_notification.rs"
-
-[[test]]
-name = "volume_notification"
-path = "../../tests/volume_notification.rs"
 
 [features]
 # Os helpers de teste que outro crate usa. Só se liga em `[dev-dependencies]`: o player não os leva.
