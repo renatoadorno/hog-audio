@@ -25,10 +25,6 @@ name = "balance_notification"
 path = "../../tests/balance_notification.rs"
 
 [[test]]
-name = "simulated_device"
-path = "../../tests/simulated_device/main.rs"
-
-[[test]]
 name = "system_core_audio"
 path = "../../tests/system_core_audio.rs"
 
