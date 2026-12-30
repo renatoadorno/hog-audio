@@ -82,6 +82,24 @@ fn o_playback_so_e_vazado_quando_o_callback_nao_foi_destruido() {
     }
 }
 
+/// Tomado por cima, o device mudaria de formato com o callback correndo, e a soltura não devolveria o hog.
+#[test]
+fn o_device_ja_seguro_no_compartilhado_nao_e_tomado_no_exclusivo() {
+    let mac = SimulatedMac::with(Device::headphones());
+    let device = query_default_output_device().expect("a saída simulada");
+    let mut held = hold_default_output();
+    let (reader, _) = music_for(&held);
+    held.start(reader).expect("deveria tocar");
+
+    let error = held
+        .acquire(&device, device.nominal_rate, &device.physical_formats[0])
+        .expect_err("ele já está seguro");
+
+    assert!(error.contains("já foi tomado"), "{error}");
+    assert_eq!(hal::writes(), [Write::RegisterCallback, Write::Start]);
+    mac.listen(1);
+}
+
 #[test]
 fn o_segundo_start_e_recusado_e_o_primeiro_continua_tocando() {
     let mac = SimulatedMac::with(Device::headphones());

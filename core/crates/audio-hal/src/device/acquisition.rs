@@ -67,14 +67,7 @@ impl HoggedDevice {
         rate: f64,
         physical: &AudioStreamBasicDescription,
     ) -> Result<(), String> {
-        // Uma segunda aquisição gravaria o estado já modificado por cima do original, e a
-        // restauração passaria a devolver o device ao estado errado.
-        if self.saved_formats || self.hogged {
-            return Err("este device já foi tomado por esta instância".to_string());
-        }
-
-        self.device_id = device.id;
-        self.stream_id = device.stream_id;
+        self.hold(device)?;
 
         // Com o hog de outro app, nada aqui pode ficar marcado para restaurar.
         confirm_free(self.device_id)?;
@@ -92,6 +85,18 @@ impl HoggedDevice {
         self.stream_format = self.callback_format()?;
 
         self.record_baseline()?;
+        Ok(())
+    }
+
+    /// Cada instância segura um device, uma vez só. Uma segunda aquisição gravaria o estado já modificado por cima
+    /// do original, a restauração passaria a devolver o device ao estado errado, e o callback da primeira ainda
+    /// poderia estar correndo.
+    fn hold(&mut self, device: &OutputDevice) -> Result<(), String> {
+        if self.device_id != kAudioObjectUnknown {
+            return Err("este device já foi tomado por esta instância".to_string());
+        }
+        self.device_id = device.id;
+        self.stream_id = device.stream_id;
         Ok(())
     }
 
@@ -274,11 +279,7 @@ impl HoggedDevice {
         rate: f64,
         physical: &AudioStreamBasicDescription,
     ) -> Result<(), String> {
-        if self.device_id != kAudioObjectUnknown {
-            return Err("este device já foi tomado por esta instância".to_string());
-        }
-        self.device_id = device.id;
-        self.stream_id = device.stream_id;
+        self.hold(device)?;
         self.shared = true;
 
         confirm_free(self.device_id)?;
