@@ -579,9 +579,9 @@ impl Engine {
         self.status.set_queue_state(index, inner.queue.len());
     }
 
-    /// A faixa que não carregou ou não partiu. `None` apaga a marca, seja ela qual for.
-    pub(crate) fn mark_queue_failure(&self, index: usize, failure: Option<String>) {
-        let failure = failure.map(TrackFailure::Unplayable);
+    /// A faixa que não carregou ou não partiu.
+    pub(crate) fn mark_queue_failure(&self, index: usize, message: String) {
+        let failure = Some(TrackFailure::Unplayable(message));
         let mut inner = self.lock();
         let Some(entry) = inner.queue.get_mut(index) else {
             return;
@@ -591,6 +591,22 @@ impl Engine {
         }
         entry.failure = failure;
         self.status.bump_queue_version();
+    }
+
+    /// A faixa que não tocava carregou. A que acabou antes da hora segue marcada: quem apaga essa marca é
+    /// a partida.
+    pub(crate) fn clear_unplayable_mark(&self, index: usize) {
+        let mut inner = self.lock();
+        let Some(entry) = inner.queue.get_mut(index) else {
+            return;
+        };
+        match entry.failure {
+            Some(TrackFailure::Unplayable(_)) => {
+                entry.failure = None;
+                self.status.bump_queue_version();
+            }
+            Some(TrackFailure::EndedEarly(_)) | None => {}
+        }
     }
 
     /// As que o auto-avanço pula.
@@ -2655,7 +2671,7 @@ mod tests {
         engine.clear_old_mark(&mut engine.lock(), 1);
         assert_eq!(marks(&engine), short);
 
-        engine.mark_queue_failure(0, Some("não abre".to_string()));
+        engine.mark_queue_failure(0, "não abre".to_string());
         engine.clear_old_mark(&mut engine.lock(), 1);
         assert_eq!(marks(&engine), [None, None]);
     }

@@ -391,6 +391,48 @@ fn a_partida_que_o_device_recusa_nao_apaga_a_marca() {
     assert_eq!(marks(&player), marked);
 }
 
+/// Escolher a faixa na fila só a carrega: ela ainda não tocou de novo, e o ouvinte precisa saber por que
+/// acabou antes. Quem apaga a marca é a partida.
+#[test]
+fn carregar_a_faixa_curta_nao_apaga_a_marca() {
+    let track = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Flac);
+    track.damage_file(0.5, FLIP_A_BIT);
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    player.play().expect("deveria tocar");
+    mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+    let marked = marks(&player);
+    assert!(marked[0].is_some());
+
+    player.select_track(0).expect("deveria carregar");
+    assert_eq!(player.snapshot().state, PlayerState::Loaded);
+    assert_eq!(marks(&player), marked);
+
+    player.play().expect("deveria tocar de novo");
+    assert_eq!(marks(&player), [None]);
+}
+
+/// Já a que não toca volta a servir assim que carrega: a fila não pode pulá-la depois.
+#[test]
+fn carregar_a_faixa_que_nao_tocava_apaga_a_marca() {
+    let track = Track::noise(Spec::stereo24(44_100, 2));
+    let whole = track.stored_as(Container::Wav);
+    track.damage_file(0.0, CUT);
+    let _mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    assert!(player.queue_items()[0].failure.is_some());
+    let version = player.snapshot().queue_version;
+
+    track.overwrite_file_with(&whole);
+    player.select_track(0).expect("deveria carregar");
+
+    assert_eq!(player.snapshot().state, PlayerState::Loaded);
+    assert_eq!(marks(&player), [None]);
+    assert_ne!(player.snapshot().queue_version, version, "a tela relê");
+}
+
 /// O arquivo sumiu durante a pausa e voltou. A faixa que retomou toca, e a fila não pode pulá-la depois.
 #[test]
 fn retomar_da_pausa_apaga_a_marca_de_que_nao_toca() {
