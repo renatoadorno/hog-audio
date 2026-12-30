@@ -9,13 +9,14 @@ descartado. O desenho de cada fase sai depois, numa spec própria; o que ela dec
 Hoje o hog-audio é um bom reprodutor, mas ainda não é um player completo.
 
 O que já existe:
-- Reprodução bit-perfect em modo exclusivo, com o DAC travado no rate do arquivo e o volume no
-  hardware.
+- Reprodução em modo exclusivo, com o DAC travado no rate do arquivo. O player não altera as amostras,
+  e só diz bit-perfect quando nada que ele enxerga as altera depois
+  ([ADR 0008](adr/0008-veredito-do-core-e-conferencia-do-device.md)).
 - AAC-LC e MP3, sem perda acrescentada pelo app.
 - Modo compartilhado, em que os outros apps tocam junto. Um botão alterna os dois modos na hora.
 - Uma tela de reprodução em duas colunas:
   - à esquerda: capa grande, fundo desfocado, título, artista e álbum, relógio, transporte,
-    volume e a linha técnica (rate, bits, formato, selo do modo);
+    volume e a linha técnica (rate, bits, formato, selo do modo e veredito);
   - à direita: a fila, com miniatura, título, artista e álbum, selo de qualidade e duração.
 - A fila de reprodução, que hoje é a única lista do app:
   - entra por "Abrir" (⌘O) ou arrastando do Finder;
@@ -46,8 +47,9 @@ O que falta para virar um player completo:
   continua intacto e verificado (`make verify*`). A regra das exceções foi decidida em
   11/10/2026 ([ADR 0004](adr/0004-arquivo-com-perda-sem-perda-do-app.md)): o app nunca altera uma
   amostra do que o decodificador entrega, e a perda aceita é só a do arquivo. O player diz sempre
-  na tela quando não está bit-perfect: arquivo ou streaming com perda, modo compartilhado, modo
-  afinado e, se um dia existir, resample.
+  na tela por que não está bit-perfect: arquivo ou streaming com perda, modo compartilhado, modo
+  afinado, caixas do Mac, fone abaixo de 100% e, se um dia existir, resample. A lista inteira está na
+  [ADR 0008](adr/0008-veredito-do-core-e-conferencia-do-device.md).
 - **Fora, mesmo assim:** equalizador, ReplayGain aplicado ao sinal e crossfade. O modo afinado
   (`--tuning`, em `rust/src/tuning/`) não contradiz isso: aplica uma curva pronta, só quando o
   ouvinte a liga, e é a única exceção declarada

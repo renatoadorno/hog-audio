@@ -15,6 +15,8 @@
 4. [Arquivo com perda, sem perda do app](adr/0004-arquivo-com-perda-sem-perda-do-app.md)
 5. [Modo compartilhado ao lado do exclusivo](adr/0005-modo-compartilhado-ao-lado-do-exclusivo.md)
 6. [Interface nativa em SwiftUI](adr/0006-interface-nativa-swiftui.md)
+7. [Faixa que acaba antes da hora e último trecho](adr/0007-faixa-que-acaba-antes-da-hora-e-ultimo-trecho.md)
+8. [Veredito do core e conferência do device](adr/0008-veredito-do-core-e-conferencia-do-device.md)
 
 Uma ADR que deixou de valer não é apagada: ganha `Superseded` no Status, com link para a que a
 substituiu.
