@@ -72,6 +72,10 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     // o arquivo não abre ou o device se perde.
     var loadFailure: Error?
     var playFailure: Error?
+    // O device não aceita voltar ao que era. A fila se esvazia do mesmo jeito.
+    var releaseFailure: Error?
+    // O avanço chega à última faixa, a partida a recusa, e não há outra para tentar.
+    var lastTrackRefused = false
 
     private func track() -> TrackFormat { fileFormat }
     func loadedTrack() -> TrackFormat? {
@@ -143,6 +147,10 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         guard let current = currentIndex, Int(current + 1) < items.count else { return nil }
         currentIndex = current + 1
         if let loadFailure { throw loadFailure }
+        if lastTrackRefused {
+            state = .loaded
+            return nil
+        }
         state = .playing
         if problemAgainOnAdvance { problemSeq += 1 }
         return track()
@@ -155,41 +163,6 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         }()
         guard let index else { throw PlayerError.State(message: "a faixa não está mais na fila") }
         return try selectTrack(index: UInt32(index))
-    }
-    /// Como o engine: removida a faixa atual, quem assume a posição é carregado aqui mesmo e
-    /// o formato dela volta na resposta.
-    func removeTrackId(id: UInt64) throws -> TrackFormat? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let index = items.firstIndex(where: { $0.id == id }) else {
-            throw PlayerError.State(message: "a faixa não está mais na fila")
-        }
-        calls.append("remove")
-        let currentBefore = currentIndex.map(Int.init)
-        items.remove(at: index)
-        queueVersion += 1
-        if currentBefore == index {
-            guard index < items.count else {
-                currentIndex = nil
-                state = .idle
-                return nil
-            }
-            currentIndex = UInt32(index)
-            if let loadFailure { throw loadFailure }
-            return track()
-        }
-        if let currentBefore, index < currentBefore {
-            currentIndex = UInt32(currentBefore - 1)
-        }
-        return nil
-    }
-    func clearQueue() {
-        lock.lock()
-        defer { lock.unlock() }
-        items.removeAll()
-        currentIndex = nil
-        state = .idle
-        queueVersion += 1
     }
     func play() throws {
         lock.lock()
@@ -293,6 +266,47 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         TransitionTimings(
             openMs: 0, releaseMs: 0, reopenMs: 0, acquireMs: 0,
             volumeMs: 0, prefillMs: 0, startMs: 0)
+    }
+}
+
+/// O que tira faixas da fila.
+extension FakePlayer {
+    /// Como o engine: removida a faixa atual, quem assume a posição é carregado aqui mesmo e
+    /// o formato dela volta na resposta.
+    func removeTrackId(id: UInt64) throws -> TrackFormat? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let index = items.firstIndex(where: { $0.id == id }) else {
+            throw PlayerError.State(message: "a faixa não está mais na fila")
+        }
+        calls.append("remove")
+        let currentBefore = currentIndex.map(Int.init)
+        items.remove(at: index)
+        queueVersion += 1
+        if currentBefore == index {
+            guard index < items.count else {
+                currentIndex = nil
+                state = .idle
+                if let releaseFailure { throw releaseFailure }
+                return nil
+            }
+            currentIndex = UInt32(index)
+            if let loadFailure { throw loadFailure }
+            return track()
+        }
+        if let currentBefore, index < currentBefore {
+            currentIndex = UInt32(currentBefore - 1)
+        }
+        return nil
+    }
+    func clearQueue() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        items.removeAll()
+        currentIndex = nil
+        state = .idle
+        queueVersion += 1
+        if let releaseFailure { throw releaseFailure }
     }
 }
 

@@ -242,8 +242,15 @@ public final class PlayerViewModel {
 
     private func show(failure: any Error) async {
         errorMessage = "\(failure)"
+        await showLoadedTrack()
+    }
+
+    /// Um comando que não fez tocar a faixa que pediu pode ter mudado a fila mesmo assim, ou tê-la
+    /// esvaziado: formato, título e capa passam a ser os da faixa em que ela parou.
+    private func showLoadedTrack() async {
         await reloadFormat()
         refresh()
+        reloadMetadataForCurrentTrack()
     }
 
     public func open(url: URL) {
@@ -467,10 +474,10 @@ public final class PlayerViewModel {
                 metadataPath = nil
                 format = nil
                 errorMessage = nil
+                refresh()
             } catch {
-                errorMessage = "\(error)"
+                await show(failure: error)
             }
-            refresh()
         }
         serializedCommand = task
         pendingCommand = task
@@ -578,7 +585,7 @@ public final class PlayerViewModel {
                 if let loaded = advanced {
                     apply(loaded: loaded)
                 } else {
-                    refresh()
+                    await showLoadedTrack()
                 }
             } catch {
                 await show(failure: error)
