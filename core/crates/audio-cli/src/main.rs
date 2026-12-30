@@ -18,6 +18,7 @@ use audio_hal::ffi::{
     kAudioFormatFlagIsNonMixable,
 };
 use audio_hal::interrupt::{self, interrupted};
+use audio_hal::playback::PlaybackReader;
 
 const DUMP_BLOCK_FRAMES: usize = 512;
 
@@ -274,7 +275,7 @@ fn report_volume(engine: &Engine, options: &Options) {
     }
 }
 
-fn usage() -> i32 {
+fn print_usage() {
     eprint!(
         "uso: hog-audio [--info] [--shared] [--volume V] [--max-volume V] [--tuning CURVA]\n\
          \x20              [--dump ARQUIVO] [--start-at N] <arquivo>\n\n\
@@ -297,7 +298,6 @@ fn usage() -> i32 {
          \x20 devolvido ao valor anterior ao terminar. No compartilhado, o volume é o\n\
          \x20 do sistema: só --volume o muda, e nada é devolvido.\n"
     );
-    2
 }
 
 struct Options {
@@ -306,154 +306,139 @@ struct Options {
     volume: Option<VolumeRequest>,
     ceiling: f64,
     dump: Option<String>,
-    pause_at: Option<usize>,
+    pause_at: Option<u64>,
     tuning: Option<Curve>,
     start_at: Option<u64>,
     mode: OutputMode,
     ceiling_given: bool,
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "é um braço por opção da linha de comando"
-)]
-fn parse_args() -> Result<Options, i32> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut options = Options {
-        path: String::new(),
-        info_only: false,
-        volume: None,
-        ceiling: DEFAULT_CEILING,
-        dump: None,
-        pause_at: None,
-        tuning: None,
-        start_at: None,
-        mode: OutputMode::Exclusive,
-        ceiling_given: false,
-    };
+impl Options {
+    fn new() -> Self {
+        Self {
+            path: String::new(),
+            info_only: false,
+            volume: None,
+            ceiling: DEFAULT_CEILING,
+            dump: None,
+            pause_at: None,
+            tuning: None,
+            start_at: None,
+            mode: OutputMode::Exclusive,
+            ceiling_given: false,
+        }
+    }
+}
 
-    let mut i = 0;
-    while i < args.len() {
-        let arg = args[i].clone();
+/// Por que a linha de comando não chega a abrir a faixa.
+#[derive(Debug, PartialEq, Eq)]
+enum Refusal {
+    /// Pediram a ajuda, ou não deu para entender o que foi pedido.
+    Usage,
+    Invalid(String),
+}
+
+impl Refusal {
+    /// Diz o motivo no terminal e devolve o código de saída.
+    fn report(&self) -> i32 {
+        match self {
+            Self::Usage => print_usage(),
+            Self::Invalid(reason) => eprintln!("erro: {reason}"),
+        }
+        2
+    }
+}
+
+/// As opções vêm em qualquer ordem, e o que não é opção é a faixa, uma só.
+fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, Refusal> {
+    let mut args = args.into_iter();
+    let mut options = Options::new();
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "--info" => options.info_only = true,
             "--shared" => options.mode = OutputMode::Shared,
-            "-h" | "--help" => return Err(usage()),
+            "-h" | "--help" => return Err(Refusal::Usage),
             "--dump" => {
-                i += 1;
-                let Some(value) = args.get(i) else {
-                    eprintln!("erro: --dump exige um caminho de arquivo");
-                    return Err(2);
-                };
-                options.dump = Some(value.clone());
+                options.dump = Some(value_of(&mut args, &arg, "um caminho de arquivo")?);
             }
             "--tuning" => {
-                i += 1;
-                let Some(value) = args.get(i) else {
-                    eprintln!("erro: --tuning exige o caminho de uma curva");
-                    return Err(2);
-                };
-                let text = match std::fs::read_to_string(value) {
-                    Ok(text) => text,
-                    Err(error) => {
-                        eprintln!("erro: não consegui ler {value}: {error}");
-                        return Err(2);
-                    }
-                };
-                match parse_curve(&text) {
-                    Ok(curve) => options.tuning = Some(curve),
-                    Err(error) => {
-                        eprintln!("erro: {value}: {error}");
-                        return Err(2);
-                    }
-                }
+                let path = value_of(&mut args, &arg, "o caminho de uma curva")?;
+                options.tuning = Some(read_curve(&path)?);
             }
-            "--pause-at" => {
-                i += 1;
-                let Some(value) = args.get(i) else {
-                    eprintln!("erro: --pause-at exige um número de frames");
-                    return Err(2);
-                };
-                match value.parse::<usize>() {
-                    Ok(frames) => options.pause_at = Some(frames),
-                    Err(_) => {
-                        eprintln!("erro: --pause-at espera um número inteiro de frames");
-                        return Err(2);
-                    }
-                }
-            }
-            "--start-at" => {
-                i += 1;
-                let Some(value) = args.get(i) else {
-                    eprintln!("erro: --start-at exige um número de frames");
-                    return Err(2);
-                };
-                match value.parse::<u64>() {
-                    Ok(frames) => options.start_at = Some(frames),
-                    Err(_) => {
-                        eprintln!("erro: --start-at espera um número inteiro de frames");
-                        return Err(2);
-                    }
-                }
-            }
-            "--volume" | "--max-volume" => {
-                i += 1;
-                let Some(value) = args.get(i) else {
-                    eprintln!("erro: {arg} exige um valor");
-                    return Err(2);
-                };
-                let parsed = parse_volume(value);
-                if !parsed.valid {
-                    eprintln!("erro: {}", parsed.reason);
-                    return Err(2);
-                }
-                if arg == "--volume" {
-                    options.volume = Some(parsed);
-                } else if parsed.unit != VolumeUnit::Percent {
-                    eprintln!("erro: --max-volume aceita só porcentagem");
-                    return Err(2);
-                } else {
-                    options.ceiling = parsed.value;
-                    options.ceiling_given = true;
-                }
+            "--pause-at" => options.pause_at = Some(frames_of(&mut args, &arg)?),
+            "--start-at" => options.start_at = Some(frames_of(&mut args, &arg)?),
+            "--volume" => options.volume = Some(volume_of(&mut args, &arg)?),
+            "--max-volume" => {
+                options.ceiling = ceiling_of(&volume_of(&mut args, &arg)?)?;
+                options.ceiling_given = true;
             }
             _ if options.path.is_empty() => options.path = arg,
-            _ => return Err(usage()),
+            _ => return Err(Refusal::Usage),
         }
-        i += 1;
     }
-
     if options.path.is_empty() {
-        return Err(usage());
+        return Err(Refusal::Usage);
     }
     Ok(options)
 }
 
-fn main() {
-    std::process::exit(run());
+/// O argumento que vem depois da opção; `what` é o que ela pede.
+fn value_of(
+    args: &mut impl Iterator<Item = String>,
+    option: &str,
+    what: &str,
+) -> Result<String, Refusal> {
+    args.next()
+        .ok_or_else(|| Refusal::Invalid(format!("{option} exige {what}")))
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "é a CLI inteira em ordem, do argumento ao código de saída"
-)]
-fn run() -> i32 {
-    interrupt::install();
+fn frames_of(args: &mut impl Iterator<Item = String>, option: &str) -> Result<u64, Refusal> {
+    let value = value_of(args, option, "um número de frames")?;
+    value
+        .parse()
+        .map_err(|_| Refusal::Invalid(format!("{option} espera um número inteiro de frames")))
+}
 
-    let options = match parse_args() {
-        Ok(options) => options,
-        Err(code) => return code,
-    };
-
-    let engine = Engine::new();
-    engine.set_requested_volume(options.volume.clone(), options.ceiling);
-    engine.set_tuning(options.tuning.clone());
-    if let Err(error) = engine.set_output_mode(options.mode) {
-        eprintln!("erro: {error}");
-        return 1;
+fn volume_of(
+    args: &mut impl Iterator<Item = String>,
+    option: &str,
+) -> Result<VolumeRequest, Refusal> {
+    let volume = parse_volume(&value_of(args, option, "um valor")?);
+    if volume.valid {
+        Ok(volume)
+    } else {
+        Err(Refusal::Invalid(volume.reason))
     }
+}
 
-    if let Err(error) = engine.load(&options.path) {
+fn ceiling_of(volume: &VolumeRequest) -> Result<f64, Refusal> {
+    match volume.unit {
+        VolumeUnit::Percent => Ok(volume.value),
+        VolumeUnit::Decibels => Err(Refusal::Invalid(
+            "--max-volume aceita só porcentagem".to_string(),
+        )),
+    }
+}
+
+fn read_curve(path: &str) -> Result<Curve, Refusal> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| Refusal::Invalid(format!("não consegui ler {path}: {error}")))?;
+    parse_curve(&text).map_err(|error| Refusal::Invalid(format!("{path}: {error}")))
+}
+
+fn main() {
+    interrupt::install();
+    std::process::exit(run(std::env::args().skip(1)));
+}
+
+/// A CLI inteira, dos argumentos ao código de saída.
+fn run(args: impl IntoIterator<Item = String>) -> i32 {
+    let options = match parse_args(args) {
+        Ok(options) => options,
+        Err(refusal) => return refusal.report(),
+    };
+    let engine = Engine::new();
+    if let Err(error) = load(&engine, &options) {
         eprintln!("erro: {error}");
         return 1;
     }
@@ -467,19 +452,31 @@ fn run() -> i32 {
         eprintln!("erro: {error}");
         return 1;
     }
-
-    if let Some(path) = options.dump.as_ref() {
-        return run_dump(&engine, path, &options);
+    match &options.dump {
+        Some(path) => run_dump(&engine, path, &options),
+        None => play(&engine, &options),
     }
+}
 
-    let Some(((), verdict)) = report_start(&engine, &options, engine.play()) else {
+/// Negocia a faixa com o que foi pedido, sem tomar o device.
+fn load(engine: &Engine, options: &Options) -> Result<(), String> {
+    engine.set_requested_volume(options.volume.clone(), options.ceiling);
+    engine.set_tuning(options.tuning.clone());
+    engine.set_output_mode(options.mode)?;
+    engine.load(&options.path)?;
+    Ok(())
+}
+
+/// Toca a faixa até o fim ou até o ouvinte interromper, e devolve o código de saída.
+fn play(engine: &Engine, options: &Options) -> i32 {
+    let Some(((), verdict)) = report_start(engine, options, engine.play()) else {
         return 1;
     };
     println!(
         "tocando  : {:.1} s — Ctrl+C interrompe",
         engine.status().total_seconds()
     );
-    let lost_device = follow_playback(&engine, verdict);
+    let lost_device = follow_playback(engine, verdict);
 
     // Antes do aviso: um Ctrl+C que chega com a música já acabada não a interrompeu.
     let interrupted = interrupted();
@@ -594,37 +591,14 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
         }
     };
 
-    let block_bytes = DUMP_BLOCK_FRAMES * client.mBytesPerFrame as usize;
-    let mut block = vec![0u8; block_bytes];
-    let mut frames_written: u64 = 0;
-    let mut already_paused = false;
-
-    loop {
-        // Antes de ler o ring, como no `io_proc`: depois, o último bloco poderia se perder.
-        let producer_done = reader.playback().producer_is_done();
-        let got = reader.read(&mut block);
-        if got > 0 {
-            if let Err(error) = file.write_all(&block[..got]) {
-                eprintln!("erro: falha ao gravar o dump: {error}");
-                return 1;
-            }
-            frames_written += got as u64 / u64::from(client.mBytesPerFrame);
-            // Prova que a produtora enche o ring, bloqueia e continua do byte seguinte. A pausa do
-            // player não passa por aqui: quem a prova são os testes no device simulado.
-            if let Some(limit) = options.pause_at
-                && !already_paused
-                && frames_written >= limit as u64
-            {
-                already_paused = true;
-                std::thread::sleep(std::time::Duration::from_millis(400));
-            }
-            continue;
+    let frame = client.mBytesPerFrame;
+    let frames_written = match copy_music(&mut reader, &mut file, frame, options.pause_at) {
+        Ok(frames) => frames,
+        Err(error) => {
+            eprintln!("erro: falha ao gravar o dump: {error}");
+            return 1;
         }
-        if producer_done || interrupted() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    };
 
     println!("dump     : {frames_written} frames em {path}");
     // Interrompido, o dump é parcial de qualquer jeito, e a produtora pode ter lido adiante dele.
@@ -642,6 +616,55 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
         early_end,
         ..Ending::default()
     })
+}
+
+/// De onde o dump tira a música. É um trait para o teste escolher o que a produtora faz entre as duas perguntas.
+trait MusicSource {
+    fn producer_is_done(&self) -> bool;
+    /// Leva os frames inteiros que houver; devolve quantos bytes.
+    fn read(&mut self, block: &mut [u8]) -> usize;
+}
+
+impl MusicSource for PlaybackReader {
+    fn producer_is_done(&self) -> bool {
+        self.playback().producer_is_done()
+    }
+
+    fn read(&mut self, block: &mut [u8]) -> usize {
+        PlaybackReader::read(self, block)
+    }
+}
+
+/// Grava a música em `file` até ela acabar ou o ouvinte interromper; devolve quantos frames saíram.
+fn copy_music(
+    music: &mut impl MusicSource,
+    file: &mut impl Write,
+    bytes_per_frame: u32,
+    pause_at: Option<u64>,
+) -> std::io::Result<u64> {
+    let mut block = vec![0u8; DUMP_BLOCK_FRAMES * bytes_per_frame as usize];
+    let mut frames_written = 0;
+    let mut pause_at = pause_at;
+    loop {
+        // Antes de ler o ring, como no `io_proc`: depois, o último bloco poderia se perder.
+        let producer_done = music.producer_is_done();
+        let got = music.read(&mut block);
+        if got > 0 {
+            file.write_all(&block[..got])?;
+            frames_written += got as u64 / u64::from(bytes_per_frame);
+            // Prova que a produtora enche o ring, bloqueia e continua do byte seguinte. A pausa do
+            // player não passa por aqui: quem a prova são os testes no device simulado.
+            if pause_at.is_some_and(|limit| frames_written >= limit) {
+                pause_at = None;
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            continue;
+        }
+        if producer_done || interrupted() {
+            return Ok(frames_written);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 }
 
 #[cfg(test)]
@@ -719,6 +742,78 @@ mod tests {
         );
         assert_eq!(mono_notice(1, &negotiated_with(1, false)), None);
         assert_eq!(mono_notice(2, &negotiated_with(8, false)), None);
+    }
+
+    fn options_of(line: &str) -> Result<Options, Refusal> {
+        parse_args(line.split_whitespace().map(str::to_string))
+    }
+
+    #[test]
+    fn cada_opcao_chega_ao_que_ela_pede_em_qualquer_ordem() {
+        for line in [
+            "--info --shared --dump saida.raw --pause-at 7 --start-at 9 --volume 35% --max-volume 80 faixa.flac",
+            "faixa.flac --max-volume 80 --volume 35% --start-at 9 --pause-at 7 --dump saida.raw --shared --info",
+        ] {
+            let options = options_of(line).expect("a linha é válida");
+            assert_eq!(options.path, "faixa.flac");
+            assert!(options.info_only);
+            assert_eq!(options.mode, OutputMode::Shared);
+            assert_eq!(options.dump.as_deref(), Some("saida.raw"));
+            assert_eq!((options.pause_at, options.start_at), (Some(7), Some(9)));
+            assert_eq!(
+                options.volume.map(|volume| (volume.unit, volume.value)),
+                Some((VolumeUnit::Percent, 0.35))
+            );
+            assert_eq!((options.ceiling, options.ceiling_given), (0.8, true));
+        }
+    }
+
+    #[test]
+    fn sem_opcao_nenhuma_e_o_exclusivo_com_o_teto_padrao() {
+        let options = options_of("faixa.flac").expect("a linha é válida");
+        assert_eq!(options.mode, OutputMode::Exclusive);
+        assert_eq!(
+            (options.ceiling, options.ceiling_given),
+            (DEFAULT_CEILING, false)
+        );
+        assert!(!options.info_only);
+        assert!(options.volume.is_none() && options.dump.is_none() && options.tuning.is_none());
+        assert_eq!((options.pause_at, options.start_at), (None, None));
+    }
+
+    /// A produtora que grava o último bloco e acaba logo depois de o dump achar o ring vazio.
+    #[derive(Default)]
+    struct LateLastBlock {
+        ring: Vec<u8>,
+        done: bool,
+    }
+
+    impl LateLastBlock {
+        const MUSIC: [u8; 8] = [1, 2, 3, 4, 5, 6, 7, 8];
+    }
+
+    impl MusicSource for LateLastBlock {
+        fn producer_is_done(&self) -> bool {
+            self.done
+        }
+
+        fn read(&mut self, block: &mut [u8]) -> usize {
+            let music = std::mem::take(&mut self.ring);
+            if !self.done {
+                self.ring = Self::MUSIC.to_vec();
+                self.done = true;
+            }
+            block[..music.len()].copy_from_slice(&music);
+            music.len()
+        }
+    }
+
+    #[test]
+    fn o_ultimo_bloco_gravado_com_o_ring_vazio_chega_ao_dump() {
+        let mut dump = Vec::new();
+        let frames = copy_music(&mut LateLastBlock::default(), &mut dump, 4, None);
+        assert_eq!(frames.expect("gravar na memória não falha"), 2);
+        assert_eq!(dump, LateLastBlock::MUSIC);
     }
 
     /// Quem chama a CLI num script só tem o código para saber se a música saiu inteira.
