@@ -71,6 +71,8 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     // A carga que falha já com a fila na faixa nova, que fica sem formato: é o que o engine faz quando
     // o arquivo não abre ou o device se perde.
     var loadFailure: Error?
+    // A carga dá certo e a partida falha: a faixa fica no core, com o formato dela.
+    var startFailure: Error?
     var playFailure: Error?
     // O device não aceita voltar ao que era. A fila se esvazia do mesmo jeito.
     var releaseFailure: Error?
@@ -119,6 +121,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         currentIndex = index
         if let loadFailure { throw loadFailure }
         if state != .playing { state = .loaded }
+        if let startFailure { throw startFailure }
         return track()
     }
     func nextTrack() throws -> TrackFormat {

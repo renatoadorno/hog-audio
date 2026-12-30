@@ -115,13 +115,19 @@ private func makeModel(
     #expect(model.entries.count == 2)
 }
 
-/// A cópia do arquivo acaba depois da primeira leitura.
+/// A cópia do arquivo acaba depois do começo da primeira leitura, que só volta com `firstRead` aberto.
 private actor FileBeingCopied {
+    private let firstRead: Gate?
     private var wasRead = false
 
-    func read(_ path: String) -> QueueEntryInfo {
+    init(firstRead: Gate? = nil) {
+        self.firstRead = firstRead
+    }
+
+    func read(_ path: String) async -> QueueEntryInfo {
         let whole = wasRead
         wasRead = true
+        if !whole { await firstRead?.wait() }
         return QueueEntryInfo(
             title: "tag de \(path)", artist: nil, album: nil, quality: whole ? "24/96" : nil,
             qualityDetail: nil, duration: whole ? "1:00" : nil, thumbnail: nil,
@@ -130,13 +136,15 @@ private actor FileBeingCopied {
     }
 }
 
-/// O triângulo diz que a faixa não toca. Ela carregou, e por isso a linha é lida de novo.
-@Test @MainActor func aFaixaQueCarregaPerdeOTrianguloDaPrimeiraLeitura() async {
+/// Uma fila de duas faixas, a primeira ainda sendo copiada. `recorder` anota as leituras da outra.
+@MainActor
+private func modelWithFileBeingCopied(
+    _ copied: FileBeingCopied,
+    _ recorder: LoadRecorder = LoadRecorder()
+) -> (PlayerViewModel, FakePlayer) {
     let fake = FakePlayer()
     fake.items = makeItems(["/tmp/a.flac", "/tmp/b.flac"])
     fake.queueVersion = 1
-    let copied = FileBeingCopied()
-    let recorder = LoadRecorder()
     let loadOther = makeLoader(recorder)
     let model = PlayerViewModel(
         player: fake,
@@ -144,6 +152,13 @@ private actor FileBeingCopied {
             path == "/tmp/a.flac" ? await copied.read(path) : await loadOther(path)
         }
     )
+    return (model, fake)
+}
+
+/// O triângulo diz que a faixa não toca. Ela carregou, e por isso a linha é lida de novo.
+@Test @MainActor func aFaixaQueCarregaPerdeOTrianguloDaPrimeiraLeitura() async {
+    let recorder = LoadRecorder()
+    let (model, _) = modelWithFileBeingCopied(FileBeingCopied(), recorder)
     await model.entryLoading?.value
     #expect(model.entries["/tmp/a.flac"]?.problem != nil)
 
@@ -157,6 +172,55 @@ private actor FileBeingCopied {
     #expect(model.entries["/tmp/a.flac"]?.problem == nil)
     #expect(model.entries["/tmp/a.flac"]?.quality == "24/96")
     #expect(await recorder.order == ["/tmp/b.flac"], "as outras não são lidas de novo")
+}
+
+/// A primeira leitura ainda corre quando a faixa carrega, e o que ela traz já é velho.
+@Test @MainActor func aLeituraEmCursoNaoVenceADaFaixaQueCarregou() async {
+    let firstRead = Gate()
+    let (model, _) = modelWithFileBeingCopied(FileBeingCopied(firstRead: firstRead))
+
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    #expect(model.entries["/tmp/a.flac"] == nil, "a primeira leitura ainda corre")
+    await firstRead.open()
+    await model.entryLoading?.value
+
+    #expect(model.entries["/tmp/a.flac"]?.quality == "24/96")
+    #expect(model.entries["/tmp/a.flac"]?.problem == nil)
+}
+
+/// Outro app tomou o device na hora de tocar. O arquivo abriu do mesmo jeito.
+@Test @MainActor func aFaixaQueCarregouENaoPartiuTambemPerdeOTriangulo() async {
+    let (model, fake) = modelWithFileBeingCopied(FileBeingCopied())
+    await model.entryLoading?.value
+
+    fake.startFailure = PlayerError.Device(message: "o device é de outro app")
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    await model.entryLoading?.value
+
+    #expect(model.errorMessage != nil)
+    #expect(model.entries["/tmp/a.flac"]?.problem == nil)
+}
+
+/// O device se perdeu na carga, e a faixa ficou sem formato. Quem prova que o arquivo abre é o Play.
+@Test @MainActor func oPlayTambemTiraOTriangulo() async {
+    let (model, fake) = modelWithFileBeingCopied(FileBeingCopied())
+    await model.entryLoading?.value
+    fake.loadFailure = PlayerError.Device(message: "o device é de outro app")
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    await model.entryLoading?.value
+    #expect(model.entries["/tmp/a.flac"]?.problem != nil, "nada mostrou que o arquivo abre")
+
+    fake.loadFailure = nil
+    fake.state = .loaded
+    model.refresh()
+    model.toggle()
+    await model.pendingCommand?.value
+    await model.entryLoading?.value
+
+    #expect(model.entries["/tmp/a.flac"]?.problem == nil)
 }
 
 @Test @MainActor func limparAFilaDescartaAsLinhas() async {

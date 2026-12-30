@@ -251,6 +251,8 @@ public final class PlayerViewModel {
         await reloadFormat()
         refresh()
         reloadMetadataForCurrentTrack()
+        // Com formato, a carga deu certo, e quem falhou foi a partida.
+        if format != nil { reloadEntryForCurrentTrack() }
     }
 
     public func open(url: URL) {
@@ -305,7 +307,7 @@ public final class PlayerViewModel {
     /// A faixa carregou, e o arquivo pode não ser mais o que a fila leu: a cópia dele não tinha acabado,
     /// ou ele foi trocado depois. A linha antiga fica até a nova chegar, para a tela não piscar.
     private func reloadEntryForCurrentTrack() {
-        guard let path = currentPath, !loadingEntryPaths.contains(path) else { return }
+        guard let path = currentPath else { return }
         pendingEntryPaths.removeAll { $0 == path }
         pendingEntryPaths.insert(path, at: 0)
         startEntryLoads()
@@ -323,8 +325,13 @@ public final class PlayerViewModel {
         await withTaskGroup(of: (String, QueueEntryInfo).self) { group in
             var running = 0
             while true {
-                while running < maxConcurrentEntryLoads, !shuttingDown, !pendingEntryPaths.isEmpty {
-                    let path = pendingEntryPaths.removeFirst()
+                // A faixa que carregou com a leitura dela em curso espera essa acabar, e é lida de novo.
+                while running < maxConcurrentEntryLoads, !shuttingDown,
+                    let next = pendingEntryPaths.firstIndex(where: {
+                        !loadingEntryPaths.contains($0)
+                    })
+                {
+                    let path = pendingEntryPaths.remove(at: next)
                     loadingEntryPaths.insert(path)
                     group.addTask { [loadEntry] in (path, await loadEntry(path)) }
                     running += 1
@@ -651,6 +658,7 @@ public final class PlayerViewModel {
                 volume = Double(scalar)
             }
             refresh()
+            if shouldPlay, format != nil { reloadEntryForCurrentTrack() }
         }
         serializedCommand = task
         pendingCommand = task

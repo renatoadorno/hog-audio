@@ -104,8 +104,8 @@ muda o auto-avanço. Quando a faixa carrega, a tela lê o arquivo de novo, e ele
   o cabeçalho e interpreta o conteúdo novo no formato antigo. Trocá-lo por renomeação não causa isso.
 - **A faixa que o device ou o modo recusou** continua pulada depois de trocar de saída ou de modo, até o
   ouvinte a escolher na fila.
-- **O selo de qualidade e a duração na linha da fila** são os da última vez que a faixa carregou, ou os de
-  quando entrou na fila. Trocar o arquivo sem carregá-la de novo não os muda.
+- **O selo de qualidade e a duração na linha da fila** são os da última vez que a faixa carregou ou recebeu um
+  Play, ou os de quando entrou na fila. Trocar o arquivo sozinho não os muda.
 - **A troca de modo, a mudança de saída e a parada por rate trocado** param o device sem esperar. O que ele
   guardava, alguns milissegundos, pode se perder.
 - **Device que guarda mais de 1 s** perde um pedaço da música na pausa. No fim da faixa o limite é 5 s.
