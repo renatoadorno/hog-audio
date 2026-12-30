@@ -629,8 +629,10 @@ pub fn parse_volume_text(text: String) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::{get_property, property_address};
-    use coreaudio_sys::{kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal};
+    use crate::ffi::{
+        get_property, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal,
+        property_address,
+    };
 
     #[test]
     fn a_perda_do_device_atravessa_a_fronteira() {

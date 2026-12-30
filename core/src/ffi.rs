@@ -4,6 +4,14 @@
 use coreaudio_sys::*;
 use std::mem::{MaybeUninit, size_of};
 
+/// O que os crates de cima usam do Core Audio. Só este crate depende do `coreaudio-sys`, e a lista é explícita para
+/// cada nome novo ser uma decisão.
+pub use coreaudio_sys::{
+    AudioStreamBasicDescription, kAudioDevicePropertyNominalSampleRate, kAudioFormatFlagIsFloat,
+    kAudioFormatFlagIsNonInterleaved, kAudioFormatFlagIsNonMixable,
+    kAudioObjectPropertyScopeGlobal,
+};
+
 /// O tamanho de `T` no tipo que o Core Audio usa.
 #[expect(
     clippy::cast_possible_truncation,

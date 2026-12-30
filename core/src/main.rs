@@ -7,13 +7,12 @@
 use std::io::Write;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use coreaudio_sys::{
+use hog_audio::bit_perfect::Verdict;
+use hog_audio::engine::{DEFAULT_CEILING, DeviceReport, Engine, LoadedTrack, VolumeOutcome};
+use hog_audio::ffi::{
     AudioStreamBasicDescription, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
     kAudioFormatFlagIsNonMixable,
 };
-
-use hog_audio::bit_perfect::Verdict;
-use hog_audio::engine::{DEFAULT_CEILING, DeviceReport, Engine, LoadedTrack, VolumeOutcome};
 use hog_audio::output_mode::OutputMode;
 use hog_audio::ring::aligned_read_size;
 use hog_audio::transitions::PlayerState;
