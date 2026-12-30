@@ -133,13 +133,8 @@ fn faixa_com_perda_mais_curta_do_que_declara_nao_avisa() {
 #[test]
 fn faixa_inteira_que_comecou_no_meio_nao_avisa() {
     let track = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Flac);
-    let rig = Rig::with(Device::headphones());
-    rig.engine.load(track.path()).expect("deveria carregar");
-    rig.engine
-        .set_start_frame(10_001)
-        .expect("a posição cabe na faixa");
-    rig.engine.play().expect("deveria tocar");
-    rig.listen_to_end();
+
+    let rig = play_from(&track, 10_001);
 
     assert_eq!(rig.engine.status().problem(), None);
     assert_eq!(rig.engine.early_end(), None);
@@ -183,7 +178,7 @@ fn play_from(track: &Track, start: u32) -> Rig {
     rig.engine.load(track.path()).expect("deveria carregar");
     rig.engine
         .set_start_frame(u64::from(start))
-        .expect("não há fim para passar dele");
+        .expect("a posição cabe na faixa, ou ela não diz quanto dura");
     rig.engine.play().expect("deveria tocar");
     rig.listen_to_end();
     rig

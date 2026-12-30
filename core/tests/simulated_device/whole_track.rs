@@ -199,7 +199,8 @@ fn uma_leitura_que_falha_nao_encurta_a_espera_do_fim() {
 fn latencia_absurda_nao_impede_o_fim_da_faixa() {
     /// O último bloco da música, que sai incompleto, e o que passa do limite.
     const PARTIAL_BLOCKS: u32 = 2;
-    const MOST_SILENCE: usize = (5 * 44_100 + PARTIAL_BLOCKS * BLOCK) as usize * 8;
+    const FLOAT_FRAME: usize = 8;
+    const MOST_SILENCE: usize = (5 * 44_100 + PARTIAL_BLOCKS * BLOCK) as usize * FLOAT_FRAME;
     let track = Track::noise(Spec::stereo24(44_100, 2));
     for faults in [
         &[Fault::LatencyAbsurd][..],

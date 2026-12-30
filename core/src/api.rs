@@ -321,7 +321,7 @@ impl AudioPlayer {
             Err(PlayFailure::State(message)) => Err(PlayerError::State { message }),
             Err(PlayFailure::Track(message)) => {
                 if let Some(index) = self.engine.queue_position().0 {
-                    self.engine.mark_queue_failure(index, message.clone());
+                    self.engine.mark_unplayable(index, message.clone());
                 }
                 Err(PlayerError::Load { message })
             }
@@ -503,7 +503,7 @@ impl AudioPlayer {
         let loaded = match self.engine.load_classified(&path) {
             Ok(track) => track,
             Err(LoadFailure::Track(message)) => {
-                self.engine.mark_queue_failure(index, message.clone());
+                self.engine.mark_unplayable(index, message.clone());
                 if stop_on_track_failure {
                     #[expect(
                         clippy::let_underscore_must_use,
@@ -530,7 +530,7 @@ impl AudioPlayer {
             match self.engine.play_classified() {
                 Ok(()) => {}
                 Err(PlayFailure::Track(message)) => {
-                    self.engine.mark_queue_failure(index, message.clone());
+                    self.engine.mark_unplayable(index, message.clone());
                     if stop_on_track_failure {
                         #[expect(
                             clippy::let_underscore_must_use,

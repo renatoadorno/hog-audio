@@ -43,8 +43,8 @@ auto-avanço:
   não aceita.
   - O auto-avanço a pula. Quem a tenta de novo é o ouvinte.
   - Some quando ela carrega ou parte, do início ou do meio.
-  - A troca de modo e a mudança de saída não marcam. Se é o arquivo que falha ali, a marca vem no Play
-    seguinte.
+  - A troca de modo e a mudança de saída não marcam. Se o arquivo não abre mais ou ficou mais curto, a marca
+    vem no Play seguinte.
 - **Acabou antes da hora:** a faixa tocou, e o som acabou antes do que devia.
   - O auto-avanço não a pula: a música pode estar toda no arquivo, ou o disco ter falhado só daquela vez.
   - Some quando ela parte do início. Carregar ou partir do meio não prova que ela toca inteira.
@@ -107,7 +107,8 @@ muda o auto-avanço. Quando a faixa carrega, a tela lê o arquivo de novo, e ele
 - **O selo de qualidade e a duração na linha da fila** são os da última vez que a faixa carregou ou recebeu um
   Play, ou os de quando entrou na fila. Trocar o arquivo sozinho não os muda.
 - **A troca de modo, a mudança de saída e a parada por rate trocado** param o device sem esperar. O que ele
-  guardava, alguns milissegundos, pode se perder.
+  guardava, alguns milissegundos, pode se perder. Nas duas primeiras um bloco também pode se repetir, porque a
+  posição é lida antes da parada.
 - **Device que guarda mais de 1 s** perde um pedaço da música na pausa. No fim da faixa o limite é 5 s.
 - **No fim da faixa, o contador pode somar um underrun que não houve,** se o ring esvaziar antes de a produtora
   avisar que acabou. O erro é para o lado seguro: acusa falha onde não houve, e nunca o contrário.

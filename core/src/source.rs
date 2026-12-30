@@ -424,7 +424,8 @@ impl AudioSource {
 
     /// Se a faixa acaba antes de `start`, de onde a leitura partiu e não trouxe nada. Só na que não declara
     /// a duração: nas outras, o `seek` já recusou a posição. Partir do fim exato também não traz nada, mas
-    /// aí a música saiu inteira. Quem separa os dois é o frame anterior.
+    /// aí a música saiu inteira. Quem separa os dois é o frame anterior: se ele não vem, nem que seja por
+    /// erro, nada prova que a música saiu.
     fn ends_before(&mut self, start: i64) -> bool {
         if self.total_frames > 0 || start == 0 {
             return false;

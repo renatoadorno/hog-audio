@@ -554,7 +554,7 @@ impl Engine {
     }
 
     /// A faixa que não carregou ou não partiu.
-    pub(crate) fn mark_queue_failure(&self, index: usize, message: String) {
+    pub(crate) fn mark_unplayable(&self, index: usize, message: String) {
         let failure = Some(TrackFailure::Unplayable(message));
         let mut inner = self.lock();
         let Some(entry) = inner.queue.get_mut(index) else {
@@ -2648,7 +2648,7 @@ mod tests {
         engine.clear_old_mark(&mut engine.lock(), 1);
         assert_eq!(marks(&engine), short);
 
-        engine.mark_queue_failure(0, "não abre".to_string());
+        engine.mark_unplayable(0, "não abre".to_string());
         engine.clear_old_mark(&mut engine.lock(), 1);
         assert_eq!(marks(&engine), [None, None]);
     }
@@ -2671,7 +2671,7 @@ mod tests {
     #[test]
     fn a_partida_da_faixa_que_saiu_da_fila_nao_apaga_a_marca_da_que_ficou_no_lugar() {
         let engine = engine_with_a_short_track();
-        engine.mark_queue_failure(1, "não abre".to_string());
+        engine.mark_unplayable(1, "não abre".to_string());
         engine.remove_queue_entry(0).expect("a faixa está na fila");
         assert_eq!(engine.queue_position(), (Some(0), 1));
         let marked = marks(&engine);
