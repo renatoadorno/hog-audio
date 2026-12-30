@@ -67,7 +67,7 @@ fn num_dac_inteiro_o_arquivo_trocado_toca_na_resolucao_nova() {
     track.overwrite_file_with(&new);
     player.play().expect("deveria tocar");
 
-    assert_eq!(hal::settings().physical, Sample::Int24);
+    assert_eq!(hal::settings().physical.sample, Sample::Int24);
     assert_eq!(shown(&player), (44_100.0, Some(24)));
     listen_to_end(&mac, &player);
     assert_whole(&mac.heard(), &new.in_stereo(Sample::Int24));

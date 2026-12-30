@@ -194,6 +194,24 @@ impl Track {
         });
     }
 
+    /// Os bytes que um device de `channels` canais tem de receber de uma faixa de inteiros: os canais dela na
+    /// mesma ordem, e silêncio nos que sobram.
+    pub(crate) fn in_channels(&self, sample: Sample, channels: u32) -> Vec<u8> {
+        let Samples::Integer(samples) = &self.samples else {
+            panic!("a faixa é de float");
+        };
+        let frame = (sample.bytes() * channels) as usize;
+        let mut out = Vec::with_capacity(self.spec.frames as usize * frame);
+        for values in samples.chunks(usize::from(self.spec.channels)) {
+            let end = out.len() + frame;
+            for &value in values {
+                self.push_sample(&mut out, value, sample);
+            }
+            out.resize(end, 0);
+        }
+        out
+    }
+
     /// Os bytes que um device estéreo tem de receber, com cada amostra guardada como `sample`. Mono
     /// sai igual nos dois canais.
     pub(crate) fn in_stereo(&self, sample: Sample) -> Vec<u8> {
@@ -241,6 +259,7 @@ impl Track {
                 out.extend(&value.to_le_bytes()[..3]);
                 out.push(0);
             }
+            Sample::Int20In32 => unreachable!("o player não alimenta um callback de 20 bits"),
         }
     }
 

@@ -342,7 +342,7 @@ fn o_shutdown_nao_diz_que_deu_certo_com_o_device_noutro_formato() {
         let before = hal::settings();
         rig.engine.load(track.path()).expect("deveria carregar");
         rig.engine.play().expect_err("a partida deveria falhar");
-        assert_eq!(hal::settings().physical, Sample::Int24);
+        assert_eq!(hal::settings().physical.sample, Sample::Int24);
 
         for _ in 0..2 {
             let error = rig
@@ -407,7 +407,7 @@ fn o_device_que_aceita_o_formato_de_volta_e_nao_o_assume_e_acusado() {
             .expect_err("o device continua noutro formato");
         assert!(error.contains(NOT_GIVEN_BACK), "{error}");
     }
-    assert_eq!(hal::settings().physical, Sample::Int24);
+    assert_eq!(hal::settings().physical.sample, Sample::Int24);
 }
 
 /// A faixa seguinte toma por original o formato que a anterior deixou, e a volta dela dá certo.

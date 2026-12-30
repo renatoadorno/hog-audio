@@ -250,7 +250,7 @@ fn o_formato_que_assenta_depois_da_aquisicao_toca_a_faixa_inteira() {
     let rig = Rig::with(dac().with_faults(&[Fault::PhysicalFormatSettlesOnVolume]));
 
     rig.play(&track);
-    assert_eq!(hal::settings().physical, Sample::Int24);
+    assert_eq!(hal::settings().physical.sample, Sample::Int24);
     rig.engine.poll_finished();
     assert!(
         !rig.engine.status().device_suspect(),

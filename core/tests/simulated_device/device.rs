@@ -31,15 +31,18 @@ pub(crate) enum Sample {
     Int24,
     /// 24 bits na parte baixa de um container de 32.
     Int24In32,
+    /// 20 bits, também num container de 32.
+    Int20In32,
     Int32,
     Float32,
 }
 
 impl Sample {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Int16,
         Self::Int24,
         Self::Int24In32,
+        Self::Int20In32,
         Self::Int32,
         Self::Float32,
     ];
@@ -47,6 +50,7 @@ impl Sample {
     pub(crate) fn bits(self) -> u32 {
         match self {
             Sample::Int16 => 16,
+            Sample::Int20In32 => 20,
             Sample::Int24 | Sample::Int24In32 => 24,
             Sample::Int32 | Sample::Float32 => 32,
         }
@@ -56,7 +60,7 @@ impl Sample {
         match self {
             Sample::Int16 => 2,
             Sample::Int24 => 3,
-            Sample::Int24In32 | Sample::Int32 | Sample::Float32 => 4,
+            Sample::Int24In32 | Sample::Int20In32 | Sample::Int32 | Sample::Float32 => 4,
         }
     }
 
@@ -65,15 +69,19 @@ impl Sample {
             Sample::Int16 | Sample::Int24 | Sample::Int32 => {
                 kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
             }
-            Sample::Int24In32 => kAudioFormatFlagIsSignedInteger,
+            Sample::Int24In32 | Sample::Int20In32 => kAudioFormatFlagIsSignedInteger,
             Sample::Float32 => kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
         }
     }
 
     /// Estéreo intercalado, com esta amostra.
     pub(crate) fn format(self, rate: f64) -> Format {
-        const CHANNELS: u32 = 2;
-        let frame = self.bytes() * CHANNELS;
+        self.format_in(rate, 2)
+    }
+
+    /// Intercalado, com esta amostra em cada canal.
+    fn format_in(self, rate: f64, channels: u32) -> Format {
+        let frame = self.bytes() * channels;
         Format {
             mSampleRate: rate,
             mFormatID: kAudioFormatLinearPCM,
@@ -81,21 +89,27 @@ impl Sample {
             mBytesPerPacket: frame,
             mFramesPerPacket: 1,
             mBytesPerFrame: frame,
-            mChannelsPerFrame: CHANNELS,
+            mChannelsPerFrame: channels,
             mBitsPerChannel: self.bits(),
             mReserved: 0,
         }
     }
 
+    /// A amostra de um formato intercalado, misturável ou não e com quantos canais ele tiver.
     pub(crate) fn of(format: &Format) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|sample| same_format(&sample.format(format.mSampleRate), format))
+        let mixable = Format {
+            mFormatFlags: format.mFormatFlags & !kAudioFormatFlagIsNonMixable,
+            ..*format
+        };
+        Self::ALL.into_iter().find(|sample| {
+            let known = sample.format_in(format.mSampleRate, format.mChannelsPerFrame);
+            same_format(&known, &mixable)
+        })
     }
 }
 
 /// O formato em que o device conversa com o callback.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CallbackFormat {
     /// O do HAL para um formato misturável, inclusive o do fone do Mac.
     Float32,
@@ -103,6 +117,63 @@ pub(crate) enum CallbackFormat {
     Float32PerChannel,
     /// O do HAL para um formato não misturável.
     SameAsPhysical,
+}
+
+/// Um formato físico que o device publica, em todos os rates dele.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Layout {
+    pub(crate) sample: Sample,
+    channels: u32,
+    callback: CallbackFormat,
+}
+
+impl Layout {
+    /// Estéreo.
+    pub(crate) fn mixable(sample: Sample) -> Self {
+        Self {
+            sample,
+            channels: 2,
+            callback: CallbackFormat::Float32,
+        }
+    }
+
+    /// Estéreo.
+    pub(crate) fn non_mixable(sample: Sample) -> Self {
+        Self {
+            callback: CallbackFormat::SameAsPhysical,
+            ..Self::mixable(sample)
+        }
+    }
+
+    pub(crate) fn with_channels(self, channels: u32) -> Self {
+        Self { channels, ..self }
+    }
+
+    fn format(self, rate: f64) -> Format {
+        let format = self.sample.format_in(rate, self.channels);
+        let mixing = match self.callback {
+            CallbackFormat::Float32 | CallbackFormat::Float32PerChannel => 0,
+            CallbackFormat::SameAsPhysical => kAudioFormatFlagIsNonMixable,
+        };
+        Format {
+            mFormatFlags: format.mFormatFlags | mixing,
+            ..format
+        }
+    }
+
+    fn format_for_callback(self, rate: f64) -> Format {
+        let float32 = Sample::Float32.format_in(rate, self.channels);
+        match self.callback {
+            CallbackFormat::Float32 => float32,
+            CallbackFormat::Float32PerChannel => Format {
+                mFormatFlags: float32.mFormatFlags | kAudioFormatFlagIsNonInterleaved,
+                mBytesPerFrame: Sample::Float32.bytes(),
+                mBytesPerPacket: Sample::Float32.bytes(),
+                ..float32
+            },
+            CallbackFormat::SameAsPhysical => self.format(rate),
+        }
+    }
 }
 
 /// Um defeito do device. Os que escondem o formato só valem depois da primeira escrita: é quando a
@@ -163,7 +234,7 @@ pub(crate) enum Fault {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Settings {
     pub(crate) rate: f64,
-    pub(crate) physical: Sample,
+    pub(crate) physical: Layout,
     pub(crate) volume: Option<f32>,
     /// O player tem o device só para si.
     pub(crate) hogged: bool,
@@ -173,7 +244,7 @@ pub(crate) struct Settings {
 #[derive(Clone, Copy, Debug)]
 struct Upcoming {
     rate: f64,
-    physical: Sample,
+    physical: Layout,
     reads_left: u32,
 }
 
@@ -185,8 +256,9 @@ pub(crate) struct Device {
     upcoming: Option<Upcoming>,
     name: &'static str,
     rates: Vec<f64>,
-    samples: Vec<Sample>,
-    callback_format: CallbackFormat,
+    layouts: Vec<Layout>,
+    /// O formato físico de antes do player.
+    original: Layout,
     latency: u32,
     /// Só no device de bloco variável. `BLOCK` passa a ser o menor.
     largest_block: Option<u32>,
@@ -202,8 +274,18 @@ pub(crate) struct Device {
 }
 
 impl Device {
-    /// O primeiro rate e o primeiro formato são os que o device usa antes do player.
+    /// Publica `samples` em estéreo misturável.
     pub(crate) fn new(name: &'static str, rates: &[f64], samples: &[Sample]) -> Self {
+        let mut layouts = Vec::with_capacity(samples.len());
+        for &sample in samples {
+            layouts.push(Layout::mixable(sample));
+        }
+        Self::publishing(name, rates, &layouts)
+    }
+
+    /// O player vê os formatos nesta ordem. O primeiro rate e o primeiro formato são os que o device usa
+    /// antes dele.
+    pub(crate) fn publishing(name: &'static str, rates: &[f64], layouts: &[Layout]) -> Self {
         // Um id nunca volta: o core guarda os listeners por device enquanto o processo viver, e no
         // `cargo test` os testes dividem o processo.
         static NEXT_OBJECT: AtomicU32 = AtomicU32::new(0x7F00_0000);
@@ -213,15 +295,15 @@ impl Device {
             stream: id + 1,
             settings: Settings {
                 rate: rates[0],
-                physical: samples[0],
+                physical: layouts[0],
                 volume: Some(0.25),
                 hogged: false,
             },
             upcoming: None,
             name,
             rates: rates.to_vec(),
-            samples: samples.to_vec(),
-            callback_format: CallbackFormat::Float32,
+            layouts: layouts.to_vec(),
+            original: layouts[0],
             latency: DEVICE_LATENCY,
             largest_block: None,
             surprise: None,
@@ -245,8 +327,23 @@ impl Device {
         Self::new("DAC simulado", &rates, &[Sample::Int16, Sample::Int24])
     }
 
-    pub(crate) fn with_callback_format(mut self, callback_format: CallbackFormat) -> Self {
-        self.callback_format = callback_format;
+    /// Vale para todos os formatos que o device publica.
+    pub(crate) fn with_callback_format(mut self, callback: CallbackFormat) -> Self {
+        for layout in &mut self.layouts {
+            layout.callback = callback;
+        }
+        let original = Layout {
+            callback,
+            ..self.original
+        };
+        self.starting_in(original)
+    }
+
+    /// Antes do player o device está em `layout`, que pode não ser o primeiro da lista.
+    pub(crate) fn starting_in(mut self, layout: Layout) -> Self {
+        assert!(self.layouts.contains(&layout), "o device não o publica");
+        self.settings.physical = layout;
+        self.original = layout;
         self
     }
 
@@ -317,21 +414,11 @@ impl Device {
     }
 
     pub(crate) fn format_for_callback(&self) -> Format {
-        let rate = self.settings.rate;
         if let Some(surprise) = self.surprise.filter(|_| self.written) {
             return surprise;
         }
-        match self.callback_format {
-            CallbackFormat::Float32 => Sample::Float32.format(rate),
-            CallbackFormat::SameAsPhysical => self.settings.physical.format(rate),
-            CallbackFormat::Float32PerChannel => {
-                let mut format = Sample::Float32.format(rate);
-                format.mFormatFlags |= kAudioFormatFlagIsNonInterleaved;
-                format.mBytesPerFrame = Sample::Float32.bytes();
-                format.mBytesPerPacket = format.mBytesPerFrame;
-                format
-            }
-        }
+        let Settings { rate, physical, .. } = self.settings;
+        physical.format_for_callback(rate)
     }
 
     /// A propriedade existe, mesmo que a leitura dela falhe.
@@ -386,9 +473,9 @@ impl Device {
             kAudioStreamPropertyAvailablePhysicalFormats => {
                 let mut out = Vec::new();
                 for &rate in &self.rates {
-                    for sample in &self.samples {
+                    for layout in &self.layouts {
                         // Um `AudioStreamRangedDescription`: o formato e a faixa de rates dele.
-                        out.extend(format_bytes(&sample.format(rate)));
+                        out.extend(format_bytes(&layout.format(rate)));
                         out.extend(range_bytes(rate));
                     }
                 }
@@ -518,12 +605,17 @@ impl Device {
 
     /// Recusa o formato de um rate que o device ainda não assumiu.
     fn write_physical_format(&mut self, format: &Format) -> Result<(), OSStatus> {
-        let sample = Sample::of(format).ok_or(UNSUPPORTED_FORMAT)?;
-        let changes = sample != self.settings.physical;
-        let original = sample == self.samples[0];
+        let mut published = None;
+        for &layout in &self.layouts {
+            if same_format(&layout.format(format.mSampleRate), format) {
+                published = Some(layout);
+            }
+        }
+        let layout = published.ok_or(UNSUPPORTED_FORMAT)?;
+        let changes = layout != self.settings.physical;
+        let original = layout == self.original;
         accept(!(changes && self.has(Fault::PhysicalFormatRefused)))?;
         accept(!(original && self.has(Fault::OriginalFormatRefused)))?;
-        accept(self.samples.contains(&sample))?;
         accept(same_rate(format.mSampleRate, self.settings.rate))?;
         if self.has(Fault::PhysicalFormatIgnored)
             || original && self.has(Fault::OriginalFormatIgnored)
@@ -533,7 +625,7 @@ impl Device {
         if self.has(Fault::PhysicalFormatSettlesOnVolume) {
             self.upcoming = Some(Upcoming {
                 rate: self.settings.rate,
-                physical: sample,
+                physical: layout,
                 reads_left: u32::MAX,
             });
             return Ok(());
@@ -543,11 +635,11 @@ impl Device {
         } else {
             self.settings.rate
         };
-        self.adopt(rate, sample);
+        self.adopt(rate, layout);
         Ok(())
     }
 
-    fn adopt(&mut self, rate: f64, physical: Sample) {
+    fn adopt(&mut self, rate: f64, physical: Layout) {
         const READS_TO_SETTLE: u32 = 2;
         if self.has(Fault::SettlesLate) {
             self.upcoming = Some(Upcoming {

@@ -14,6 +14,7 @@ mod hal;
 mod incomplete;
 mod isolation;
 mod mac;
+mod negotiation;
 mod replaced;
 mod resolutions;
 mod track;

@@ -20,7 +20,7 @@ fn float_arrives_whole(device: Device, mode: OutputMode, track: &Track) {
         .expect("parado, a troca só escolhe");
 
     rig.play(track);
-    assert_eq!(hal::settings().physical, Sample::Float32);
+    assert_eq!(hal::settings().physical.sample, Sample::Float32);
     rig.listen_to_end();
 
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));

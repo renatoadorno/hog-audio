@@ -1,0 +1,78 @@
+//! O formato que a negociação escolhe num device que publica vários. O que ela escolhe, a partida aceita: a
+//! faixa carregada toca inteira.
+
+use crate::device::{Device, Layout, Sample};
+use crate::hal;
+use crate::mac::{Rig, assert_only_silence_after, assert_whole};
+use crate::track::{Spec, Track};
+
+fn dac_with(layouts: &[Layout]) -> Device {
+    Device::publishing("DAC simulado", &[44_100.0, 48_000.0], layouts)
+}
+
+/// `track` toca em `chosen`, e o device volta a ser como era.
+fn plays_in(device: Device, track: &Track, chosen: Layout) -> Rig {
+    let rig = Rig::with(device);
+    let before = hal::settings();
+
+    rig.play(track);
+    assert_eq!(hal::settings().physical, chosen);
+    rig.listen_to_end();
+    rig.engine.shutdown().expect("deveria devolver o device");
+
+    assert_eq!(hal::settings(), before);
+    rig
+}
+
+fn track_16() -> Track {
+    Track::noise(Spec {
+        bits: 16,
+        ..Spec::stereo24(48_000, 2)
+    })
+}
+
+fn surround() -> Track {
+    Track::noise(Spec {
+        bits: 16,
+        channels: 6,
+        ..Spec::stereo24(48_000, 2)
+    })
+}
+
+#[test]
+fn seis_canais_num_device_de_oito_saem_na_ordem_e_os_outros_dois_ficam_mudos() {
+    let track = surround();
+    let eight = Layout::mixable(Sample::Int16).with_channels(8);
+
+    let rig = plays_in(dac_with(&[eight]), &track, eight);
+
+    let music = track.in_channels(Sample::Float32, 8);
+    assert_only_silence_after(&rig.mac.heard(), &music);
+}
+
+/// O HAL converte: o callback recebe float32, que guarda os 16 bits, e os 20 do device também.
+#[test]
+fn os_20_bits_de_um_formato_misturavel_servem_a_uma_faixa_de_16() {
+    let track = track_16();
+    let twenty = Layout::mixable(Sample::Int20In32);
+
+    let rig = plays_in(dac_with(&[twenty]), &track, twenty);
+
+    assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+}
+
+/// As duas variantes guardam os 24 bits. Entre iguais vale a ordem do device.
+#[test]
+fn com_24_bits_a_variante_que_o_device_publica_primeiro_e_a_escolhida() {
+    let track = Track::noise(Spec::stereo24(48_000, 2));
+    let mixable = Layout::mixable(Sample::Int24);
+    let non_mixable = Layout::non_mixable(Sample::Int24);
+    for (layouts, delivered) in [
+        ([mixable, non_mixable], Sample::Float32),
+        ([non_mixable, mixable], Sample::Int24),
+    ] {
+        let rig = plays_in(dac_with(&layouts), &track, layouts[0]);
+
+        assert_whole(&rig.mac.heard(), &track.in_stereo(delivered));
+    }
+}

@@ -32,7 +32,7 @@ fn a_partida_toma_o_hog_e_depois_ajusta_rate_formato_e_volume() {
     );
     let settings = hal::settings();
     assert!(settings.hogged);
-    assert_eq!(settings.physical, Sample::Int24);
+    assert_eq!(settings.physical.sample, Sample::Int24);
     assert_eq!(settings.volume, Some(0.5));
     assert!(rig.engine.status().hog_held());
 }

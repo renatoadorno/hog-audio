@@ -275,7 +275,7 @@ fn call_io_proc(callback: &Callback, format: &Format, frames: u32) -> Vec<Vec<u8
     let mut list = BufferPair {
         count,
         buffers: [AudioBuffer {
-            mNumberChannels: 2 / count,
+            mNumberChannels: format.mChannelsPerFrame / count,
             mDataByteSize: bytes,
             mData: std::ptr::null_mut(),
         }; 2],
