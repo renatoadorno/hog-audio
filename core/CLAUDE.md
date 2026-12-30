@@ -2,10 +2,14 @@
 
 ## Onde a mudança entra
 
-- **Regra nova:** nos módulos puros (`format`, `bit_perfect`, `volume`, `requested_volume`, `transitions`,
-  `queue`, `recovery` e `tuning/`, que não tocam no hardware), com teste ao lado.
-- **Texto com "bit-perfect" para o ouvinte:** só em `bit_perfect` (ADR 0008). Um teste reprova a palavra
-  noutro módulo.
+O core é um workspace, com os crates em `crates/`.
+
+- **Regra nova:** no `audio-domain`, com teste ao lado. Ele não toca no hardware e não conhece o Core Audio nem o
+  uniffi.
+- **Texto com "bit-perfect" para o ouvinte:** só em `audio-domain/src/bit_perfect.rs` (ADR 0008). Um teste reprova
+  a palavra noutro módulo de qualquer crate.
+- **Enum do domínio que o Swift enxerga:** descrito de novo em `remote`, que o exporta pelo uniffi. A documentação
+  dali é a que o Swift recebe.
 - **Efeito no hardware, em arquivo ou em thread:** em `device`, `source` e `engine`, que só aplicam a
   regra.
 - **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`.
@@ -46,8 +50,8 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 - **Exceção só com `#[expect(lint, reason = "...")]`,** com o motivo daquele caso. O `#[allow]` reprova.
 - **Todo `unsafe` leva um `// SAFETY:`** que diz o que torna cada ponteiro válido e quem o mantém vivo.
   Afirme só o que o código garante.
-- **Todo arquivo de teste em `tests/` começa com `#![cfg(test)]`.** Num crate fora da raiz do workspace, sem
-  isso, o clippy cobra dos helpers dele as regras de produção.
+- **Todo executável de teste em `tests/` começa com `#![cfg(test)]`.** Sem isso, num crate de `crates/`, o clippy
+  cobra dos helpers dele as regras de produção.
 - **Conversão numérica no caminho do áudio não vira `try_from`,** que acrescenta desvio ou panic. Use
   `#[expect]` e diga por que o valor cabe.
 - **Mexeu no `Cargo.lock`:** rode `mise run //core:deny`. Ele baixa a base de vulnerabilidades do RustSec e
