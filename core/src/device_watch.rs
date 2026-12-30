@@ -182,9 +182,9 @@ impl WatchState {
         .sum()
     }
 
-    /// O que o callback faz por endereço recebido. Exposto ao crate para os testes do engine
+    /// O que o callback faz por endereço recebido. Exposto para os testes do engine e da API
     /// simularem uma notificação sem hardware.
-    pub(crate) fn record(&self, what: Watched) {
+    pub fn record(&self, what: Watched) {
         self.generations[what.index()].fetch_add(1, Ordering::AcqRel);
         self.total.fetch_add(1, Ordering::AcqRel);
     }

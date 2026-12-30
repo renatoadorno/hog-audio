@@ -24,6 +24,10 @@ path = "../../tests/volume_latency.rs"
 name = "volume_notification"
 path = "../../tests/volume_notification.rs"
 
+[features]
+# Os helpers de teste que outro crate usa. Só se liga em `[dev-dependencies]`: o player não os leva.
+testing = []
+
 [dependencies]
 audio-domain = { path = "../audio-domain" }
 coreaudio-sys = "0.2.18"

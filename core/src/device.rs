@@ -774,16 +774,16 @@ impl HoggedDevice {
 
     /// Um device "retido" que nunca passou por `acquire`: soltá-lo não chama o HAL. Serve aos
     /// testes do engine que simulam a perda sem hardware.
-    #[cfg(test)]
-    pub(crate) fn with_baseline_for_test(baseline: Baseline) -> Self {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn with_baseline_for_test(baseline: Baseline) -> Self {
         let mut hogged = Self::new();
         hogged.baseline = Some(baseline);
         hogged
     }
 
     /// Como `with_baseline_for_test`, para o modo compartilhado.
-    #[cfg(test)]
-    pub(crate) fn with_shared_baseline_for_test(baseline: SharedBaseline) -> Self {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn with_shared_baseline_for_test(baseline: SharedBaseline) -> Self {
         let mut held = Self::new();
         held.shared = true;
         held.shared_baseline = Some(baseline);
@@ -1541,14 +1541,14 @@ impl Drop for HoggedDevice {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod testing {
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
     /// Todo teste de hardware da lib começa por aqui; os de `tests/` chamam direto
     /// `settled_default_output`. Depois que o teste anterior solta o hog, a saída padrão pode
     /// demorar a voltar ao device (até 7 ms, medido em 27/12/2026 com um monitor ligado); quem a
     /// lê nesse intervalo testa outro hardware, com outros rates. Garante só que ela parou de
     /// mudar, não qual device é.
-    pub(crate) fn wait_for_settled_output() {
+    pub fn wait_for_settled_output() {
         assert!(
             super::settled_default_output(None).is_some(),
             "a saída padrão não assentou"

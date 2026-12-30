@@ -98,7 +98,8 @@ pub struct DeviceReport {
 /// Origem de uma falha de `play`: transição inválida, problema da faixa/decodificador ou falha
 /// ao tomar/reconfigurar o hardware. A CLI achata as três em `String`, mas a fronteira uniffi
 /// usa a distinção para decidir se o auto-avanço deve marcar e pular uma faixa.
-pub(crate) enum PlayFailure {
+#[derive(Debug)]
+pub enum PlayFailure {
     State(String),
     Track(String),
     Device(String),
@@ -114,7 +115,8 @@ impl PlayFailure {
     }
 }
 
-pub(crate) enum LoadFailure {
+#[derive(Debug)]
+pub enum LoadFailure {
     Track(String),
     Device(String),
     /// O device retido se perdeu. A faixa pedida ficou carregada no lugar da anterior, sem
@@ -133,7 +135,7 @@ impl LoadFailure {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct QueueEntry {
+pub struct QueueEntry {
     pub id: u64,
     pub path: String,
     pub failure: Option<TrackFailure>,
@@ -491,7 +493,7 @@ impl Engine {
             .map_err(LoadFailure::into_message)
     }
 
-    pub(crate) fn load_classified(&self, path: &str) -> Result<LoadedTrack, LoadFailure> {
+    pub fn load_classified(&self, path: &str) -> Result<LoadedTrack, LoadFailure> {
         // Abrir o arquivo primeiro, antes de descartar o que estava carregado: se o caminho
         // for inválido, o player continua exatamente como estava.
         let opening = Instant::now();
@@ -598,7 +600,7 @@ impl Engine {
         self.lock().track.clone()
     }
 
-    pub(crate) fn append_tracks(&self, paths: Vec<String>) -> usize {
+    pub fn append_tracks(&self, paths: Vec<String>) -> usize {
         if paths.is_empty() {
             return 0;
         }
@@ -619,32 +621,32 @@ impl Engine {
         count
     }
 
-    pub(crate) fn queue_entries(&self) -> Vec<QueueEntry> {
+    pub fn queue_entries(&self) -> Vec<QueueEntry> {
         self.lock().queue.clone()
     }
 
     /// Nunca bloqueia, pelo mesmo motivo do `poll_finished`: a interface lê a fila na main
     /// thread, e um comando restaurando ou adquirindo o device segura o lock por segundos.
     /// `None` quer dizer "ocupado agora"; quem chama tenta de novo depois.
-    pub(crate) fn try_queue_entries(&self) -> Option<Vec<QueueEntry>> {
+    pub fn try_queue_entries(&self) -> Option<Vec<QueueEntry>> {
         self.try_lock().map(|inner| inner.queue.clone())
     }
 
-    pub(crate) fn queue_position(&self) -> (Option<usize>, usize) {
+    pub fn queue_position(&self) -> (Option<usize>, usize) {
         let inner = self.lock();
         (inner.current_index, inner.queue.len())
     }
 
-    pub(crate) fn queue_index_of(&self, id: u64) -> Option<usize> {
+    pub fn queue_index_of(&self, id: u64) -> Option<usize> {
         self.lock().queue.iter().position(|entry| entry.id == id)
     }
 
-    pub(crate) fn queue_path(&self, index: usize) -> Option<String> {
+    pub fn queue_path(&self, index: usize) -> Option<String> {
         self.lock().queue.get(index).map(|entry| entry.path.clone())
     }
 
     /// Depois de carregar a faixa de `index`.
-    pub(crate) fn set_current_index(&self, index: Option<usize>) {
+    pub fn set_current_index(&self, index: Option<usize>) {
         let mut inner = self.lock();
         inner.current_index = index;
         inner.loaded_entry = index
@@ -654,7 +656,7 @@ impl Engine {
     }
 
     /// A faixa que não carregou ou não partiu.
-    pub(crate) fn mark_unplayable(&self, index: usize, message: String) {
+    pub fn mark_unplayable(&self, index: usize, message: String) {
         let failure = Some(TrackFailure::Unplayable(message));
         let mut inner = self.lock();
         let Some(entry) = inner.queue.get_mut(index) else {
@@ -669,7 +671,7 @@ impl Engine {
 
     /// A faixa que não tocava carregou. A que acabou antes da hora segue marcada: quem apaga essa marca é
     /// a partida.
-    pub(crate) fn clear_unplayable_mark(&self, index: usize) {
+    pub fn clear_unplayable_mark(&self, index: usize) {
         let mut inner = self.lock();
         let Some(entry) = inner.queue.get_mut(index) else {
             return;
@@ -681,7 +683,7 @@ impl Engine {
     }
 
     /// As que o auto-avanço pula.
-    pub(crate) fn unplayable_tracks(&self) -> Vec<bool> {
+    pub fn unplayable_tracks(&self) -> Vec<bool> {
         let mut unplayable = Vec::new();
         for entry in &self.lock().queue {
             unplayable.push(entry.failure.as_ref().is_some_and(TrackFailure::is_skipped));
@@ -689,7 +691,7 @@ impl Engine {
         unplayable
     }
 
-    pub(crate) fn remove_queue_entry(&self, index: usize) -> Result<(bool, Option<usize>), String> {
+    pub fn remove_queue_entry(&self, index: usize) -> Result<(bool, Option<usize>), String> {
         let mut inner = self.lock();
         if index >= inner.queue.len() {
             return Err("índice da fila fora do intervalo".to_string());
@@ -704,7 +706,7 @@ impl Engine {
         Ok((removed_current && reload, current))
     }
 
-    pub(crate) fn clear_queue_entries(&self) {
+    pub fn clear_queue_entries(&self) {
         let mut inner = self.lock();
         if inner.queue.is_empty() && inner.current_index.is_none() {
             return;
@@ -715,8 +717,8 @@ impl Engine {
         self.status.bump_queue_version();
     }
 
-    #[cfg(test)]
-    pub(crate) fn force_finished_for_test(&self) {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn force_finished_for_test(&self) {
         if let Some(playback) = self.lock().playback.as_ref() {
             playback
                 .finished
@@ -727,7 +729,7 @@ impl Engine {
 
     /// Põe o engine num estado que retém um device, sem hardware: o `HoggedDevice` nunca passou
     /// por `acquire`, então soltá-lo não chama o HAL.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn hold_for_test(
         &self,
         state: PlayerState,
@@ -769,8 +771,8 @@ impl Engine {
         self.lock().hogged.is_some()
     }
 
-    #[cfg(test)]
-    pub(crate) fn loaded_path_for_test(&self) -> Option<String> {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn loaded_path_for_test(&self) -> Option<String> {
         self.lock().path.clone()
     }
 
@@ -1062,8 +1064,8 @@ impl Engine {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn current_device_id_for_test(&self) -> Option<u32> {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn current_device_id_for_test(&self) -> Option<u32> {
         self.lock().device.as_ref().map(|device| device.id)
     }
 
@@ -1074,7 +1076,7 @@ impl Engine {
     /// Mesma lógica de `play`, mas preserva se a falha veio da transição de estado ou do
     /// hardware — ver o comentário em `PlayFailure` para o porquê de existir separado de
     /// `play`.
-    pub(crate) fn play_classified(&self) -> Result<(), PlayFailure> {
+    pub fn play_classified(&self) -> Result<(), PlayFailure> {
         let mut inner = self.lock();
         let target = next_state(inner.state, Command::Play)
             .map_err(|e| PlayFailure::State(e.message.to_string()))?;
@@ -2479,20 +2481,32 @@ fn ceiling_not_applied(hogged: &HoggedDevice, current: f32, error: &str) -> Volu
 }
 
 /// Apoio aos testes que simulam a perda do device sem hardware.
-#[cfg(test)]
-pub(crate) mod testing {
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
     #![expect(
         clippy::cast_possible_truncation,
         reason = "as contagens destes testes são pequenas"
     )]
+    #![expect(
+        clippy::expect_used,
+        reason = "é apoio a teste, que tem de reprovar; o clippy só o reconhece sob `cfg(test)` sozinho"
+    )]
 
-    use super::*;
+    use super::{
+        Arc, AudioObjectID, AudioSource, AudioStreamBasicDescription, DeviceProbe, Engine,
+        HoggedDevice, LiveSignals, Mutex, OutputDevice, OutputMode, Playback, PlayerState,
+        WatchState, Watched, format,
+    };
 
     type Action = Box<dyn Fn() + Send>;
 
     /// Sinais ao vivo que o teste controla, contando as leituras.
     #[derive(Clone)]
-    pub(crate) struct FakeProbe {
+    #[expect(
+        missing_debug_implementations,
+        reason = "guarda uma closure, que não implementa `Debug`"
+    )]
+    pub struct FakeProbe {
         signals: Arc<Mutex<LiveSignals>>,
         signal_reads: Arc<std::sync::atomic::AtomicUsize>,
         volume: Arc<Mutex<(Option<f32>, Option<bool>)>>,
@@ -2510,11 +2524,11 @@ pub(crate) mod testing {
     }
 
     /// O id do device retido nos testes: o de um `HoggedDevice` que nunca passou por aquisição.
-    pub(crate) const TEST_DEVICE: AudioObjectID = coreaudio_sys::kAudioObjectUnknown;
+    pub const TEST_DEVICE: AudioObjectID = coreaudio_sys::kAudioObjectUnknown;
 
     /// Uma saída sem formato atual legível: a negociação do compartilhado a recusa antes de
     /// qualquer chamada ao HAL.
-    pub(crate) fn test_output(id: AudioObjectID, name: &str) -> OutputDevice {
+    pub fn test_output(id: AudioObjectID, name: &str) -> OutputDevice {
         OutputDevice {
             id,
             stream_id: coreaudio_sys::kAudioObjectUnknown,
@@ -2530,45 +2544,45 @@ pub(crate) mod testing {
     }
 
     impl FakeProbe {
-        pub(crate) fn set_default_output(&self, output: Option<OutputDevice>) {
+        pub fn set_default_output(&self, output: Option<OutputDevice>) {
             *self.default_output.lock().expect("sonda") = output;
         }
 
         /// O que o listener da saída padrão faria.
-        pub(crate) fn notify_default_output(&self) {
+        pub fn notify_default_output(&self) {
             self.output_watch.record(Watched::DefaultOutput);
         }
 
-        pub(crate) fn signals_on_output_read(&self, signals: LiveSignals) {
+        pub fn signals_on_output_read(&self, signals: LiveSignals) {
             *self.signals_on_output_read.lock().expect("sonda") = Some(signals);
         }
 
-        pub(crate) fn when_signals_are_read(&self, action: impl Fn() + Send + 'static) {
+        pub fn when_signals_are_read(&self, action: impl Fn() + Send + 'static) {
             *self.on_signals_read.lock().expect("sonda") = Some(Box::new(action));
         }
 
-        pub(crate) fn default_output_reads(&self) -> usize {
+        pub fn default_output_reads(&self) -> usize {
             self.default_output_reads
                 .load(std::sync::atomic::Ordering::SeqCst)
         }
 
-        pub(crate) fn awaited_return(&self) -> Option<AudioObjectID> {
+        pub fn awaited_return(&self) -> Option<AudioObjectID> {
             *self.awaited_return.lock().expect("sonda")
         }
 
-        pub(crate) fn set_signals(&self, signals: LiveSignals) {
+        pub fn set_signals(&self, signals: LiveSignals) {
             *self.signals.lock().expect("sonda") = signals;
         }
 
-        pub(crate) fn signal_reads(&self) -> usize {
+        pub fn signal_reads(&self) -> usize {
             self.signal_reads.load(std::sync::atomic::Ordering::SeqCst)
         }
 
-        pub(crate) fn set_volume(&self, scalar: Option<f32>, muted: Option<bool>) {
+        pub fn set_volume(&self, scalar: Option<f32>, muted: Option<bool>) {
             *self.volume.lock().expect("sonda") = (scalar, muted);
         }
 
-        pub(crate) fn volume_reads(&self) -> usize {
+        pub fn volume_reads(&self) -> usize {
             self.volume_reads.load(std::sync::atomic::Ordering::SeqCst)
         }
     }
@@ -2604,9 +2618,9 @@ pub(crate) mod testing {
         }
     }
 
-    pub(crate) const TEST_PID: i32 = 4242;
+    pub const TEST_PID: i32 = 4242;
 
-    pub(crate) fn test_format() -> crate::recovery::PhysicalFormat {
+    pub fn test_format() -> crate::recovery::PhysicalFormat {
         crate::recovery::PhysicalFormat {
             sample_rate: 44_100.0,
             format_id: coreaudio_sys::kAudioFormatLinearPCM,
@@ -2617,7 +2631,7 @@ pub(crate) mod testing {
         }
     }
 
-    pub(crate) fn healthy_signals() -> LiveSignals {
+    pub fn healthy_signals() -> LiveSignals {
         LiveSignals {
             alive: Some(true),
             hog_owner: Some(TEST_PID),
@@ -2626,7 +2640,7 @@ pub(crate) mod testing {
         }
     }
 
-    pub(crate) fn dead_device_signals() -> LiveSignals {
+    pub fn dead_device_signals() -> LiveSignals {
         LiveSignals {
             alive: Some(false),
             ..healthy_signals()
@@ -2634,13 +2648,13 @@ pub(crate) mod testing {
     }
 
     /// Um engine que retém um device de mentira, com a sonda e os listeners na mão do teste.
-    pub(crate) fn engine_holding(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
+    pub fn engine_holding(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
         engine_holding_with_track(state, &crate::fixtures::path("t44_16.flac"))
     }
 
     /// Uma sonda que começa com estes sinais, com o volume em 50%, sem mudo, e com a saída
     /// padrão no device retido.
-    pub(crate) fn fake_probe(signals: LiveSignals) -> FakeProbe {
+    pub fn fake_probe(signals: LiveSignals) -> FakeProbe {
         FakeProbe {
             signals: Arc::new(Mutex::new(signals)),
             signal_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
@@ -2655,10 +2669,10 @@ pub(crate) mod testing {
         }
     }
 
-    pub(crate) const ORIGIN: u64 = 10_000;
-    pub(crate) const DELIVERED: u64 = 4_410;
+    pub const ORIGIN: u64 = 10_000;
+    pub const DELIVERED: u64 = 4_410;
 
-    pub(crate) fn shared_signals() -> LiveSignals {
+    pub fn shared_signals() -> LiveSignals {
         LiveSignals {
             hog_owner: Some(-1),
             ..healthy_signals()
@@ -2667,7 +2681,7 @@ pub(crate) mod testing {
 
     /// Um engine tocando no compartilhado, com o ring tendo entregado `DELIVERED` frames a
     /// partir de `ORIGIN`.
-    pub(crate) fn shared_engine(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
+    pub fn shared_engine(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
         let probe = fake_probe(shared_signals());
         let engine = Engine::with_probe(Box::new(probe.clone()));
         let watch = Arc::new(WatchState::new());
@@ -2687,13 +2701,13 @@ pub(crate) mod testing {
     }
 
     /// O mesmo, segurando o hog no exclusivo.
-    pub(crate) fn exclusive_engine(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
+    pub fn exclusive_engine(state: PlayerState) -> (Engine, FakeProbe, Arc<WatchState>) {
         let (engine, probe, watch) = engine_holding(state);
         engine.hold_position_for_test(OutputMode::Exclusive);
         (engine, probe, watch)
     }
 
-    pub(crate) fn published_position(engine: &Engine) -> f64 {
+    pub fn published_position(engine: &Engine) -> f64 {
         engine.status().elapsed_seconds() * 44_100.0
     }
 
@@ -2740,7 +2754,7 @@ pub(crate) mod testing {
         }
     }
 
-    pub(crate) fn engine_holding_with_track(
+    pub fn engine_holding_with_track(
         state: PlayerState,
         path: &str,
     ) -> (Engine, FakeProbe, Arc<WatchState>) {
