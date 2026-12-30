@@ -23,7 +23,8 @@ const BLOCK: usize = 1024;
 const AMPLITUDE: f32 = 0.5;
 
 fn golden() -> Curve {
-    let text = std::fs::read_to_string("../assets/curves/golden.curve").expect("curva versionada");
+    let text =
+        std::fs::read_to_string("../../../assets/curves/golden.curve").expect("curva versionada");
     parse(&text).expect("deveria parsear").normalized()
 }
 

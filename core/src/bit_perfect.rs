@@ -607,7 +607,17 @@ mod tests {
                 }
             }
         }
-        check(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+        // Em todos os crates, e não só neste: quem fala com o ouvinte são os outros.
+        let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut folders = vec![core.join("src")];
+        for entry in std::fs::read_dir(core.join("crates")).expect("a pasta dos crates") {
+            folders.push(entry.expect("o crate").path().join("src"));
+        }
+        folders.retain(|folder| folder.is_dir());
+        assert!(!folders.is_empty(), "nenhum código para conferir");
+        for folder in &folders {
+            check(folder);
+        }
     }
 
     /// Quem lê a tela ou o terminal não pode confundir as três respostas.

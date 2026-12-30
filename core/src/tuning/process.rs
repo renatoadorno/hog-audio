@@ -231,8 +231,8 @@ mod tests {
     }
 
     fn golden() -> Fir {
-        let text =
-            std::fs::read_to_string("../assets/curves/golden.curve").expect("curva versionada");
+        let text = std::fs::read_to_string("../../../assets/curves/golden.curve")
+            .expect("curva versionada");
         let curve = parse(&text).expect("deveria parsear").normalized();
         design(&curve, 96000.0, DEFAULT_TAPS).expect("desenho")
     }
