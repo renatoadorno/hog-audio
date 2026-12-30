@@ -523,9 +523,11 @@ mod tests {
     /// callback, e é entre a leitura do ring e o fim dele que a produtora tem de cair.
     #[test]
     fn o_fim_nao_aparece_com_musica_ainda_no_ring() {
-        const ROUNDS: usize = 60;
-        const LAST_BLOCK: usize = 64;
-        const ASKED: usize = 64 << 10;
+        // O Miri interpreta cada instrução, e não precisa do pedido grande: ele escolhe a ordem das threads
+        // e entrega valores velhos a quem lê sem barreira.
+        const ROUNDS: usize = if cfg!(miri) { 4 } else { 60 };
+        const LAST_BLOCK: usize = if cfg!(miri) { 8 } else { 64 };
+        const ASKED: usize = if cfg!(miri) { 16 } else { 64 << 10 };
         for non_interleaved in [false, true] {
             for round in 0..ROUNDS {
                 let status = Arc::new(SharedStatus::new());
