@@ -321,6 +321,28 @@ fn o_callback_que_muda_durante_o_pre_buffer_e_recusado() {
     assert_eq!(hal::settings(), before);
 }
 
+/// Sem o hog, outro som pode entrar no meio da faixa, e o veredito só saberia disso no primeiro poll.
+#[test]
+fn o_device_que_deixa_de_ser_do_player_durante_a_partida_e_recusado() {
+    let track = track_96_24();
+    let cases: [(fn(), &str); 2] = [
+        (hal::take_by_other_app, "em uso exclusivo por"),
+        (hal::lose_hog, "o device saiu do modo exclusivo"),
+    ];
+    for (lose, reason) in cases {
+        let rig = Rig::with(dac());
+        rig.engine.load(track.path()).expect("deveria carregar");
+        hal::when_volume_is_checked(lose);
+
+        let error = rig.engine.play().expect_err("o device não é mais nosso");
+
+        assert!(error.contains(reason), "{error}");
+        assert!(!hal::writes().contains(&Write::Start));
+        assert_eq!(rig.engine.status().verdict(), None);
+        assert!(!rig.engine.status().hog_held());
+    }
+}
+
 /// Um DAC de 16 bits que o player leva a 24 bits não misturáveis: o callback tem de ir junto com o físico.
 fn dac_with_direct_24_bits() -> Device {
     let layouts = [

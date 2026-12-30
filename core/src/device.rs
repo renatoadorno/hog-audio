@@ -113,6 +113,18 @@ fn hog_busy_message(owner: pid_t, app: Option<&str>) -> String {
     )
 }
 
+/// Confere que o hog é deste processo. `unowned` é a causa quando não é de ninguém.
+fn confirm_hog(device: AudioObjectID, unowned: &str) -> Result<(), String> {
+    let owner = hog_owner(device).unwrap_or(-1);
+    if owner == std::process::id().cast_signed() {
+        Ok(())
+    } else if owner > 0 {
+        Err(hog_busy_message(owner, process_name(owner).as_deref()))
+    } else {
+        Err(unowned.to_string())
+    }
+}
+
 /// Quanto uma escrita de volume feita logo depois de reconfigurar o formato precisa esperar
 /// antes de ser conferida. Ver `write_volume_confirmed`.
 const VOLUME_SETTLE: Duration = Duration::from_millis(30);
@@ -841,14 +853,7 @@ impl HoggedDevice {
 
         // O set pode devolver sucesso sem que o device seja nosso. Nesse caso nada aqui é nosso
         // para restaurar, nem o hog: soltá-lo poderia soltar o de outro app.
-        let owner = hog_owner(self.device_id).unwrap_or(-1);
-        if owner != me {
-            return Err(if owner > 0 {
-                hog_busy_message(owner, process_name(owner).as_deref())
-            } else {
-                "o device não confirmou o modo exclusivo".to_string()
-            });
-        }
+        confirm_hog(self.device_id, "o device não confirmou o modo exclusivo")?;
         self.hogged = true;
         self.saved_formats = true;
 
@@ -924,10 +929,14 @@ impl HoggedDevice {
         Ok((nominal_rate, physical))
     }
 
-    /// A última conferência do modo exclusivo, com o volume já no lugar e antes de `start`: o device recebe
-    /// a faixa sem perda, e o callback ainda pede o formato em que o som foi preparado. O `noErr` das
-    /// escritas não garante nenhum dos dois, e um device lento pode mudar depois da aquisição.
+    /// A última conferência do modo exclusivo, com o volume já no lugar e antes de `start`: o device ainda é
+    /// do player, recebe a faixa sem perda, e o callback pede o formato em que o som foi preparado. O `noErr`
+    /// das escritas não garante nada disso, e um device lento pode mudar depois da aquisição.
     pub fn confirm_assumed(&mut self, file: &FileFormat) -> Result<(), String> {
+        confirm_hog(
+            self.device_id,
+            "o device saiu do modo exclusivo durante a partida; tente de novo",
+        )?;
         let (nominal_rate, physical) = self.record_baseline()?;
         let callback = property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL);
         let callback = get_property::<AudioStreamBasicDescription>(self.stream_id, &callback)

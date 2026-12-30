@@ -149,6 +149,18 @@ pub(crate) fn when_volume_is_checked(action: impl FnOnce() + Send + 'static) {
     world.on_volume_check = Some(Box::new(action));
 }
 
+/// O device do ouvinte deixa de ter dono, como num reinício do `coreaudiod`.
+pub(crate) fn lose_hog() {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    let device = &mut world.devices[0];
+    let settings = Settings {
+        hogged: false,
+        ..device.settled()
+    };
+    device.adjust_by_hand(settings);
+}
+
 /// O device do ouvinte passa a entregar ao callback neste formato.
 pub(crate) fn change_callback_format(format: Format) {
     let mut guard = world();
