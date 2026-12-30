@@ -138,7 +138,7 @@ volume é o que o veredito mais aprova: um toque no slider não pode impedi-lo d
 - **O `--volume` da CLI continua sendo garantia:** se o device não o cumpre, a faixa não toca.
 - **O pedido que não chegou ao device fica à espera,** porque ele estava sob suspeita ou não respondeu na hora.
   - Se o device continua com o player e diz o volume, o pedido é descartado, e a tela volta ao volume dele. O poll o
-    relê até lá.
+    relê até lá, salvo no compartilhado com o rate trocado por fora, em que o pedido espera o Play.
   - Se a faixa parte ou retoma antes disso, vale o mais baixo entre o do slider e o do device. Sem ler o do device, a
     retomada é recusada, e o pedido continua à espera.
   - Se alguém mexe no volume por fora depois, vale o de fora.
@@ -217,8 +217,8 @@ provaria. Num DAC externo, o que ele faz depois de receber as amostras também n
 - **Com o volume falhando, estas também põem.** Só o device simulado as mostrou:
   - A partida é recusada por volume perdido, e o ouvinte escolhe a faixa de novo ou troca o modo: ela sai no volume do
     device, sem teto. Se o volume sumiu ou virou só leitura, nem o pedido vale.
-  - O volume se perde, e o player recusa a troca de modo com a faixa tocando, ou a retomada no compartilhado com o rate
-    trocado: a recusa já soltou o device, e o Play seguinte sai no volume dele.
+  - O volume some ou vira só leitura, e o player recusa a troca de modo com a faixa tocando, ou a retomada no
+    compartilhado com o rate trocado: a recusa já soltou o device, e o Play seguinte sai no volume dele.
   - O teto segura 50%, o volume não se lê na soltura e volta, e o modo vai para o compartilhado: sai nos 90% do Mac.
   - Na pausa, com um pedido à espera, o volume deixa de se ler e de se ajustar: o Play retoma no do device.
   - Na pausa, com um pedido à espera, o volume deixa de responder na escrita: o segundo Play retoma no do device.
