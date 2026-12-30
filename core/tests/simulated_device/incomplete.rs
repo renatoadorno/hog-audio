@@ -1,12 +1,18 @@
 //! A faixa que acaba antes da hora: o que saiu saiu certo, e o ouvinte fica sabendo do resto.
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
 use hog_audio::api::AudioPlayer;
 use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, CurvePoint};
 
 use crate::device::{Device, Sample};
-use crate::mac::{Rig, SimulatedMac, assert_same, wait_for_full_ring, without_silence};
+use crate::hal;
+use crate::mac::{
+    Rig, SimulatedMac, assert_same, assert_whole, wait_for_full_ring, without_silence,
+};
 use crate::track::{Container, Spec, Track};
 
 /// Maior que o ring: o dano ainda está por ler quando a música começa.
@@ -109,19 +115,135 @@ fn faixa_inteira_que_comecou_no_meio_nao_avisa() {
     assert_eq!(rig.engine.early_end(), None);
 }
 
-/// Pular a faixa no meio também a deixa incompleta, e isso não é problema nenhum.
+/// Pular a faixa no meio também a deixa incompleta, e isso não é problema nenhum. O texto do aviso some na
+/// partida seguinte; quem mostra que ele nunca saiu é a sequência.
 #[test]
 fn faixa_interrompida_pelo_ouvinte_nao_avisa() {
     let long = Track::noise(Spec::stereo24(44_100, LONGER_THAN_THE_RING));
     let short = Track::noise(Spec::stereo24(44_100, 2));
-    let rig = Rig::with(Device::headphones());
-    rig.play(&long);
-    rig.mac.listen(3);
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![long.path().to_string(), short.path().to_string()]);
+    player.play().expect("deveria tocar");
+    mac.listen(3);
 
-    rig.play(&short);
-    rig.listen_to_end();
+    player.next_track().expect("deveria pular");
+    mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
 
-    assert_eq!(rig.engine.status().problem(), None);
+    assert_eq!(player.last_problem(), None);
+    assert_eq!(player.snapshot().problem_seq, 0);
+    assert_eq!(marks(&player), [None, None]);
+}
+
+/// O primeiro byte de áudio de um FLAC, depois dos blocos de metadados.
+fn first_flac_frame(bytes: &[u8]) -> usize {
+    const MAGIC: usize = 4;
+    const BLOCK_HEADER: usize = 4;
+    const LAST_BLOCK: u8 = 0x80;
+    let mut at = MAGIC;
+    loop {
+        let size = u32::from_be_bytes([0, bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+        let last = bytes[at] & LAST_BLOCK != 0;
+        at += BLOCK_HEADER + size as usize;
+        if last {
+            return at;
+        }
+    }
+}
+
+/// Dentro do primeiro ou do último bloco, e não no cabeçalho nem no enchimento dele.
+const INSIDE_A_BLOCK: usize = 50;
+
+/// As pontas são os casos extremos: no começo não sai música nenhuma, e no fim falta um bloco só. O
+/// decodificador do FLAC diz apenas que a faixa acabou.
+#[test]
+fn flac_danificado_no_primeiro_bloco_ou_no_ultimo_avisa_e_a_fila_segue() {
+    let first: fn(&mut Vec<u8>, usize) = |bytes, _| {
+        let at = first_flac_frame(bytes) + INSIDE_A_BLOCK;
+        bytes[at] ^= 0x10;
+    };
+    let last: fn(&mut Vec<u8>, usize) = |bytes, _| {
+        let at = bytes.len() - INSIDE_A_BLOCK;
+        bytes[at] ^= 0x10;
+    };
+    for (damage, sounds) in [(first, false), (last, true)] {
+        let damaged = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Flac);
+        damaged.damage_file(0.0, damage);
+        let mac = SimulatedMac::with(Device::headphones());
+        warns_and_moves_on(&mac, &damaged, sounds, "a menos");
+    }
+}
+
+/// O mesmo, com a leitura que falha: o arquivo encolhe depois de aberto, como num disco que se solta.
+#[test]
+fn leitura_que_falha_na_primeira_vez_ou_na_ultima_avisa_e_a_fila_segue() {
+    let first: fn(&mut Vec<u8>, usize) = |bytes, _| {
+        let audio = bytes.windows(4).position(|name| name == b"mdat");
+        bytes.truncate(audio.expect("o M4A tem um mdat") + INSIDE_A_BLOCK);
+    };
+    let last: fn(&mut Vec<u8>, usize) = |bytes, _| {
+        bytes.truncate(bytes.len() - INSIDE_A_BLOCK);
+    };
+    for (damage, sounds) in [(first, false), (last, true)] {
+        let damaged = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Alac);
+        let damaged = Arc::new(damaged);
+        let mac = SimulatedMac::with(Device::headphones());
+        let opened = Arc::clone(&damaged);
+        hal::when_hog_is_taken(move || opened.damage_file(0.0, damage));
+        warns_and_moves_on(&mac, &damaged, sounds, "o decodificador falhou");
+    }
+}
+
+fn warns_and_moves_on(mac: &SimulatedMac, damaged: &Track, sounds: bool, reason: &str) {
+    let good = Track::noise(Spec::stereo24(44_100, 2));
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![damaged.path().to_string(), good.path().to_string()]);
+    player.play().expect("a partida não vê o dano");
+    mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+
+    let music = damaged.in_stereo(Sample::Float32);
+    let sound = without_silence(&mac.heard(), Sample::Float32);
+    assert_eq!(!sound.is_empty(), sounds);
+    assert!(sound.len() < music.len(), "o dano não chegou à música");
+    assert_same(&sound, &music[..sound.len()]);
+    let problem = player.last_problem().expect("deveria avisar");
+    assert!(problem.contains(reason), "{problem}");
+    assert_eq!(marks(&player), [Some(problem), None]);
+
+    let start = mac.heard().len();
+    player.advance().expect("deveria seguir para a próxima");
+    mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+    assert_whole(&mac.heard()[start..], &good.in_stereo(Sample::Float32));
+}
+
+/// Quem vê o fim da produtora já tem de ver o aviso: é assim que o `--dump` escolhe o código de saída. O
+/// intervalo entre os dois é curto, e por isso são várias rodadas.
+#[test]
+fn quando_a_produtora_acaba_o_aviso_ja_existe() {
+    const ROUNDS: usize = 10;
+    let track = Track::noise(Spec::stereo24(44_100, 80)).stored_as(Container::Flac);
+    track.damage_file(0.9, FLIP_A_BIT);
+    for round in 0..ROUNDS {
+        let rig = Rig::with(Device::headphones());
+        rig.engine.load(track.path()).expect("deveria carregar");
+        let (playback, _) = rig.engine.start_offline().expect("deveria partir");
+        assert!(!playback.producer_done.load(Ordering::Acquire), "acabou já");
+
+        let mut discarded = vec![0; 1 << 16];
+        while !playback.producer_done.load(Ordering::Acquire) {
+            playback.ring.read(&mut discarded);
+        }
+
+        assert!(playback.early_end.get().is_some(), "rodada {round}");
+    }
+}
+
+fn marks(player: &AudioPlayer) -> Vec<Option<String>> {
+    let mut marks = Vec::new();
+    for item in player.queue_items() {
+        marks.push(item.failure);
+    }
+    marks
 }
 
 #[test]
@@ -193,7 +315,7 @@ fn tocar_de_novo_do_inicio_apaga_a_marca() {
 /// Retomar não toca o começo de novo, e a marca que a faixa ganhou durante a pausa fica.
 #[test]
 fn retomar_da_pausa_nao_apaga_a_marca() {
-    let track = Track::noise(Spec::stereo24(44_100, 5));
+    let track = Track::noise(Spec::stereo24(44_100, 40));
     let whole = track.stored_as(Container::Wav);
     let mac = SimulatedMac::with(Device::headphones());
     let player = AudioPlayer::new();
@@ -234,13 +356,6 @@ fn na_fila_a_faixa_danificada_fica_marcada_e_a_proxima_comeca() {
     mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
     let ended = player.snapshot();
     let problem = player.last_problem().expect("deveria avisar");
-    let marks = |player: &AudioPlayer| {
-        let mut marks = Vec::new();
-        for item in player.queue_items() {
-            marks.push(item.failure);
-        }
-        marks
-    };
     assert_eq!(marks(&player), [Some(problem.clone()), None]);
     assert!(problem.contains(damaged.file_name()), "{problem}");
 

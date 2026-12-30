@@ -128,6 +128,29 @@ fn a_pausa_tem_teto_e_nao_segura_a_tela() {
     );
 }
 
+/// O device parou de pedir, e a pausa desistiu no prazo. Quando ele volta, a música continua do frame
+/// seguinte, e não em silêncio.
+#[test]
+fn a_pausa_que_desistiu_no_prazo_ainda_retoma() {
+    let track = Track::noise(Spec::stereo24(96_000, 5));
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let rig = Rig::with(Device::headphones());
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.mac.listen(20);
+
+        // Sem `listen_during`: ninguém chama o callback enquanto a pausa espera.
+        rig.engine.pause().expect("deveria pausar");
+        assert!(hal::running_callback().is_none(), "o device para");
+        rig.engine.play().expect("deveria retomar");
+        rig.listen_to_end();
+
+        assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+    }
+}
+
 /// O device que não diz quanto guarda recebe uma folga fixa.
 #[test]
 fn sem_ler_a_latencia_o_player_espera_com_folga() {
@@ -231,6 +254,35 @@ fn trocar_de_faixa_tocando_comeca_a_nova_do_primeiro_frame() {
     let (before, after) = heard.split_at(50 * BLOCK as usize * FLOAT_FRAME);
     assert_same(before, &first.in_stereo(Sample::Float32)[..before.len()]);
     assert_whole(after, &second.in_stereo(Sample::Float32));
+}
+
+/// Pausar, escolher outra faixa e apertar Play: nada do que restou da primeira pode sair.
+#[test]
+fn trocar_de_faixa_na_pausa_toca_a_nova_inteira() {
+    let first = Track::noise(Spec::stereo24(44_100, 40));
+    let second = Track::noise(Spec::stereo24(96_000, 5));
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let rig = Rig::with(Device::headphones());
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&first);
+        rig.mac.listen(20);
+        rig.pause();
+        // Quantos blocos da primeira saíram depende de quando a thread da pausa ganhou um núcleo.
+        let before = rig.mac.heard();
+        let mut music = without_silence(&before, Sample::Float32);
+        assert_same(&music, &first.in_stereo(Sample::Float32)[..music.len()]);
+
+        rig.play(&second);
+        assert_eq!(hal::settings().rate, 96_000.0);
+        rig.listen_to_end();
+
+        let new = second.in_stereo(Sample::Float32);
+        assert_whole(&rig.mac.heard()[before.len()..], &new);
+        music.extend(new);
+        assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
+    }
 }
 
 /// O caminho do app: a fila avança sozinha quando a faixa acaba.

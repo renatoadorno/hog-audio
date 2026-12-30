@@ -463,6 +463,27 @@ mod tests {
         assert_eq!(playback.ring.consumed(), 0, "a música não se perde");
     }
 
+    /// O pedido que não cabe também empurra a música para fora do device, com o silêncio dele. Sem entrar
+    /// na conta, a faixa demoraria mais para acabar.
+    #[test]
+    fn o_silencio_do_pedido_que_nao_cabe_conta_para_o_fim() {
+        const IN_FLIGHT: u64 = 20;
+        let status = Arc::new(SharedStatus::new());
+        let client = client_format(4, 2);
+        let playback = Playback::new(64, &client, true, IN_FLIGHT, Arc::clone(&status));
+        playback.producer_done.store(true, Ordering::Release);
+
+        let mut left = vec![0xFFu8; 40]; // 20 frames, 80 bytes intercalados
+        let mut right = vec![0xFFu8; 40];
+        let mut list = SyntheticBufferList::new(&[buffer(&mut left), buffer(&mut right)]);
+        call_io_proc(&playback, list.as_mut_ptr());
+        assert!(!playback.finished.load(Ordering::Acquire));
+
+        ask_four_frames(&playback);
+
+        assert!(playback.finished.load(Ordering::Acquire));
+    }
+
     #[test]
     fn ramo_intercalado_marca_fim_sem_contar_underrun_quando_produtora_terminou() {
         let status = Arc::new(SharedStatus::new());

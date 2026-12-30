@@ -61,6 +61,7 @@ struct World {
     devices: Vec<Device>,
     callbacks: Vec<Callback>,
     writes: Vec<Write>,
+    on_hog: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl World {
@@ -103,7 +104,16 @@ pub(crate) fn install(devices: Vec<Device>) {
         devices,
         callbacks: Vec::new(),
         writes: Vec::new(),
+        on_hog: None,
     });
+}
+
+/// Corre `action` quando o player tomar o device: o arquivo da faixa já está aberto, e ninguém leu
+/// música dele ainda.
+pub(crate) fn when_hog_is_taken(action: impl FnOnce() + Send + 'static) {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    world.on_hog = Some(Box::new(action));
 }
 
 /// Sem um Mac instalado, toda chamada ao HAL é recusada.
@@ -233,6 +243,12 @@ fn write(object: AudioObjectID, request: &Request) -> Result<(), OSStatus> {
     };
     let result = device.write(request);
     world.writes.push(logged);
+    if logged == Write::TakeHog
+        && let Some(action) = world.on_hog.take()
+    {
+        drop(guard);
+        action();
+    }
     result
 }
 
@@ -287,6 +303,7 @@ fn change_callbacks(
         devices,
         callbacks,
         writes,
+        ..
     }) = guard.as_mut()
     else {
         return BAD_OBJECT;
