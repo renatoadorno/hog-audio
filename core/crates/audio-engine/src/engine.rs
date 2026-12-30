@@ -211,8 +211,7 @@ struct EngineInner {
     /// Os devices que não disseram o dono na volta e podem ainda ser do player.
     owner_unknown: Vec<HoggedDevice>,
     playback: Option<Arc<Playback>>,
-    producer: Option<JoinHandle<()>>,
-    stop_producer: Arc<AtomicBool>,
+    producer: Option<Producer>,
     volume: Option<RequestedVolume>,
     /// O volume que se ouvia no exclusivo, um por device, quando soltá-lo devolveu um mais alto: era o teto que o
     /// segurava.
@@ -349,7 +348,6 @@ impl Engine {
                 owner_unknown: Vec::new(),
                 playback: None,
                 producer: None,
-                stop_producer: Arc::new(AtomicBool::new(false)),
                 volume: None,
                 held_by_ceiling: Vec::new(),
                 tuning: None,
@@ -1611,7 +1609,7 @@ impl Engine {
         };
 
         let stop = Arc::new(AtomicBool::new(false));
-        let producer = {
+        let thread = {
             let playback = Arc::clone(&playback);
             let stop = Arc::clone(&stop);
             let status = Arc::clone(&self.status);
@@ -1641,6 +1639,7 @@ impl Engine {
                 playback.mark_producer_done();
             })
         };
+        let producer = Producer { stop, thread };
 
         // Deixa o buffer encher antes de abrir o fluxo, para o começo não sair picotado.
         let prefilling = Instant::now();
@@ -1672,12 +1671,7 @@ impl Engine {
         let outcome = match confirmed {
             Ok(outcome) => outcome,
             Err(error) => {
-                stop.store(true, std::sync::atomic::Ordering::Relaxed);
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "um pânico da produtora não muda o erro que já vai ser devolvido"
-                )]
-                let _ = producer.join();
+                producer.stop();
                 return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         };
@@ -1691,15 +1685,7 @@ impl Engine {
             let started = hogged.start(Arc::clone(&playback));
             self.timings.record(Phase::Start, starting);
             if let Err(error) = started {
-                // A produtora e o pré-buffer já rodaram; sem isto, ninguém mais teria a flag
-                // `stop` para sinalizar parada, e a thread giraria para sempre enchendo um
-                // ring buffer que nenhum consumidor vai esvaziar.
-                stop.store(true, std::sync::atomic::Ordering::Relaxed);
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "um pânico da produtora não muda o erro que já vai ser devolvido"
-                )]
-                let _ = producer.join();
+                producer.stop();
                 return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         }
@@ -1746,7 +1732,6 @@ impl Engine {
         inner.hogged = Some(hogged);
         inner.playback = Some(playback);
         inner.producer = Some(producer);
-        inner.stop_producer = stop;
         (inner.watch_seen, inner.volume_seen) = seen_generations.unwrap_or_default();
         inner.watch = watch;
         inner.watchdog = None;
@@ -1799,15 +1784,8 @@ impl Engine {
         if let Some(hogged) = inner.hogged.as_mut() {
             hogged.stop();
         }
-        inner
-            .stop_producer
-            .store(true, std::sync::atomic::Ordering::Relaxed);
         if let Some(producer) = inner.producer.take() {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "um pânico da produtora não pode impedir a soltura do device"
-            )]
-            let _ = producer.join();
+            producer.stop();
         }
         // A última chance de ver uma mudança de volume cuja notificação não chegou: a
         // restauração devolve o volume de antes do hog, e a mudança se perderia.
@@ -1894,6 +1872,26 @@ impl Drop for Engine {
             reason = "o `Drop` não tem a quem devolver o erro"
         )]
         let _ = Self::end_shared_session(&mut inner);
+    }
+}
+
+/// A thread que lê a faixa e enche o ring.
+struct Producer {
+    stop: Arc<AtomicBool>,
+    thread: JoinHandle<()>,
+}
+
+impl Producer {
+    /// Só volta com a thread encerrada. Quem abandona a partida ou solta o device tem de chamar isto: sem o
+    /// pedido, ela esperaria para sempre por espaço num ring que ninguém mais esvazia.
+    fn stop(self) {
+        let Self { stop, thread } = self;
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "um pânico da produtora não pode impedir a soltura do device nem mudar o erro da partida"
+        )]
+        let _ = thread.join();
     }
 }
 
