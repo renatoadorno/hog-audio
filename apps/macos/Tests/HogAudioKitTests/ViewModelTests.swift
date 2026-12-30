@@ -62,6 +62,8 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     // O modo escolhido, como o engine guarda: muda mesmo quando a troca falha.
     var currentMode: OutputMode = .exclusive
     var modeFailure: Error?
+    // O core tira o veredito do volume que o device tem, e não do pedido.
+    var verdict: (_ deviceVolume: Float?) -> Verdict? = { _ in nil }
 
     // O formato do arquivo no disco. O teste o muda para trocar o arquivo depois da carga.
     var fileFormat = TrackFormat(
@@ -210,7 +212,8 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
             queueVersion: queueVersion, deviceSuspect: deviceSuspect,
             problemSeq: problemSeq, outputMode: currentMode,
             hogHeld: currentMode == .exclusive
-                && [.playing, .paused, .finished].contains(state))
+                && [.playing, .paused, .finished].contains(state),
+            verdict: verdict(actualVolume))
     }
     func setOutputMode(mode: OutputMode) throws {
         lock.lock()
@@ -694,6 +697,44 @@ private func playingWithVolume(_ volume: Float?) -> (PlayerViewModel, FakePlayer
     model.refresh()
 
     #expect(model.volume == 0.35)
+}
+
+private func headphonesVerdict(deviceVolume: Float?) -> Verdict {
+    deviceVolume == 1 ? .bitPerfect : .altered(cause: .headphonesVolume)
+}
+
+@Test @MainActor func oMotivoSegueOVolumeMexidoNaTelaEPorFora() async {
+    let (model, fake) = playingWithVolume(0.5)
+    fake.verdict = headphonesVerdict(deviceVolume:)
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    fake.state = .playing
+    model.refresh()
+    #expect(model.display.technicalLine == "44.1 kHz · 16 bit · flac · hog ativo · volume < 100%")
+
+    model.applyVolume(1)
+    await model.pendingCommand?.value
+    model.refresh()
+    #expect(model.display.technicalLine == "44.1 kHz · 16 bit · flac · hog ativo · bit-perfect")
+
+    fake.actualVolume = 0.94
+    model.refresh()
+    #expect(model.display.technicalLine.hasSuffix("volume < 100%"))
+    #expect(!model.display.outputModeHelp.contains("bit-perfect"))
+}
+
+/// Entre 99,5% e 100% a diferença cabe na tolerância do slider, mas não na do veredito.
+@Test @MainActor func oSliderNaoDizCemPorCentoComODeviceAbaixo() {
+    let (model, fake) = playingWithVolume(1)
+    #expect(model.volume == 1)
+
+    fake.actualVolume = 0.997
+    model.refresh()
+    #expect(model.volume < 1)
+
+    fake.actualVolume = 1
+    model.refresh()
+    #expect(model.volume == 1)
 }
 
 @Test @MainActor func oMudoDoDeviceApareceNaTela() {

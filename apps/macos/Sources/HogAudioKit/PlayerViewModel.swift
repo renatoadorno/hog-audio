@@ -765,7 +765,10 @@ public final class PlayerViewModel {
         // A mesma tolerância da confirmação de escrita do engine: abaixo dela é o volume que
         // nós mesmos pedimos, só que ida e volta por `Float`.
         let device = Double(scalar)
-        if abs(device - volume) > 0.005 {
+        // Os 100% não têm tolerância no veredito (ADR 0008): o slider em 100% com o device abaixo negaria
+        // o motivo que a linha técnica dá.
+        let onlyOneIsFull = (device >= 1) != (volume >= 1)
+        if onlyOneIsFull || abs(device - volume) > 0.005 {
             volume = device
         }
     }
