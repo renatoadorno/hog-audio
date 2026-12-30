@@ -246,6 +246,27 @@ fn no_compartilhado_o_callback_com_menos_bits_continua_tocando() {
     assert_eq!(rig.engine.state(), PlayerState::Finished);
 }
 
+/// O HAL pode devolver 96 kHz com ruído nas casas decimais. Com esse rate, o decodificador veria dois rates
+/// diferentes e reamostraria a faixa inteira.
+#[test]
+fn o_ruido_no_rate_do_callback_nao_reamostra_a_faixa() {
+    let track = track_96_24();
+    for (device, sample) in [
+        (Device::headphones(), Sample::Float32),
+        (dac(), Sample::Int24),
+    ] {
+        for noise in [-0.1, 0.000_001, 0.1] {
+            let format = sample.format(96_000.0 + noise);
+            let rig = Rig::with(device.clone().with_surprise_format(format));
+
+            rig.play(&track);
+            rig.listen_to_end();
+
+            assert_whole(&rig.mac.heard(), &track.in_stereo(sample));
+        }
+    }
+}
+
 /// O device passou do prazo da aquisição, mas chegou ao formato antes do som. O que vale é a última
 /// leitura: com a da aquisição, o player veria uma mudança por fora e pararia a faixa.
 #[test]

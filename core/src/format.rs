@@ -147,7 +147,7 @@ pub struct FormatCheck {
 }
 
 // Rates são valores inteiros na prática (44100, 96000...), separados por milhares.
-fn same_rate(a: f64, b: f64) -> bool {
+pub(crate) fn same_rate(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.5
 }
 
@@ -1505,7 +1505,8 @@ mod tests {
         }
     }
 
-    /// O HAL devolve o rate com ruído nas casas decimais, que não é resample.
+    /// O HAL pode devolver o rate com ruído nas casas decimais. Aceitá-lo só é seguro porque o decodificador
+    /// recebe o rate da faixa: com o do device, ele reamostraria tudo (`client_format_for`).
     #[test]
     fn a_conferencia_tolera_o_ruido_do_rate_e_so_ele() {
         let format = pcm(SampleType::Integer, 24, 2);

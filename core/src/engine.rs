@@ -1369,7 +1369,7 @@ impl Engine {
             )));
         }
 
-        let (client, non_interleaved) = client_format_for(&stream);
+        let (client, non_interleaved) = client_format_for(&stream, file_format.sample_rate);
         let check = format::validate_interleaved_format(
             client.mBitsPerChannel,
             client.mBytesPerFrame,
@@ -2043,12 +2043,19 @@ fn publish_clips(status: &SharedStatus, production: &TunedProduction, published:
     total
 }
 
+/// O formato em que o decodificador entrega: o do callback, intercalado, no rate da faixa. Um device pode
+/// dizer 96000,000001 Hz, e com esse rate o decodificador reamostraria a faixa inteira. Se a diferença não
+/// for só ruído, o rate fica o do device, e quem julga é a conferência.
 pub(crate) fn client_format_for(
     stream: &AudioStreamBasicDescription,
+    file_rate: f64,
 ) -> (AudioStreamBasicDescription, bool) {
     let non_interleaved =
         stream.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsNonInterleaved != 0;
     let mut client = *stream;
+    if format::same_rate(stream.mSampleRate, file_rate) {
+        client.mSampleRate = file_rate;
+    }
     client.mFormatFlags &= !coreaudio_sys::kAudioFormatFlagIsNonInterleaved;
     client.mFramesPerPacket = 1;
     client.mBytesPerFrame = if non_interleaved {
