@@ -14,8 +14,8 @@ _Avoid_: lossless, sem perda (quando se fala do caminho, não do arquivo)
 
 **Veredito**:
 A resposta do player sobre o som que sai agora: é bit-perfect, não é, ou não dá para afirmar. As duas
-últimas trazem o motivo. Só existe com o device tomado, e pode mudar no meio da faixa, como quando o
-ouvinte mexe no volume.
+últimas trazem o motivo. Só existe enquanto o player usa o device, nos dois modos, e pode mudar no meio
+da faixa, como quando o ouvinte mexe no volume.
 _Avoid_: status, garantia, selo bit-perfect
 
 **Faixa com perda**:

@@ -212,6 +212,9 @@ pub(crate) enum Fault {
     VolumeUnreadable,
     /// Só cada canal tem volume: o do device inteiro não existe.
     VolumePerChannel,
+    /// Cada canal tem volume, além do que é do device inteiro.
+    VolumeAlsoPerChannel,
+    MuteUnreadable,
     /// O device não avisa ninguém do que muda nele.
     ListenersRefused,
     /// `noErr`, e o volume continua o mesmo.
@@ -268,6 +271,8 @@ pub(crate) struct Device {
     source: Option<u32>,
     /// Como o HAL o publica: 1 é mudo.
     mute: u32,
+    /// 0 é só o lado esquerdo e 1 é só o direito. Os DACs daqui não têm.
+    pub(crate) balance: Option<f32>,
     rates: Vec<f64>,
     layouts: Vec<Layout>,
     /// O formato físico de antes do player.
@@ -317,6 +322,7 @@ impl Device {
             transport: Some(kAudioDeviceTransportTypeUSB),
             source: None,
             mute: 0,
+            balance: None,
             rates: rates.to_vec(),
             layouts: layouts.to_vec(),
             original: layouts[0],
@@ -334,8 +340,11 @@ impl Device {
     /// A saída de fone de um Mac com Apple Silicon: quatro rates, só float32.
     pub(crate) fn headphones() -> Self {
         let rates = [44_100.0, 48_000.0, 88_200.0, 96_000.0];
-        Self::new("Fones simulados", &rates, &[Sample::Float32])
-            .connected_by(Some(kAudioDeviceTransportTypeBuiltIn), Some(HEADPHONES))
+        Self {
+            balance: Some(0.5),
+            ..Self::new("Fones simulados", &rates, &[Sample::Float32])
+        }
+        .connected_by(Some(kAudioDeviceTransportTypeBuiltIn), Some(HEADPHONES))
     }
 
     pub(crate) fn speakers() -> Self {
@@ -464,6 +473,7 @@ impl Device {
     /// A propriedade existe, mesmo que a leitura dela falhe.
     pub(crate) fn publishes(&mut self, object: AudioObjectID, selector: u32) -> bool {
         selector == kAudioDevicePropertyVolumeScalar && self.has(Fault::VolumeUnreadable)
+            || selector == kAudioDevicePropertyMute && self.has(Fault::MuteUnreadable)
             || selector == kAudioDevicePropertyUsesVariableBufferFrameSizes
                 && self.has(Fault::LargestBlockUnreadable)
             || self.read(object, selector).is_ok()
@@ -530,13 +540,11 @@ impl Device {
         reason = "os nomes são os do cabeçalho da Apple"
     )]
     fn read_device(&mut self, selector: u32) -> Result<Vec<u8>, OSStatus> {
-        let volume = if self.has(Fault::VolumeUnreadable) {
-            None
-        } else {
-            self.settings.volume
-        };
-        let volume = volume.ok_or(UNKNOWN_PROPERTY);
         match selector {
+            kAudioDevicePropertyVolumeScalar
+            | kAudioDevicePropertyVolumeDecibels
+            | kAudioDevicePropertyMute
+            | kAudioDevicePropertyStereoPan => self.read_volume(selector),
             kAudioObjectPropertyName => Ok(retained_string(self.name)),
             kAudioDevicePropertyDeviceUID => Ok(retained_string(&format!("uid-{}", self.id))),
             kAudioDevicePropertyStreams => Ok(self.stream.to_ne_bytes().to_vec()),
@@ -577,18 +585,35 @@ impl Device {
             kAudioDevicePropertyLatency => Ok(self.latency.to_ne_bytes().to_vec()),
             kAudioDevicePropertyDeviceIsAlive => Ok(1u32.to_ne_bytes().to_vec()),
             kAudioDevicePropertyHogMode => Ok(self.hog_owner().to_ne_bytes().to_vec()),
-            kAudioDevicePropertyVolumeScalar => volume.map(|scalar| scalar.to_ne_bytes().to_vec()),
-            kAudioDevicePropertyVolumeDecibels => {
-                volume.map(|scalar| (-63.5 * (1.0 - scalar)).to_ne_bytes().to_vec())
-            }
-            kAudioDevicePropertyMute => {
-                let has_mute = self.settings.volume.is_some() || self.mute != 0;
-                published(has_mute.then_some(self.mute))
-            }
             kAudioDevicePropertyTransportType => published(self.transport),
             kAudioDevicePropertyDataSource => published(self.source),
             _ => Err(UNKNOWN_PROPERTY),
         }
+    }
+
+    /// O que muda a força do som em cada lado.
+    #[expect(
+        non_upper_case_globals,
+        reason = "os nomes são os do cabeçalho da Apple"
+    )]
+    fn read_volume(&self, selector: u32) -> Result<Vec<u8>, OSStatus> {
+        let volume = self
+            .settings
+            .volume
+            .filter(|_| !self.has(Fault::VolumeUnreadable));
+        let level = match selector {
+            kAudioDevicePropertyVolumeScalar => volume,
+            kAudioDevicePropertyVolumeDecibels => volume.map(|scalar| -63.5 * (1.0 - scalar)),
+            kAudioDevicePropertyStereoPan => self.balance,
+            kAudioDevicePropertyMute => {
+                let has_mute = self.settings.volume.is_some() || self.mute != 0;
+                let readable = has_mute && !self.has(Fault::MuteUnreadable);
+                return published(readable.then_some(self.mute));
+            }
+            _ => None,
+        };
+        let level = level.ok_or(UNKNOWN_PROPERTY)?;
+        Ok(level.to_ne_bytes().to_vec())
     }
 
     fn hog_owner(&self) -> pid_t {

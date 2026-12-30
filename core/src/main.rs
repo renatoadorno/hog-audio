@@ -142,8 +142,9 @@ fn ceiling_notice(mode: OutputMode, ceiling_given: bool) -> Option<String> {
 }
 
 /// O arquivo, o device e o que foi negociado entre os dois: é como se responde "por que este arquivo não
-/// toca" e "ele escolheu o formato físico certo". Depois de uma partida, é o que ela abriu e negociou, e
-/// não o da carga. Aqui nada se diz do som: isso é do veredito, e só com o device conferido.
+/// toca" e "ele escolheu o formato físico certo". Depois da partida, é o que ela abriu e negociou; se ela
+/// falhou antes de negociar, ainda é o da carga. Aqui nada se diz do som: isso é do veredito, e só com o
+/// device conferido.
 #[expect(
     clippy::cast_precision_loss,
     reason = "o frame fica muito abaixo de 2^53, até onde o `f64` é exato"
@@ -728,7 +729,6 @@ mod tests {
         );
     }
 
-    /// Num formato de mais de dois canais, o decodificador põe o mono só no primeiro.
     #[test]
     fn o_mono_avisa_em_que_canais_sai() {
         let negotiated_with = |channels, duplicate_mono_to_stereo| DeviceReport {

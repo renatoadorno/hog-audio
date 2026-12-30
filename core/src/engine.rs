@@ -16,8 +16,8 @@ use crate::tuning::quantize::{OutputFormat, Quantizer};
 
 use crate::bit_perfect::{SoundPath, VolumeLevel};
 use crate::device::{
-    HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_volume_control, live_signals,
-    process_name, query_default_output_device,
+    HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_unseen_volume, has_volume_control,
+    live_balance, live_signals, process_name, query_default_output_device,
 };
 use crate::device_watch::{WatchState, Watched};
 use crate::format::{self, Decision, Route, SampleRateRange};
@@ -898,7 +898,7 @@ impl Engine {
         if let Some(muted) = muted {
             self.status.set_muted(muted);
         }
-        self.refresh_volume_level(inner, device, scalar);
+        self.refresh_volume_level(device, scalar);
         let Some(scalar) = scalar else {
             return;
         };
@@ -923,22 +923,15 @@ impl Engine {
     }
 
     /// Leva ao veredito o volume que acabou de ser lido. Antes de qualquer tolerância: 99,8% já não é 100%.
-    fn refresh_volume_level(
-        &self,
-        inner: &EngineInner,
-        device: AudioObjectID,
-        scalar: Option<f32>,
-    ) {
+    fn refresh_volume_level(&self, device: AudioObjectID, scalar: Option<f32>) {
         let Some(path) = self.status.sound_path() else {
             return;
         };
-        let volume = volume_level(
-            device,
-            path.channels,
-            inner.watch.as_deref(),
-            scalar,
-            self.status.muted(),
-        );
+        // O volume que o player não vê na partida ele não passa a ver no meio da faixa.
+        if path.volume == VolumeLevel::Unreadable {
+            return;
+        }
+        let volume = volume_level(device, scalar, self.status.muted());
         self.status
             .set_sound_path(Some(SoundPath { volume, ..path }));
     }
@@ -1083,7 +1076,7 @@ impl Engine {
                 let current = hogged.read_volume().map(|(current, _)| current);
                 let (device, shared) = (hogged.device_id(), hogged.is_shared());
                 self.status.set_volume(current.unwrap_or(scalar));
-                self.refresh_volume_level(&inner, device, current);
+                self.refresh_volume_level(device, current);
                 shared
             }
             None => {
@@ -1542,22 +1535,24 @@ impl Engine {
         // `Drop` reverteria o volume no hardware) — publicar antes deixaria o status
         // mostrando um volume que o device já não tem mais caso alguma checagem acima falhe.
         self.status.set_volume(outcome.scalar);
-        let (scalar, muted) = self.probe.volume(hogged.device_id());
-        let muted = muted.unwrap_or(false);
-        self.status.set_muted(muted);
+        let device_id = hogged.device_id();
+        let (scalar, muted) = self.probe.volume(device_id);
+        self.status.set_muted(muted.unwrap_or(false));
+        let channels = client.mChannelsPerFrame;
+        // Sem listeners, uma mudança de volume feita no aparelho passaria despercebida.
+        let unwatched = scalar.is_some() && watch.is_none();
+        let volume = if unwatched || has_unseen_volume(device_id, channels, muted) {
+            VolumeLevel::Unreadable
+        } else {
+            volume_level(device_id, scalar, muted.unwrap_or(false))
+        };
         let sound_path = SoundPath {
             lossy: file_format.bit_depth().is_none(),
             tuned: inner.tuning.is_some(),
             mode,
-            output: crate::device::output_kind(hogged.device_id()),
-            channels: client.mChannelsPerFrame,
-            volume: volume_level(
-                hogged.device_id(),
-                client.mChannelsPerFrame,
-                watch.as_deref(),
-                scalar,
-                muted,
-            ),
+            output: crate::device::output_kind(device_id),
+            channels,
+            volume,
         };
         inner.volume_outcome = Some(outcome);
         if consumes_request {
@@ -1778,26 +1773,29 @@ fn start_position(inner: &EngineInner) -> u64 {
     }
 }
 
+/// O balanço conta como volume: ele abaixa um dos lados.
 fn volume_generation(watch: &WatchState) -> u64 {
-    watch.generation(Watched::Volume) + watch.generation(Watched::Mute)
+    watch.generation(Watched::Volume)
+        + watch.generation(Watched::Mute)
+        + watch.generation(Watched::Balance)
 }
 
 /// O volume do device para o veredito, a partir do que foi lido dele. O pedido pelo ouvinte não serve: pode
 /// não ter chegado lá.
-fn volume_level(
-    device: AudioObjectID,
-    channels: u32,
-    watch: Option<&WatchState>,
-    scalar: Option<f32>,
-    muted: bool,
-) -> VolumeLevel {
-    match scalar {
-        Some(scalar) if watch.is_some() => VolumeLevel::at(scalar, muted),
-        // Sem listeners, uma mudança feita no aparelho passaria despercebida.
-        Some(_) => VolumeLevel::Unreadable,
-        None if muted => VolumeLevel::BelowFull,
-        None if has_volume_control(device, channels) => VolumeLevel::Unreadable,
-        None => VolumeLevel::NoControl,
+fn volume_level(device: AudioObjectID, scalar: Option<f32>, muted: bool) -> VolumeLevel {
+    let balance = || live_balance(device);
+    if let Some(scalar) = scalar {
+        return VolumeLevel::at(scalar, muted, balance);
+    }
+    if has_volume_control(device) {
+        return VolumeLevel::Unreadable;
+    }
+    match VolumeLevel::at(1.0, muted, balance) {
+        VolumeLevel::Full => VolumeLevel::NoControl,
+        lowered @ (VolumeLevel::NoControl
+        | VolumeLevel::Unreadable
+        | VolumeLevel::BelowFull
+        | VolumeLevel::Unbalanced) => lowered,
     }
 }
 

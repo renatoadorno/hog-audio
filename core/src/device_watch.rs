@@ -36,13 +36,14 @@ pub enum Watched {
     Streams,
     Volume,
     Mute,
+    Balance,
     PhysicalFormat,
     Devices,
     /// Do sistema, não do device: mora no `WatchState` de `default_output_watch`.
     DefaultOutput,
 }
 
-const WATCHED_COUNT: usize = 9;
+const WATCHED_COUNT: usize = 10;
 
 impl Watched {
     fn index(self) -> usize {
@@ -56,6 +57,7 @@ impl Watched {
             Watched::PhysicalFormat => 6,
             Watched::Devices => 7,
             Watched::DefaultOutput => 8,
+            Watched::Balance => 9,
         }
     }
 
@@ -71,6 +73,7 @@ impl Watched {
             kAudioDevicePropertyStreams => Some(Watched::Streams),
             kAudioDevicePropertyVolumeScalar => Some(Watched::Volume),
             kAudioDevicePropertyMute => Some(Watched::Mute),
+            kAudioDevicePropertyStereoPan => Some(Watched::Balance),
             kAudioStreamPropertyPhysicalFormat => Some(Watched::PhysicalFormat),
             kAudioHardwarePropertyDevices => Some(Watched::Devices),
             kAudioHardwarePropertyDefaultOutputDevice => Some(Watched::DefaultOutput),
@@ -96,6 +99,10 @@ impl Watched {
                 kAudioObjectPropertyScopeOutput,
             ),
             Watched::Mute => (kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput),
+            Watched::Balance => (
+                kAudioDevicePropertyStereoPan,
+                kAudioObjectPropertyScopeOutput,
+            ),
             Watched::PhysicalFormat => (
                 kAudioStreamPropertyPhysicalFormat,
                 kAudioObjectPropertyScopeGlobal,
@@ -113,14 +120,15 @@ impl Watched {
     }
 }
 
-/// Registradas no device. Volume e mudo são opcionais: há device sem esses controles.
-const DEVICE_PROPERTIES: [(Watched, bool); 6] = [
+/// Registradas no device. Volume, mudo e balanço são opcionais: há device sem esses controles.
+const DEVICE_PROPERTIES: [(Watched, bool); 7] = [
     (Watched::Alive, true),
     (Watched::HogMode, true),
     (Watched::NominalRate, true),
     (Watched::Streams, true),
     (Watched::Volume, false),
     (Watched::Mute, false),
+    (Watched::Balance, false),
 ];
 
 /// As gerações de um device. Compartilhado entre o callback do HAL, o poll da interface e
@@ -158,8 +166,8 @@ impl WatchState {
         self.total.load(Ordering::Acquire)
     }
 
-    /// Soma das gerações que podem indicar a perda do device. Volume e mudo ficam de fora: o
-    /// slider os muda a cada quadro do arrasto.
+    /// Soma das gerações que podem indicar a perda do device. Volume, mudo e balanço ficam de fora:
+    /// um slider os muda a cada quadro do arrasto.
     pub fn device_generation(&self) -> u64 {
         [
             Watched::Alive,
@@ -446,6 +454,7 @@ mod tests {
             (kAudioDevicePropertyStreams, Watched::Streams),
             (kAudioDevicePropertyVolumeScalar, Watched::Volume),
             (kAudioDevicePropertyMute, Watched::Mute),
+            (kAudioDevicePropertyStereoPan, Watched::Balance),
             (kAudioStreamPropertyPhysicalFormat, Watched::PhysicalFormat),
             (kAudioHardwarePropertyDevices, Watched::Devices),
             (

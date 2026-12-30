@@ -513,12 +513,22 @@ fn output_from(transport: u32, source: u32) -> Output {
     }
 }
 
-/// O device tem algum volume, o dele ou o de cada canal. O player só lê o primeiro, e há DAC USB que só tem
-/// o segundo.
-pub fn has_volume_control(device: AudioObjectID, channels: u32) -> bool {
-    for element in 0..=channels {
+/// O device tem um volume, o que o player lê e ajusta.
+pub fn has_volume_control(device: AudioObjectID) -> bool {
+    let address = property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT);
+    has_property(device, &address)
+}
+
+/// O device tem um volume que o player não lê nem acompanha: o de cada canal, que pode ser o único, ou um
+/// mudo que não respondeu. `muted` é o que `live_volume` leu.
+pub fn has_unseen_volume(device: AudioObjectID, channels: u32, muted: Option<bool>) -> bool {
+    let mute = property_address(kAudioDevicePropertyMute, SCOPE_OUTPUT);
+    if muted.is_none() && has_property(device, &mute) {
+        return true;
+    }
+    for channel in 1..=channels {
         let address = AudioObjectPropertyAddress {
-            mElement: element,
+            mElement: channel,
             ..property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT)
         };
         if has_property(device, &address) {
@@ -526,6 +536,12 @@ pub fn has_volume_control(device: AudioObjectID, channels: u32) -> bool {
         }
     }
     false
+}
+
+/// O balanço do device, de 0 a 1 e com o centro em 0,5. `None` se ele não tem, e NaN se a leitura falhou.
+pub fn live_balance(device: AudioObjectID) -> Option<f32> {
+    let address = property_address(kAudioDevicePropertyStereoPan, SCOPE_OUTPUT);
+    has_property(device, &address).then(|| get_property(device, &address).unwrap_or(f32::NAN))
 }
 
 /// O que o HAL diz agora sobre o device e o stream: vivo, dono do hog, rate e formato físico.

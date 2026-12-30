@@ -237,6 +237,8 @@ fn o_volume_que_o_player_nao_ve_ou_nao_acompanha_nao_se_afirma() {
     for (faults, volume, expected) in [
         (&[][..], None, BitPerfect),
         (&[Fault::VolumePerChannel][..], Some(1.0), HIDDEN_VOLUME),
+        (&[Fault::VolumeAlsoPerChannel][..], Some(1.0), HIDDEN_VOLUME),
+        (&[Fault::MuteUnreadable][..], Some(1.0), HIDDEN_VOLUME),
         (&[Fault::VolumeUnreadable][..], Some(1.0), HIDDEN_VOLUME),
         (&[Fault::ListenersRefused][..], Some(1.0), HIDDEN_VOLUME),
         (&[Fault::ListenersRefused][..], None, BitPerfect),
@@ -277,6 +279,29 @@ fn o_volume_mexido_por_fora_muda_o_veredito_no_proximo_poll() {
             assert_eq!(next_poll(&rig), expected, "{volume} {muted}");
         }
     }
+}
+
+/// O fone do Mac tem um balanço à parte, e em 100% ele abaixa só um dos lados.
+#[test]
+fn o_balanco_fora_do_centro_nao_se_afirma() {
+    let rig = without_ceiling(at_full_volume(Device::headphones()));
+    rig.play(&short_track());
+    assert_eq!(next_poll(&rig), BitPerfect);
+
+    for (balance, expected) in [
+        (0.4, unknown(Doubt::Balance)),
+        (0.5, BitPerfect),
+        (1.0, unknown(Doubt::Balance)),
+    ] {
+        hal::turn_balance(balance);
+        assert_eq!(next_poll(&rig), expected, "{balance}");
+    }
+
+    rig.play(&short_track());
+    assert_eq!(next_poll(&rig), unknown(Doubt::Balance), "já na partida");
+
+    hal::turn_volume(0.3, false);
+    assert_eq!(next_poll(&rig), VOLUME_OF_HEADPHONES);
 }
 
 #[test]

@@ -34,7 +34,7 @@ pub struct Snapshot {
     /// O device está seguro em modo exclusivo agora, que o selo mostra.
     pub hog_held: bool,
     /// Se o que sai agora é bit-perfect e, se não, por quê. Muda com o volume, no meio da faixa. `None` sem
-    /// device tomado: não há o que afirmar antes de conferi-lo. Só mostre "bit-perfect" a partir daqui.
+    /// device retido: não há o que afirmar antes de conferi-lo. Só mostre "bit-perfect" a partir daqui.
     #[uniffi(default = None)]
     pub verdict: Option<Verdict>,
 }
@@ -346,8 +346,8 @@ impl AudioPlayer {
     }
 
     /// Pede o volume ao device: o player não o aplica nas amostras, mas o macOS pode aplicar. No fone do
-    /// Mac ele o faz depois do callback, e abaixo de 100% o `verdict` do `snapshot` diz isso. `scalar` é
-    /// grampeado em 0..1, então o Swift não precisa validar o próprio input.
+    /// Mac ele o faz depois do callback, e por isso abaixo de 100% o `verdict` do `snapshot` nunca é
+    /// bit-perfect. `scalar` é grampeado em 0..1, então o Swift não precisa validar o próprio input.
     pub fn set_volume(&self, scalar: f32) -> Result<(), PlayerError> {
         let _command = self.command_lock();
         self.ensure_running()?;

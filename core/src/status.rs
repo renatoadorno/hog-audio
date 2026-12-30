@@ -13,7 +13,7 @@ use crate::output_mode::OutputMode;
 use crate::transitions::PlayerState;
 
 /// O caminho do som num `u32` só: lido em pedaços, ele poderia misturar duas faixas e dizer bit-perfect sem
-/// ser. Zero é não haver caminho. Um valor que ninguém gravou vira uma dúvida, e nunca um sim.
+/// ser. Zero é não haver caminho. Uma saída ou um volume fora da lista vira dúvida.
 mod packed_path {
     use super::{Output, OutputMode, SoundPath, VolumeLevel};
 
@@ -35,10 +35,11 @@ mod packed_path {
         Output::AirPlay,
         Output::Unrecognized,
     ];
-    const VOLUMES: [VolumeLevel; 4] = [
+    const VOLUMES: [VolumeLevel; 5] = [
         VolumeLevel::NoControl,
         VolumeLevel::Unreadable,
         VolumeLevel::BelowFull,
+        VolumeLevel::Unbalanced,
         VolumeLevel::Full,
     ];
 
@@ -182,13 +183,15 @@ impl SharedStatus {
         packed_path::unpack(self.sound_path.load(Ordering::Acquire))
     }
 
-    /// O que o player pode dizer do som de agora. `None` sem device tomado: ainda não há o que conferir.
+    /// O que o player pode dizer do som de agora. `None` sem device retido: ainda não há o que conferir.
     pub fn verdict(&self) -> Option<Verdict> {
-        let path = self.sound_path()?;
+        // Antes do caminho: uma troca de faixa entre as duas leituras zera estes, e o caminho antigo
+        // apareceria sem os problemas dele.
         let playing = Playing {
             underruns: self.underruns(),
             confirmed: !self.device_suspect(),
         };
+        let path = self.sound_path()?;
         Some(judge(&path, playing))
     }
 
@@ -583,6 +586,7 @@ mod tests {
                 VolumeLevel::NoControl,
                 VolumeLevel::Unreadable,
                 VolumeLevel::BelowFull,
+                VolumeLevel::Unbalanced,
                 VolumeLevel::Full,
             ] {
                 for (lossy, tuned, mode, channels) in [

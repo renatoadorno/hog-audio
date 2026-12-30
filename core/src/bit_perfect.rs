@@ -10,7 +10,7 @@ use crate::output_mode::OutputMode;
 pub enum Output {
     /// O fone ligado no Mac. O macOS aplica o volume dele nas amostras, depois do callback.
     Headphones,
-    /// As caixas do Mac: o macOS processa o som, e elas só rodam a 48 kHz.
+    /// As caixas do Mac. O macOS processa o som delas.
     Speakers,
     /// Um device externo ligado por fio, como um DAC USB ou um HDMI.
     External,
@@ -29,15 +29,27 @@ pub enum VolumeLevel {
     Unreadable,
     /// Abaixo de 100%, ou mudo.
     BelowFull,
+    /// Em 100%, com o balanço puxado para um lado.
+    Unbalanced,
     Full,
 }
 
 impl VolumeLevel {
-    pub fn at(scalar: f32, muted: bool) -> Self {
-        if scalar >= 1.0 && !muted {
+    /// `balance` é `None` no device que não tem balanço, e NaN se a leitura falhou. Só é chamada quando
+    /// decide: no arrasto do slider, cada leitura do device conta.
+    pub fn at(scalar: f32, muted: bool, balance: impl FnOnce() -> Option<f32>) -> Self {
+        const CENTER: f32 = 0.5;
+        let full = scalar >= 1.0 && !muted;
+        if !full {
+            return VolumeLevel::BelowFull;
+        }
+        let Some(balance) = balance() else {
+            return VolumeLevel::Full;
+        };
+        if (balance - CENTER).abs() <= f32::EPSILON {
             VolumeLevel::Full
         } else {
-            VolumeLevel::BelowFull
+            VolumeLevel::Unbalanced
         }
     }
 }
@@ -62,6 +74,7 @@ pub struct Playing {
     pub confirmed: bool,
 }
 
+/// O que o player pode dizer do som. Só `judge` decide qual é.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum Verdict {
     BitPerfect,
@@ -95,6 +108,7 @@ pub enum Doubt {
     MoreThanTwoChannels,
     UnreadableVolume,
     ExternalVolume,
+    Balance,
 }
 
 impl std::fmt::Display for Verdict {
@@ -138,6 +152,9 @@ impl std::fmt::Display for Doubt {
             Doubt::ExternalVolume => {
                 "o volume está abaixo de 100%, e o player não sabe onde o device o aplica"
             }
+            Doubt::Balance => {
+                "o balanço está fora do centro, e o player não sabe onde o macOS o aplica"
+            }
         })
     }
 }
@@ -156,46 +173,69 @@ pub fn judge(path: &SoundPath, playing: Playing) -> Verdict {
 }
 
 fn alteration(path: &SoundPath, playing: Playing) -> Option<Alteration> {
-    if path.lossy {
+    let SoundPath {
+        lossy,
+        tuned,
+        mode,
+        output,
+        channels: _,
+        volume,
+    } = *path;
+    let Playing {
+        underruns,
+        confirmed: _,
+    } = playing;
+    if lossy {
         return Some(Alteration::LossyTrack);
     }
-    if path.tuned {
+    if tuned {
         return Some(Alteration::Tuned);
     }
-    if path.mode == OutputMode::Shared {
+    if mode == OutputMode::Shared {
         return Some(Alteration::SharedMode);
     }
-    match path.output {
+    match output {
         Output::Speakers => return Some(Alteration::Speakers),
         Output::Bluetooth => return Some(Alteration::Bluetooth),
         Output::AirPlay => return Some(Alteration::AirPlay),
         Output::Headphones | Output::External | Output::Unrecognized => {}
     }
-    if playing.underruns > 0 {
+    if underruns > 0 {
         return Some(Alteration::Underrun);
     }
-    (path.output == Output::Headphones && path.volume == VolumeLevel::BelowFull)
+    (output == Output::Headphones && volume == VolumeLevel::BelowFull)
         .then_some(Alteration::HeadphonesVolume)
 }
 
 fn doubt(path: &SoundPath, playing: Playing) -> Option<Doubt> {
-    if !playing.confirmed {
+    let SoundPath {
+        lossy: _,
+        tuned: _,
+        mode: _,
+        output,
+        channels,
+        volume,
+    } = *path;
+    let Playing {
+        underruns: _,
+        confirmed,
+    } = playing;
+    if !confirmed {
         return Some(Doubt::DeviceUnconfirmed);
     }
-    if path.output == Output::Unrecognized {
+    if output == Output::Unrecognized {
         return Some(Doubt::UnrecognizedOutput);
     }
-    if path.channels > 2 {
+    if channels > 2 {
         return Some(Doubt::MoreThanTwoChannels);
     }
-    match path.volume {
+    match volume {
         VolumeLevel::Full => None,
         VolumeLevel::BelowFull => Some(Doubt::ExternalVolume),
+        VolumeLevel::Unbalanced => Some(Doubt::Balance),
         VolumeLevel::Unreadable => Some(Doubt::UnreadableVolume),
         // Todo fone do Mac tem volume: um que diga não ter é um que o player não entende.
-        VolumeLevel::NoControl => {
-            (path.output == Output::Headphones).then_some(Doubt::UnreadableVolume)
-        }
+        VolumeLevel::NoControl => (output == Output::Headphones).then_some(Doubt::UnreadableVolume),
     }
 }
 
@@ -342,6 +382,20 @@ mod tests {
                 },
                 Doubt::ExternalVolume,
             ),
+            (
+                SoundPath {
+                    volume: VolumeLevel::Unbalanced,
+                    ..HEADPHONES
+                },
+                Doubt::Balance,
+            ),
+            (
+                SoundPath {
+                    volume: VolumeLevel::Unbalanced,
+                    ..DAC
+                },
+                Doubt::Balance,
+            ),
         ] {
             assert_eq!(judge(&path, HEALTHY), unknown(doubt), "{path:?}");
         }
@@ -408,11 +462,20 @@ mod tests {
     }
 
     #[test]
-    fn so_100_por_cento_sem_mudo_e_volume_cheio() {
-        assert_eq!(VolumeLevel::at(1.0, false), VolumeLevel::Full);
+    fn so_100_por_cento_sem_mudo_e_no_centro_e_volume_cheio() {
+        for balance in [None, Some(0.5)] {
+            assert_eq!(VolumeLevel::at(1.0, false, || balance), VolumeLevel::Full);
+        }
+        for balance in [0.0, 0.49, 1.0, f32::NAN] {
+            assert_eq!(
+                VolumeLevel::at(1.0, false, || Some(balance)),
+                VolumeLevel::Unbalanced,
+                "{balance}"
+            );
+        }
         for (scalar, muted) in [(1.0, true), (0.999, false), (0.0, false), (f32::NAN, false)] {
             assert_eq!(
-                VolumeLevel::at(scalar, muted),
+                VolumeLevel::at(scalar, muted, || unreachable!("o balanço não decide aqui")),
                 VolumeLevel::BelowFull,
                 "{scalar} {muted}"
             );
