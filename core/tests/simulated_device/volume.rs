@@ -3,7 +3,7 @@
 use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 
-use crate::device::{Device, Fault};
+use crate::device::{Device, Fault, Settings};
 use crate::hal;
 use crate::mac::Rig;
 use crate::track::{Spec, Track};
@@ -295,6 +295,35 @@ fn o_device_que_pisca_com_a_faixa_tocando_devolve_a_tela_ao_volume_dele() {
             assert_eq!(rig.engine.status().volume(), Some(0.45), "{case}");
         }
     }
+}
+
+/// O pedido espera, e o device deixa de ser do player sem o aviso ter chegado ainda. O volume que está lá é de quem mexeu
+/// nele: se o poll o adotasse, a faixa seguinte partiria em 90%, acima do teto e dos 10% pedidos.
+#[test]
+fn enquanto_o_pedido_espera_o_poll_nao_adota_o_volume_de_um_device_perdido() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.3)));
+    rig.play(&track);
+    rig.engine.poll_finished();
+    hal::while_not_answering(|| {
+        rig.engine
+            .set_volume(0.1)
+            .expect_err("o device não responde");
+    });
+    hal::adjust_by_hand(Settings {
+        hogged: false,
+        volume: Some(0.9),
+        ..hal::settings()
+    });
+
+    rig.engine.poll_finished();
+
+    assert_eq!(rig.engine.status().volume(), Some(0.1), "o pedido espera");
+    rig.engine.status().set_device_suspect(true);
+    assert!(rig.engine.recover().is_some(), "o hog se perdeu");
+    rig.play(&track);
+    assert_eq!(hal::settings().volume, Some(0.1));
+    assert_eq!(rig.engine.status().volume(), Some(0.1));
 }
 
 /// O device que tinha volume e deixa de responder no meio da aquisição não é um device sem volume: ninguém sabe em

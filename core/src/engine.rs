@@ -865,7 +865,8 @@ impl Engine {
     /// esquece a negociação e volta a Loaded com a faixa. A negociação sai junto porque só um
     /// Play explícito pode escolher outro device.
     fn release_lost_device(&self, inner: &mut EngineInner) {
-        // Se só o formato mudou, o volume do device ainda é o do ouvinte. O de quem tomou o hog, `may_adopt` recusa.
+        // Se só o formato mudou, vale o volume de agora, como em toda mudança por fora. O de quem tomou o hog,
+        // `may_adopt` recusa.
         #[expect(
             clippy::let_underscore_must_use,
             reason = "o device já se perdeu, e o aviso da perda é o que chega à tela"
@@ -959,12 +960,18 @@ impl Engine {
             return;
         };
         let generation = volume_generation(watch);
-        if generation == inner.volume_seen && !inner.volume_awaits_device() {
+        if generation == inner.volume_seen && !self.request_may_settle(inner) {
             return;
         }
         inner.volume_seen = generation;
         let device = hogged.device_id();
         self.adopt_live_volume(inner, device);
+    }
+
+    /// O pedido que espera só dá lugar ao volume do device se este ainda é do player: o aviso de que outro app o tomou
+    /// pode não ter chegado.
+    fn request_may_settle(&self, inner: &EngineInner) -> bool {
+        inner.volume_awaits_device() && self.live_problem(inner).is_none()
     }
 
     fn may_adopt_volume(&self, inner: &EngineInner, device: AudioObjectID) -> bool {
