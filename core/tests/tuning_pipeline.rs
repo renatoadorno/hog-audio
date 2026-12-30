@@ -12,11 +12,11 @@
     reason = "os índices são pequenos, e a senoide sai em `f32` de propósito"
 )]
 
-use hog_audio::format::SampleType;
-use hog_audio::tuning::curve::{Curve, parse};
-use hog_audio::tuning::design::{DEFAULT_TAPS, design};
-use hog_audio::tuning::process::Processor;
-use hog_audio::tuning::quantize::{OutputFormat, Quantizer};
+use audio_domain::format::SampleType;
+use audio_domain::tuning::curve::{Curve, parse};
+use audio_domain::tuning::design::{DEFAULT_TAPS, design};
+use audio_domain::tuning::process::Processor;
+use audio_domain::tuning::quantize::{OutputFormat, Quantizer};
 
 const SAMPLE_RATE: f64 = 48000.0;
 const BLOCK: usize = 1024;
@@ -126,8 +126,8 @@ fn o_relevo_sobrevive_a_cadeia_inteira() {
 #[test]
 fn curva_plana_atravessa_a_cadeia_sem_alterar_o_sinal() {
     let plana = Curve::from_points(vec![
-        hog_audio::tuning::curve::CurvePoint { hz: 20.0, db: 0.0 },
-        hog_audio::tuning::curve::CurvePoint {
+        audio_domain::tuning::curve::CurvePoint { hz: 20.0, db: 0.0 },
+        audio_domain::tuning::curve::CurvePoint {
             hz: 20000.0,
             db: 0.0,
         },
