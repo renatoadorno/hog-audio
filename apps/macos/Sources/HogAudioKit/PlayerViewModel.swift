@@ -752,11 +752,11 @@ public final class PlayerViewModel {
     }
 
     /// O slider acompanha o volume mudado por fora só quando nada nosso mexe nele: fora de
-    /// Playing e Paused o device está sendo trocado ou já não é nosso, e durante um arrasto,
-    /// uma escrita ou um comando o hardware ainda tem o valor de antes.
+    /// Playing, Paused e Finished o device está sendo trocado ou já não é nosso, e durante um
+    /// arrasto, uma escrita ou um comando o hardware ainda tem o valor de antes.
     private func followDeviceVolume(_ snapshot: Snapshot) {
         guard let scalar = snapshot.volumeScalar,
-            snapshot.state == .playing || snapshot.state == .paused,
+            [.playing, .paused, .finished].contains(snapshot.state),
             !volumeEditing,
             !writingVolume,
             pendingVolume == nil,

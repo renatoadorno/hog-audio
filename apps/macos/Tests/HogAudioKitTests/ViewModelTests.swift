@@ -737,6 +737,18 @@ private func headphonesVerdict(deviceVolume: Float?) -> Verdict {
     #expect(model.volume == 1)
 }
 
+/// A última faixa acabou, o device continua seguro, e o motivo na linha técnica segue o volume dele.
+@Test @MainActor func oSliderSegueOVolumeDepoisDoFimDaUltimaFaixa() {
+    let (model, fake) = playingWithVolume(0.5)
+    fake.currentIndex = 1
+    fake.state = .finished
+
+    fake.actualVolume = 1
+    model.refresh()
+
+    #expect(model.volume == 1)
+}
+
 @Test @MainActor func oMudoDoDeviceApareceNaTela() {
     let (model, fake) = playingWithVolume(0.5)
 
