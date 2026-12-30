@@ -213,6 +213,13 @@ fn wait_for_music(callback: &Callback, frames: u32) {
     });
 }
 
+/// O pedido de um device que já vai parar. O que ele leva ninguém ouve, e por isso não entra no som: se
+/// for música, ela falta no que sair depois.
+pub(crate) fn request_in_vain(running: &Running) {
+    wait_for_music(&running.callback, BLOCK);
+    call_io_proc(&running.callback, &running.format, BLOCK);
+}
+
 /// Espera a produtora parar no último byte que cabe no ring. Devolve quantos cabem.
 pub(crate) fn wait_for_full_ring() -> usize {
     let running = hal::running_callback().expect("o device está parado");

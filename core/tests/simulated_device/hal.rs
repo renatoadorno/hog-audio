@@ -8,6 +8,8 @@
 //! - ligar o device com um callback nulo dá certo e não chama ninguém (`AudioHardware.h`);
 //! - parar o device espera o callback que estiver correndo.
 //!
+//! O que ele supõe, por ser o pior caso: entre a ordem de parar e a parada, o device pede mais um bloco.
+//!
 //! O que ele não imita: o callback só corre ao mesmo tempo que um comando em `listen_during`, e parar
 //! ou destruir o callback sempre dá certo.
 
@@ -20,6 +22,7 @@ use crate::device::{
     BAD_OBJECT, Device, Fault, Format, ILLEGAL_OPERATION, Request, Sample, Settings,
     UNKNOWN_PROPERTY,
 };
+use crate::mac::request_in_vain;
 
 /// Uma chamada que mexe no device, na ordem em que chegou. O `Sample` é `None` num formato que
 /// nenhum device daqui publica.
@@ -590,6 +593,12 @@ extern "C" fn AudioDeviceStart(device: AudioObjectID, id: AudioDeviceIOProcID) -
 #[unsafe(no_mangle)]
 extern "C" fn AudioDeviceStop(device: AudioObjectID, id: AudioDeviceIOProcID) -> OSStatus {
     let _cycle = cycle();
+    if is_device(device)
+        && let Some(running) = running_callback()
+        && running.callback.device == device
+    {
+        request_in_vain(&running);
+    }
     change_callbacks(device, Write::Stop, |target, callbacks| {
         if id.is_none() {
             return Ok(());
