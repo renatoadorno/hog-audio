@@ -15,9 +15,11 @@ SwiftUI (`apps/macos/`) mostra e comanda. Os dois se falam por uniffi. Cada past
 ## Invariantes
 
 - **O app nunca altera uma amostra do que o decodificador entrega.** A única exceção é o modo
-  afinado, ligado pelo ouvinte (ADR 0003 e 0004). Volume se muda no hardware, nunca no sinal.
-- **A tela só diz bit-perfect quando é.** Faixa com perda, modo compartilhado e modo afinado nunca
-  são.
+  afinado, ligado pelo ouvinte (ADR 0003 e 0004).
+- **O player nunca aplica volume nas amostras:** ele o pede ao device. No fone do Mac, quem o aplica é o
+  macOS, nas amostras, depois do callback.
+- **A tela e a CLI só dizem bit-perfect quando o veredito do core diz** (ADR 0008). Faixa com perda, modo
+  compartilhado, modo afinado, caixas do Mac e fone abaixo de 100% nunca são.
 - **O IOProc roda em tempo real:** só copia memória e usa atômicos. Alocar, travar ou imprimir ali
   falha no ouvido, não no teste.
 - **Pela fronteira uniffi passam só controle e estado,** nunca áudio.

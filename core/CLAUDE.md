@@ -2,8 +2,10 @@
 
 ## Onde a mudança entra
 
-- **Regra nova:** nos módulos puros (`format`, `volume`, `transitions`, `queue`, `recovery` e
+- **Regra nova:** nos módulos puros (`format`, `bit_perfect`, `volume`, `transitions`, `queue`, `recovery` e
   `tuning/`, que não tocam no hardware), com teste ao lado.
+- **Texto com "bit-perfect" para o ouvinte:** só em `bit_perfect` (ADR 0008). Um teste reprova a palavra
+  noutro módulo.
 - **Efeito no hardware, em arquivo ou em thread:** em `device`, `source` e `engine`, que só aplicam a
   regra.
 - **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`.
@@ -24,6 +26,8 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 
 - **A ordem da aquisição é hog → rate → formato → volume.** O `mise run verify` compara bytes e
   não percebe uma ordem trocada.
+- **No exclusivo, a conferência do device é o último passo antes do callback** (ADR 0008). O que muda o
+  device na partida entra antes dela.
 - **Com o hog tomado, a saída padrão do macOS aponta para outro device.** Use o device já retido; para
   ler a saída padrão depois de soltar, use `settled_default_output`.
 - **`noErr` não prova que a escrita valeu.** O HAL descarta em silêncio a primeira mudança de volume

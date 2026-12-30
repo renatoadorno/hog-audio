@@ -12,6 +12,8 @@
 
 - **`HogAudioKit`:** a lógica e os textos da tela, em funções puras e testáveis sem janela
   (`displayState`, `clockState`, `qualityDetail`).
+- **"Bit-perfect" na tela:** só em `VerdictText.swift`, a partir do `verdict` do core (ADR 0008). Um teste
+  reprova a palavra noutro arquivo.
 - **`HogAudio`:** só as views.
 - **A fila é do core.** O Swift acrescenta faixas e avisa que uma terminou; qual é a próxima, e o que
   fazer com a que falha, quem decide é o `queue.rs`.
