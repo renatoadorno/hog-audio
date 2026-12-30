@@ -124,7 +124,9 @@ aprova: um toque no slider não pode impedi-lo de tocar.
   exclusivo vale o teto. Se não tem volume nenhum, a tela continua com o pedido, e ele espera a volta do device dele.
 - **O device que sumiu não descarta nada.** Ele também não responde se tem volume. O pedido fica, a tela o mostra,
   mesmo o que foi feito no instante em que ele sumiu, e a faixa parte nele quando o device volta.
-- **O volume que deixa de responder durante a aquisição recusa a partida.** Nem o pedido nem o teto valeriam.
+- **O volume que respondia na carga e deixa de responder até a partida a recusa,** se ela depende dele: nem o pedido
+  nem o teto valeriam. No compartilhado sem pedido, a faixa toca. O Play seguinte consulta o device de novo, e o
+  volume que sumiu de vez vira o de um device sem volume.
 - **O teto age sobre o volume lido na partida,** e não sobre o da carga. A conta se repete com o som já preparado,
   porque o volume pode subir nesse tempo.
 - **O volume que o teto segurava continua valendo no compartilhado,** que não tem teto. Soltar o device devolve o
@@ -133,7 +135,8 @@ aprova: um toque no slider não pode impedi-lo de tocar.
 - **O `--volume` da CLI continua sendo garantia:** se o device não o cumpre, a faixa não toca.
 - **O pedido que não chegou ao device fica à espera,** porque ele estava sob suspeita ou não respondeu na hora.
   - Se a suspeita não se confirma e o device diz o volume, o pedido é descartado, e a tela volta ao volume dele.
-  - Se a faixa parte ou retoma antes disso, vale o mais baixo entre o do slider e o do device.
+  - Se a faixa parte ou retoma antes disso, vale o mais baixo entre o do slider e o do device. Sem ler o do device, a
+    retomada é recusada, e o pedido continua à espera.
   - Se alguém mexe no volume por fora depois, vale o de fora.
 - **O volume de um device que outro app tomou nunca vira pedido.**
 
