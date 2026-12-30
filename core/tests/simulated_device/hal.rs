@@ -199,6 +199,10 @@ pub(crate) fn settings() -> Settings {
     inspect(|world| world.devices[0].settled())
 }
 
+pub(crate) fn callback_format_reads() -> u32 {
+    inspect(|world| world.devices[0].callback_format_reads)
+}
+
 pub(crate) fn writes() -> Vec<Write> {
     inspect(|world| world.writes.clone())
 }

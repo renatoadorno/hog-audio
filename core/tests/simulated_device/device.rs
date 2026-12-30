@@ -200,6 +200,8 @@ pub(crate) enum Fault {
     PhysicalFormatIgnored,
     /// `noErr`, e o formato físico só muda quando o volume é escrito, com a aquisição já terminada.
     PhysicalFormatSettlesOnVolume,
+    /// O formato físico muda na hora, e o do callback, uma leitura depois.
+    CallbackSettlesLate,
     /// O rate pega, e volta ao de antes do player quando o formato físico é escrito.
     RateFallsBack,
     /// O formato físico de antes do player não é aceito de volta.
@@ -262,6 +264,13 @@ struct Upcoming {
     reads_left: u32,
 }
 
+/// O formato que o callback ainda mostra depois de o físico já ter mudado.
+#[derive(Clone, Copy, Debug)]
+struct Outdated {
+    format: Format,
+    reads_left: u32,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Device {
     pub(crate) id: AudioObjectID,
@@ -287,6 +296,10 @@ pub(crate) struct Device {
     surprise: Option<Format>,
     /// O mesmo, no formato físico.
     physical_surprise: Option<Format>,
+    /// Com `Fault::CallbackSettlesLate`, o que as leituras do formato do callback ainda devolvem.
+    outdated_callback: Option<Outdated>,
+    /// Quantas vezes o player leu o formato do callback.
+    pub(crate) callback_format_reads: u32,
     faults: Vec<Fault>,
     /// O hog é de outro processo.
     pub(crate) other_app: bool,
@@ -333,6 +346,8 @@ impl Device {
             largest_block: None,
             surprise: None,
             physical_surprise: None,
+            outdated_callback: None,
+            callback_format_reads: 0,
             faults: Vec::new(),
             other_app: false,
             written: false,
@@ -521,7 +536,7 @@ impl Device {
                 let surprise = self.physical_surprise.filter(|_| self.written);
                 Ok(format_bytes(&surprise.unwrap_or(physical.format(rate))))
             }
-            kAudioStreamPropertyVirtualFormat => Ok(format_bytes(&self.format_for_callback())),
+            kAudioStreamPropertyVirtualFormat => Ok(format_bytes(&self.read_callback_format())),
             kAudioStreamPropertyLatency => Ok(STREAM_LATENCY.to_ne_bytes().to_vec()),
             kAudioStreamPropertyAvailablePhysicalFormats => {
                 let mut out = Vec::new();
@@ -720,8 +735,26 @@ impl Device {
         Ok(())
     }
 
+    fn read_callback_format(&mut self) -> Format {
+        self.callback_format_reads += 1;
+        if let Some(outdated) = self.outdated_callback.as_mut()
+            && outdated.reads_left > 0
+        {
+            outdated.reads_left -= 1;
+            return outdated.format;
+        }
+        self.format_for_callback()
+    }
+
     fn adopt(&mut self, rate: f64, physical: Layout) {
         const READS_TO_SETTLE: u32 = 2;
+        if self.has(Fault::CallbackSettlesLate) {
+            // A da aquisição vê o formato velho, e a da conferência já veria o novo.
+            self.outdated_callback = Some(Outdated {
+                format: self.format_for_callback(),
+                reads_left: 1,
+            });
+        }
         if self.has(Fault::SettlesLate) {
             self.upcoming = Some(Upcoming {
                 rate,

@@ -6,7 +6,7 @@ use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, CurvePoint};
 
-use crate::device::{CallbackFormat, Device, Fault, Format, Sample};
+use crate::device::{CallbackFormat, Device, Fault, Format, Layout, Sample};
 use crate::failures::play_fails_and_gives_back;
 use crate::hal::{self, Write};
 use crate::mac::{Rig, SimulatedMac, assert_whole};
@@ -284,6 +284,53 @@ fn o_formato_que_assenta_depois_da_aquisicao_toca_a_faixa_inteira() {
     rig.listen_to_end();
 
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+}
+
+/// Um DAC de 16 bits que o player leva a 24 bits não misturáveis: o callback tem de ir junto com o físico.
+fn dac_with_direct_24_bits() -> Device {
+    let layouts = [
+        Layout::mixable(Sample::Int16),
+        Layout::non_mixable(Sample::Int24),
+    ];
+    Device::publishing("DAC simulado", &[44_100.0, 96_000.0], &layouts)
+}
+
+/// O som preparado para o formato antigo seria recusado na conferência, em todo Play.
+#[test]
+fn o_callback_que_assenta_depois_do_fisico_toca_a_faixa_inteira() {
+    let track = track_96_24();
+    let rig = Rig::with(dac_with_direct_24_bits().with_faults(&[Fault::CallbackSettlesLate]));
+
+    rig.play(&track);
+    rig.listen_to_end();
+
+    assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Int24));
+}
+
+/// O float32 também guarda os 24 bits: a espera acaba no prazo, e a faixa toca.
+#[test]
+fn o_callback_que_nunca_deixa_o_float32_toca_assim_mesmo() {
+    let track = track_96_24();
+    let float32 = Sample::Float32.format(96_000.0);
+    let rig = Rig::with(dac_with_direct_24_bits().with_surprise_format(float32));
+
+    rig.play(&track);
+    rig.listen_to_end();
+
+    assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+}
+
+/// Num formato misturável o callback fica em float32, e esperar por ele custaria um quarto de segundo em
+/// toda partida.
+#[test]
+fn o_formato_misturavel_nao_espera_o_callback() {
+    /// O de antes do player, o da aquisição e o da conferência.
+    const READS: u32 = 3;
+    for device in [Device::headphones(), dac()] {
+        let rig = Rig::with(device);
+        rig.play(&track_96_24());
+        assert_eq!(hal::callback_format_reads(), READS);
+    }
 }
 
 /// O decodificador já entrega no formato antigo. O novo também guarda a faixa, mas lido com o tamanho de

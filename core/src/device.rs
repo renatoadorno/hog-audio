@@ -189,17 +189,49 @@ fn wait_for_physical_format(
     target: &PhysicalFormat,
     watch: Option<&WatchState>,
 ) -> bool {
-    let address = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
+    wait_for_stream_format(
+        stream,
+        kAudioStreamPropertyPhysicalFormat,
+        watch.map(|watch| (watch, Watched::PhysicalFormat)),
+        |current| PhysicalFormat::from_asbd(current).same_as(target),
+    )
+}
+
+/// O callback pode chegar ao formato físico depois dele. Só o não misturável promete chegar; sem listener
+/// para isso, a espera confere no intervalo.
+fn wait_for_callback_format(stream: AudioObjectID, target: &AudioStreamBasicDescription) -> bool {
+    let target = PhysicalFormat::from_asbd(&without_mixing_flag(target));
+    wait_for_stream_format(stream, kAudioStreamPropertyVirtualFormat, None, |current| {
+        PhysicalFormat::from_asbd(&without_mixing_flag(current)).same_as(&target)
+    })
+}
+
+fn wait_for_stream_format(
+    stream: AudioObjectID,
+    selector: AudioObjectPropertySelector,
+    wake: Option<(&WatchState, Watched)>,
+    reached: impl Fn(&AudioStreamBasicDescription) -> bool,
+) -> bool {
+    let address = property_address(selector, SCOPE_GLOBAL);
     wait_until(
         || match get_property::<AudioStreamBasicDescription>(stream, &address) {
-            Ok(current) if PhysicalFormat::from_asbd(&current).same_as(target) => Check::Ready,
+            Ok(current) if reached(&current) => Check::Ready,
             Err(status) if device_gone(status) => Check::Gone,
             _ => Check::NotYet,
         },
-        watch.map(|watch| (watch, Watched::PhysicalFormat)),
+        wake,
         Duration::from_millis(10),
         Duration::from_millis(250),
     )
+}
+
+/// O mesmo formato, sem a marca que diz ao HAL para não misturar: ela não muda como as amostras estão
+/// guardadas.
+fn without_mixing_flag(format: &AudioStreamBasicDescription) -> AudioStreamBasicDescription {
+    AudioStreamBasicDescription {
+        mFormatFlags: format.mFormatFlags & !kAudioFormatFlagIsNonMixable,
+        ..*format
+    }
 }
 
 /// Uma escrita de volume da aquisição à espera da conferência.
@@ -851,6 +883,11 @@ impl HoggedDevice {
         // float32 no formato virtual — o que ainda preserva os bits, porque a conversão de
         // inteiro de até 24 bits para float32 e de volta é exata.
         self.virtual_format_locked = set_property(self.stream_id, &virtual_address, &target) == 0;
+        // No misturável o callback fica em float32, e a espera iria sempre até o prazo. Sem falhar no teto,
+        // pelo mesmo motivo do físico.
+        if target.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 {
+            wait_for_callback_format(self.stream_id, &target);
+        }
 
         self.stream_format = get_property(self.stream_id, &virtual_address).map_err(|_| {
             "não consegui ler o formato que o device vai entregar ao callback".to_string()
