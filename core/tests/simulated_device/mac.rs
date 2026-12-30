@@ -327,13 +327,23 @@ pub(crate) fn assert_same(heard: &[u8], music: &[u8]) {
 pub(crate) fn assert_whole(heard: &[u8], music: &[u8]) {
     const LARGEST_FRAME: usize = 8;
     const MOST_SILENCE: usize = (IN_FLIGHT + 2 * BLOCK) as usize * LARGEST_FRAME;
+    let silence = assert_only_silence_after(heard, music);
+    assert!(
+        silence <= MOST_SILENCE,
+        "saíram {silence} bytes de silêncio depois do fim da música"
+    );
+}
+
+/// O mesmo sem limite para o silêncio, que é o que volta, em bytes. É para o som de uma pausa: quem
+/// chama o callback é outra thread, e o silêncio dura o que o escalonador levar para acordar a pausa.
+pub(crate) fn assert_only_silence_after(heard: &[u8], music: &[u8]) -> usize {
     let (sound, rest) = heard.split_at(music.len().min(heard.len()));
     assert_same(sound, music);
     assert!(
-        rest.len() <= MOST_SILENCE && rest.iter().all(|&byte| byte == 0),
-        "saíram {} bytes depois do fim da música",
-        rest.len()
+        rest.iter().all(|&byte| byte == 0),
+        "saiu som depois do fim da música"
     );
+    rest.len()
 }
 
 /// `sound` sem os frames mudos, que é o que uma pausa põe no meio da música. Só serve para faixas de

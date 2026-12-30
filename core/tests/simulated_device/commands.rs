@@ -13,7 +13,8 @@ use hog_audio::tuning::design::DEFAULT_TAPS;
 use crate::device::{CallbackFormat, Device, Fault, Sample};
 use crate::hal;
 use crate::mac::{
-    BLOCK, Pace, Rig, SimulatedMac, assert_same, assert_whole, wait_for_full_ring, without_silence,
+    BLOCK, Pace, Rig, SimulatedMac, assert_only_silence_after, assert_same, assert_whole,
+    wait_for_full_ring, without_silence,
 };
 use crate::track::{Spec, Track};
 
@@ -71,7 +72,7 @@ fn pausar_no_fim_da_faixa_nao_perde_o_ultimo_trecho() {
     rig.pause();
     assert_eq!(rig.engine.state(), PlayerState::Paused);
     let music = track.in_stereo(Sample::Float32);
-    assert_whole(&rig.mac.played(), &music);
+    assert_only_silence_after(&rig.mac.played(), &music);
     rig.engine.play().expect("deveria retomar");
     rig.listen_to_end();
 
