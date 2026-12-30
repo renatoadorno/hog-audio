@@ -19,4 +19,5 @@ mod replaced;
 mod resolutions;
 mod track;
 mod verdict;
+mod volume;
 mod whole_track;
