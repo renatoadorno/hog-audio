@@ -218,7 +218,7 @@ fn a_saida_nova_que_recusa_a_faixa_nao_a_marca() {
     assert_eq!(player.queue_items()[0].failure, None);
 }
 
-/// É o que a CLI mostra como "negociado".
+/// O relatório acompanha a partida, e não a carga. A CLI o imprime antes de tocar, e mostra o da carga.
 #[test]
 fn o_relatorio_do_device_diz_o_que_a_partida_negociou() {
     let track = cd_track();

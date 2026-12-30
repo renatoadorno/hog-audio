@@ -42,16 +42,19 @@ auto-avanço:
 - **Não toca:** a faixa não carregou, ou não partiu, por causa do arquivo ou de um formato que o device em uso
   não aceita.
   - O auto-avanço a pula. Quem a tenta de novo é o ouvinte.
-  - Some quando ela volta a carregar ou parte, do início ou do meio.
+  - Some quando ela carrega ou parte, do início ou do meio.
+  - A troca de modo e a mudança de saída não marcam. Se é o arquivo que falha ali, a marca vem no Play
+    seguinte.
 - **Acabou antes da hora:** a faixa tocou, e o som acabou antes do que devia.
   - O auto-avanço não a pula: a música pode estar toda no arquivo, ou o disco ter falhado só daquela vez.
-  - Some quando ela volta a carregar ou parte do início. Partir do meio não prova que ela toca inteira.
+  - Some quando ela parte do início. Carregar ou partir do meio não prova que ela toca inteira.
 
-Quando o problema é da saída, a faixa não ganha marca nem perde a que tem. É assim quando outro app toma o
-device, e quando ela carregou numa saída e é a saída nova, ou o modo novo, que não a aceita.
+Quando o problema é da saída, a faixa não ganha marca, e a de que acabou antes da hora continua. É assim
+quando outro app toma o device, e quando ela carregou numa saída e é a saída nova, ou o modo novo, que não a
+aceita.
 
 A linha mostra o mesmo triângulo quando a tela não conseguiu ler o arquivo ao pôr a faixa na fila. Esse não
-muda o auto-avanço. Quando a faixa carrega, a tela lê o arquivo de novo, e ele some.
+muda o auto-avanço. Quando a faixa carrega, a tela lê o arquivo de novo, e ele some se a leitura der certo.
 
 ### O último trecho
 
@@ -87,15 +90,20 @@ muda o auto-avanço. Quando a faixa carrega, a tela lê o arquivo de novo, e ele
 - Nenhuma amostra de arquivo íntegro muda.
 - Pausar leva o tempo de o device tocar o que recebeu, em geral alguns centésimos de segundo.
 - A API ganha `loaded_track()`, o formato da faixa que está no core. O app o lê depois do Play, da troca de
-  modo, da recuperação do device e de um comando que falhou; os outros comandos já o devolvem.
+  modo e da recuperação do device. Lê também quando um comando da fila falha e quando o avanço não acha o que
+  tocar, porque a fila pode ter mudado mesmo assim. Os que dão certo já o devolvem.
 
 **Limites conhecidos:**
 
 - **WAV, CAF e W64 cortados não avisam:** o macOS ajusta a duração declarada ao que restou do arquivo.
 - **ALAC com bits trocados não avisa:** o decodificador entrega todos os frames, sem erro.
 - **Arquivo trocado com a faixa no meio.** A posição se guarda em frames: num arquivo de outro rate ela cai
-  noutro instante, e num mais curto a partida é recusada até a faixa ser carregada de novo. Se o mais curto não
-  declara a duração, a partida é aceita, não sai nada, e a faixa acaba com o aviso.
+  noutro instante, e num mais curto a partida é recusada, sem tomar o device, até a faixa ser carregada de
+  novo. Se o mais curto não declara a duração, a partida é aceita, não sai nada, e a faixa acaba com o aviso.
+- **Arquivo reescrito no lugar, noutro formato, enquanto toca** vira ruído, sem aviso: o decodificador já leu
+  o cabeçalho e interpreta o conteúdo novo no formato antigo. Trocá-lo por renomeação não causa isso.
+- **A faixa que o device ou o modo recusou** continua pulada depois de trocar de saída ou de modo, até o
+  ouvinte a escolher na fila.
 - **O selo de qualidade e a duração na linha da fila** são os da última vez que a faixa carregou, ou os de
   quando entrou na fila. Trocar o arquivo sem carregá-la de novo não os muda.
 - **A troca de modo, a mudança de saída e a parada por rate trocado** param o device sem esperar. O que ele

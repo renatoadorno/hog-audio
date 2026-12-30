@@ -307,10 +307,11 @@ impl AudioPlayer {
         result
     }
 
-    /// Começa ou retoma a reprodução. As duas causas de falha chegam com tipos diferentes de
+    /// Começa ou retoma a reprodução. As três causas de falha chegam com tipos diferentes de
     /// propósito: `PlayerError::State` quando o pedido não faz sentido no estado atual (nada
-    /// carregado, ou uma falha anterior que só se resolve recarregando) — nada que reter o
-    /// hardware; `PlayerError::Device` quando o device recusou ou não respondeu.
+    /// carregado, ou uma falha anterior que só se resolve recarregando); `PlayerError::Load` quando o
+    /// problema é do arquivo, que pode ter mudado no disco desde a carga, e aí a faixa fica marcada;
+    /// `PlayerError::Device` quando o device recusou ou não respondeu.
     pub fn play(&self) -> Result<(), PlayerError> {
         let _command = self.command_lock();
         self.ensure_running()?;
