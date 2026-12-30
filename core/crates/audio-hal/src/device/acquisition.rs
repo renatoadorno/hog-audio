@@ -23,8 +23,9 @@ fn hog_busy_message(owner: pid_t, app: Option<&str>) -> String {
     )
 }
 
-/// Confere que ninguém tem o hog, antes de qualquer escrita: num device de outro app, escrever mexeria no áudio
-/// dele. O nosso próprio pid também é erro — reescrever o hog com o mesmo pid o desliga.
+/// Confere que ninguém tem o hog, antes de qualquer escrita, nos dois modos: num device de outro app, escrever
+/// mexeria no áudio dele. O nosso próprio pid também é erro: outra parte do player ainda segura o device, e, no
+/// exclusivo, reescrever o hog com o mesmo pid o desliga.
 fn confirm_free(device: AudioObjectID) -> Result<(), String> {
     let me = std::process::id().cast_signed();
     match hog_owner(device) {
@@ -96,15 +97,12 @@ impl HoggedDevice {
 
     /// Guarda o que `restore` vai devolver, lido do hardware agora.
     ///
-    /// `OutputDevice::nominal_rate` não serve: ele pode ter sido lido com o hardware ainda retido por
-    /// uma sessão anterior. `Engine::load` consulta o device antes de soltá-lo, de propósito, para
-    /// poder negociar sem apagar a faixa em reprodução se a negociação falhar. Um valor
-    /// cacheado dessa consulta não é o rate original do hardware — é o rate que a própria
-    /// sessão anterior impôs. Confiar nele aqui gravaria o restaurar errado e, se coincidir
-    /// com o rate da faixa nova, também pularia a troca de rate (`switch_rate`) com o
-    /// hardware já devolvido a outra taxa por baixo. A fonte da verdade tem que ser o
-    /// hardware agora, com o device já livre — `stop_and_release` sempre roda antes de
-    /// qualquer `acquire` —, tanto para o que restaurar quanto para decidir a troca.
+    /// `OutputDevice::nominal_rate` não serve: com um device retido, `Engine::load` negocia a faixa nova com o
+    /// `OutputDevice` da consulta que o escolheu, e o rate dali pode já não ser o do hardware. Confiar
+    /// nele aqui gravaria o restaurar errado e, se coincidir com o rate da faixa nova, também pularia a
+    /// troca de rate (`switch_rate`). A fonte da verdade é o hardware agora, com o device já livre —
+    /// `stop_and_release` sempre roda antes de qualquer `acquire` —, tanto para o que restaurar quanto
+    /// para decidir a troca.
     fn save_original(&mut self) -> Result<(), String> {
         self.original_rate = self.live_rate()?;
 

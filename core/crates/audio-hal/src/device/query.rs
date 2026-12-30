@@ -194,7 +194,7 @@ pub(super) fn pcm_format(format: &AudioStreamBasicDescription) -> Option<PcmForm
     })
 }
 
-/// A cópia de leitura que a regra da perda compara. O original fica aqui, e é ele que volta ao device.
+/// A cópia de leitura que a regra da perda compara. Quem volta ao device é o original, que o `HoggedDevice` guarda.
 pub(super) fn physical_format(format: &AudioStreamBasicDescription) -> PhysicalFormat {
     PhysicalFormat {
         sample_rate: format.mSampleRate,

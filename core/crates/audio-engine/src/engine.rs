@@ -46,7 +46,7 @@ pub const DEFAULT_CEILING: f64 = 0.5;
 /// isto, ele não está sendo chamado: é a perda que chega sem notificação.
 const STALL_LIMIT: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// A mesma tolerância da confirmação de escrita em `device.rs`: abaixo disto, é o volume que o
+/// A mesma tolerância da confirmação de escrita em `device/volume.rs`: abaixo disto, é o volume que o
 /// próprio engine aplicou.
 const VOLUME_TOLERANCE: f32 = 0.005;
 
@@ -1429,10 +1429,8 @@ impl Engine {
     }
 
     /// Incondicional: sem nada retido, vira no-op. O fim da faixa e a pausa só param o callback, e o
-    /// `HoggedDevice` antigo pode continuar com o device. Com ele vivo, a `acquire()` da partida gravaria
-    /// como "original" o rate e o formato que ele pôs, e o Drop dele revogaria hog mode e reverteria
-    /// rate/formato por baixo de uma sessão que se acredita exclusiva — tudo retornando noErr, sem nenhum
-    /// sinal de erro.
+    /// `HoggedDevice` antigo pode continuar com o device. Com ele vivo, a partida seria recusada: o hog ainda é
+    /// deste processo.
     fn release_previous(&self, inner: &mut EngineInner) {
         let releasing = Instant::now();
         #[expect(
