@@ -41,6 +41,7 @@ name = "volume_notification"
 path = "../../tests/volume_notification.rs"
 
 [dependencies]
+audio-domain = { path = "../audio-domain" }
 coreaudio-sys = "0.2.18"
 uniffi = { version = "0.32", features = ["cli"] }
 
