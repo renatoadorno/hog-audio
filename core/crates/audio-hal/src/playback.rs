@@ -95,7 +95,7 @@ impl PlaybackReader {
         // SAFETY: este é o único `PlaybackReader`, emprestado com `&mut`, e nenhum callback ficou com ele:
         // `into_callback` o consome.
         let reading = unsafe { &mut *playback.reading.get() };
-        playback.take_music(reading, block)
+        playback.take_music(&mut reading.ring, block)
     }
 
     /// O que o callback lê, por ponteiro cru. Quem registra o callback tem de o manter vivo até o registro acabar.
@@ -113,10 +113,6 @@ impl PlaybackReader {
 /// tem de ser o `Playback` de `PlaybackReader::into_callback`, registrado em
 /// `AudioDeviceCreateIOProcID` e vivo durante toda a chamada. Os testes deste módulo cumprem o mesmo
 /// contrato à mão, com um `AudioBufferList` sintético.
-#[expect(
-    clippy::too_many_lines,
-    reason = "o callback fica inteiro sob um `SAFETY` só, com os mesmos três invariantes"
-)]
 pub(crate) unsafe extern "C" fn io_proc(
     _device: AudioObjectID,
     _now: *const AudioTimeStamp,
@@ -134,122 +130,75 @@ pub(crate) unsafe extern "C" fn io_proc(
     //    guarda o `Arc<Playback>` até destruir o registro, e o vaza se a destruição falhar. Que
     //    nenhum callback corra depois de destruído vem do comportamento do Core Audio; o cabeçalho
     //    dele não promete, e por isso o engine ainda segura uma referência até o fim da soltura.
-    // 2. `output_data`, e cada `mBuffers[i].mData` dentro dele, vêm do Core Audio válidos por
-    //    `mDataByteSize` bytes enquanto a chamada durar. O cabeçalho (`AudioHardware.h`) prevê
-    //    `mData` nulo em stream desligado, e o player não desliga nenhum: isso se faz escrevendo
-    //    `kAudioDevicePropertyIOProcStreamUsage`, que ele não usa. `mBuffers` é array de
-    //    tamanho variável: são `mNumberBuffers` elementos contíguos, e o tipo só declara o
-    //    primeiro. Por isso `buffers` sai de `output_data` sem passar por uma referência ao
-    //    array, que só daria acesso a esse primeiro. O ramo não intercalado conta com todos do
-    //    mesmo tamanho, que é como esse formato se define, e não confere.
+    // 2. `output_data`, e cada buffer dentro dele, vêm do Core Audio e valem enquanto a chamada
+    //    durar, que é o que `Request::new` pede.
     // 3. `reading` só é tocado aqui, porque o `PlaybackReader` acabou no registro, e o Core Audio
     //    chama o IOProc numa thread por vez (ver o `unsafe impl Sync for Playback` acima).
-    unsafe {
-        let p = &*(context as *const Playback);
-        let reading = &mut *p.reading.get();
-        if output_data.is_null() || (*output_data).mNumberBuffers == 0 {
-            return 0;
+    let (playback, reading, request) = unsafe {
+        let playback = &*(context as *const Playback);
+        let reading = &mut *playback.reading.get();
+        (playback, reading, Request::new(output_data))
+    };
+    let Some(request) = request else {
+        return 0;
+    };
+    if playback.pausing.load(Ordering::Acquire) {
+        playback.hold_music(reading, request);
+    } else if playback.non_interleaved {
+        playback.fill_per_channel(reading, request);
+    } else {
+        playback.fill_interleaved(reading, request);
+    }
+    0
+}
+
+/// O que o device pede numa chamada: um buffer com todos os canais ou, no formato não intercalado, um por canal.
+struct Request<'a>(&'a mut [AudioBuffer]);
+
+impl Request<'_> {
+    /// `None` se não há o que preencher.
+    ///
+    /// # Safety
+    ///
+    /// `list` é nulo ou vale durante todo o tempo de vida do `Request`, com `mNumberBuffers` buffers contíguos.
+    /// Cada `mData` é nulo ou vale por `mDataByteSize` bytes nesse tempo, e ninguém mais os toca.
+    unsafe fn new(list: *mut AudioBufferList) -> Option<Self> {
+        if list.is_null() {
+            return None;
         }
+        // SAFETY: `list` não é nulo, e é o contrato desta função. O tipo só declara o primeiro buffer, e por isso
+        // o endereço dele sai de `list`: uma referência ao array só daria acesso a esse primeiro.
+        let buffers = unsafe {
+            let count = (*list).mNumberBuffers as usize;
+            let first = (&raw mut (*list).mBuffers).cast::<AudioBuffer>();
+            std::slice::from_raw_parts_mut(first, count)
+        };
+        (!buffers.is_empty()).then_some(Self(buffers))
+    }
 
-        let buffer_count = (*output_data).mNumberBuffers as usize;
-        let buffers = (&raw mut (*output_data).mBuffers).cast::<AudioBuffer>();
+    fn count(&self) -> usize {
+        self.0.len()
+    }
 
-        if p.pausing.load(Ordering::Acquire) {
-            for i in 0..buffer_count {
-                let b = &mut *buffers.add(i);
-                std::ptr::write_bytes(b.mData.cast::<u8>(), 0, b.mDataByteSize as usize);
-            }
-            let bytes_per_frame = if p.non_interleaved {
-                p.bytes_per_sample
-            } else {
-                p.bytes_per_frame
-            };
-            let frames = (*buffers).mDataByteSize / bytes_per_frame;
-            if p.music_has_left(reading, 0, frames as usize) {
-                p.drained.store(true, Ordering::Release);
-            }
-            return 0;
+    /// Os bytes do buffer `index`. O cabeçalho (`AudioHardware.h`) prevê `mData` nulo em stream desligado: não há
+    /// o que preencher nele.
+    fn bytes(&mut self, index: usize) -> &mut [u8] {
+        let buffer = &self.0[index];
+        if buffer.mData.is_null() {
+            return &mut [];
         }
-
-        // Antes de ler o ring, e não depois: a produtora pode gravar o último bloco e terminar entre
-        // as duas coisas, e ele se perderia. Se ela já tinha terminado, a leitura abaixo vê tudo.
-        let producer_done = p.producer_is_done();
-
-        if !p.non_interleaved {
-            let b = &mut *buffers;
-            let need = b.mDataByteSize as usize;
-            let dst = std::slice::from_raw_parts_mut(b.mData.cast::<u8>(), need);
-            let got = p.take_music(reading, dst);
-            p.status
-                .add_frames((need / p.bytes_per_frame as usize) as u64);
-            if got < need {
-                // Silêncio é o único preenchimento seguro: lixo de memória enviado ao DAC vira
-                // ruído branco em volume total.
-                std::ptr::write_bytes(dst.as_mut_ptr().add(got), 0, need - got);
-            }
-            let frame = p.bytes_per_frame as usize;
-            let music_has_left = p.music_has_left(reading, got / frame, (need - got) / frame);
-            if got < need {
-                if !producer_done {
-                    p.status.add_underrun();
-                } else if music_has_left {
-                    p.finished.store(true, Ordering::Release);
-                }
-            }
-            return 0;
+        // SAFETY: não é nulo, e o resto é o contrato de `new`. O empréstimo de `self` impede dois ao mesmo tempo.
+        unsafe {
+            std::slice::from_raw_parts_mut(buffer.mData.cast(), buffer.mDataByteSize as usize)
         }
+    }
 
-        let frames = ((*buffers).mDataByteSize / p.bytes_per_sample) as usize;
-        let need = frames * p.bytes_per_frame as usize;
-        if need > reading.scratch.len() {
-            // O device pediu mais do que reservamos: cala, não arrisca.
-            for i in 0..buffer_count {
-                let b = &mut *buffers.add(i);
-                std::ptr::write_bytes(b.mData.cast::<u8>(), 0, b.mDataByteSize as usize);
-            }
-            p.music_has_left(reading, 0, frames);
-            p.status.add_underrun();
-            return 0;
+    /// Silêncio é o único preenchimento seguro: lixo de memória enviado ao DAC vira ruído branco em
+    /// volume total.
+    fn silence(&mut self) {
+        for index in 0..self.count() {
+            self.bytes(index).fill(0);
         }
-
-        let take = aligned_read_size(need, p.ring.available_to_read(), p.bytes_per_frame);
-        let got = reading.ring.read(&mut reading.scratch[..take]);
-        let scratch = &mut reading.scratch;
-        p.status.add_frames(frames as u64);
-        if got < need {
-            std::ptr::write_bytes(scratch.as_mut_ptr().add(got), 0, need - got);
-        }
-
-        // Desintercala: o ring guarda LRLRLR..., o device quer um buffer por canal. Buffers além
-        // dos canais que temos recebem silêncio.
-        let sample = p.bytes_per_sample as usize;
-        let frame = p.bytes_per_frame as usize;
-        for ch in 0..buffer_count {
-            let b = &mut *buffers.add(ch);
-            let dst = b.mData.cast::<u8>();
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "o limite de `ch` já veio de um `u32`, o `mNumberBuffers`"
-            )]
-            if ch as u32 >= p.channels {
-                std::ptr::write_bytes(dst, 0, b.mDataByteSize as usize);
-                continue;
-            }
-            let src = scratch.as_ptr().add(ch * sample);
-            for f in 0..frames {
-                std::ptr::copy_nonoverlapping(src.add(f * frame), dst.add(f * sample), sample);
-            }
-        }
-
-        let music_has_left = p.music_has_left(reading, got / frame, (need - got) / frame);
-        if got < need {
-            if !producer_done {
-                p.status.add_underrun();
-            } else if music_has_left {
-                p.finished.store(true, Ordering::Release);
-            }
-        }
-        0
     }
 }
 
@@ -318,11 +267,88 @@ impl Playback {
         self.producer_done.load(Ordering::Acquire)
     }
 
+    /// Pausando: o device recebe silêncio, e a música fica no ring.
+    fn hold_music(&self, reading: &mut Reading, mut request: Request<'_>) {
+        request.silence();
+        let bytes_per_frame = if self.non_interleaved {
+            self.bytes_per_sample
+        } else {
+            self.bytes_per_frame
+        };
+        let frames = request.bytes(0).len() / bytes_per_frame as usize;
+        if self.music_has_left(reading, 0, frames) {
+            self.drained.store(true, Ordering::Release);
+        }
+    }
+
+    /// Todos os canais num buffer só, como o ring guarda.
+    fn fill_interleaved(&self, reading: &mut Reading, mut request: Request<'_>) {
+        // Antes de ler o ring, e não depois: a produtora pode gravar o último bloco e terminar entre
+        // as duas coisas, e ele se perderia. Se ela já tinha terminado, a leitura abaixo vê tudo.
+        let producer_done = self.producer_is_done();
+        let block = request.bytes(0);
+        let got = self.take_music(&mut reading.ring, block);
+        block[got..].fill(0);
+        self.account(reading, got, block.len(), producer_done);
+    }
+
+    /// Um buffer por canal: o ring guarda LRLRLR..., e cada buffer leva as amostras do seu. Os que passam dos
+    /// canais da música recebem silêncio.
+    fn fill_per_channel(&self, reading: &mut Reading, mut request: Request<'_>) {
+        // Antes de ler o ring, como em `fill_interleaved`.
+        let producer_done = self.producer_is_done();
+        let sample = self.bytes_per_sample as usize;
+        let frame = self.bytes_per_frame as usize;
+        let frames = request.bytes(0).len() / sample;
+        let need = frames * frame;
+        if need > reading.scratch.len() {
+            // O device pediu mais do que reservamos: cala, não arrisca.
+            request.silence();
+            self.music_has_left(reading, 0, frames);
+            self.status.add_underrun();
+            return;
+        }
+
+        let block = &mut reading.scratch[..need];
+        let got = self.take_music(&mut reading.ring, block);
+        block[got..].fill(0);
+        for channel in 0..request.count() {
+            let target = request.bytes(channel);
+            if channel >= self.channels as usize {
+                target.fill(0);
+                continue;
+            }
+            let from = channel * sample;
+            for (target, frame) in target
+                .chunks_exact_mut(sample)
+                .zip(block.chunks_exact(frame))
+            {
+                target.copy_from_slice(&frame[from..from + sample]);
+            }
+        }
+        self.account(reading, got, need, producer_done);
+    }
+
     /// Passa do ring para `block` só frames inteiros; devolve quantos bytes.
-    fn take_music(&self, reading: &mut Reading, block: &mut [u8]) -> usize {
+    fn take_music(&self, ring: &mut RingReader, block: &mut [u8]) -> usize {
         let available = self.ring.available_to_read();
         let take = aligned_read_size(block.len(), available, self.bytes_per_frame);
-        reading.ring.read(&mut block[..take])
+        ring.read(&mut block[..take])
+    }
+
+    /// Registra um bloco entregue: `need` bytes, dos quais `got` são música e o resto é silêncio.
+    fn account(&self, reading: &mut Reading, got: usize, need: usize, producer_done: bool) {
+        let frame = self.bytes_per_frame as usize;
+        self.status.add_frames((need / frame) as u64);
+        let music_has_left = self.music_has_left(reading, got / frame, (need - got) / frame);
+        if got == need {
+            return;
+        }
+        if !producer_done {
+            self.status.add_underrun();
+        } else if music_has_left {
+            self.finished.store(true, Ordering::Release);
+        }
     }
 
     /// Chamado pelo callback, com os frames de música e de silêncio que ele entrega. Devolve se o
