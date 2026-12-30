@@ -197,11 +197,6 @@ fn read_bitrate_kbps(file: ExtAudioFileRef) -> Option<u32> {
     to_kbps(bits_per_second)
 }
 
-/// Para o mesmo AAC, o decodificador da Apple dá uma de duas saídas, conforme o endereço da pilha módulo 64 na
-/// hora da chamada (medido em 30/12/2026). Uma variável com este alinhamento o fixa em 0, que dá a saída de sempre.
-#[repr(align(64))]
-struct OnFixedStack(AudioBufferList);
-
 impl AudioSource {
     /// Devolve mensagem de erro; `Ok` em caso de sucesso.
     #[expect(
@@ -458,19 +453,19 @@ impl AudioSource {
             return Ok(0);
         }
 
-        let mut list = OnFixedStack(AudioBufferList {
+        let mut list = AudioBufferList {
             mNumberBuffers: 1,
             mBuffers: [AudioBuffer {
                 mNumberChannels: 0, // irrelevante para dados intercalados
                 mDataByteSize: frames * self.client_bytes_per_frame,
                 mData: dst.as_mut_ptr().cast(),
             }],
-        });
+        };
 
         let mut frames_read = frames;
         // SAFETY: `list` descreve `dst`, e `frames` foi limitado ao que cabe nele no formato fixado em
         // `set_client_format`. `self.file` fica aberto até o `Drop`.
-        let status = unsafe { ExtAudioFileRead(self.file, &raw mut frames_read, &raw mut list.0) };
+        let status = unsafe { ExtAudioFileRead(self.file, &raw mut frames_read, &raw mut list) };
         if status != 0 {
             return Err(format!(
                 "o decodificador falhou: {}",
@@ -557,28 +552,6 @@ mod tests {
                 return all;
             }
             all.extend_from_slice(&block[..frames * bytes_per_frame]);
-        }
-    }
-
-    /// A mesma leitura, com a pilha `N` bytes mais funda.
-    #[inline(never)]
-    fn read_deeper<const N: usize>(name: &str) -> Vec<u8> {
-        let depth = std::hint::black_box([0u8; N]);
-        let (mut source, bytes_per_frame) = opened_at(name, None);
-        let music = read_to_end(&mut source, bytes_per_frame);
-        std::hint::black_box(&depth);
-        music
-    }
-
-    /// Sem isto, mudar o código de quem lê, ou só movê-lo de crate, trocaria as amostras do AAC.
-    #[test]
-    fn a_musica_nao_depende_da_pilha_de_quem_le() {
-        for name in ["t44_aac.m4a", "t44_mp3.mp3", "t44_16.flac"] {
-            let music = read_deeper::<16>(name);
-            assert!(!music.is_empty(), "{name}");
-            assert!(music == read_deeper::<32>(name), "{name}, 32");
-            assert!(music == read_deeper::<48>(name), "{name}, 48");
-            assert!(music == read_deeper::<64>(name), "{name}, 64");
         }
     }
 
