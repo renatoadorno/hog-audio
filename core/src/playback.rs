@@ -566,6 +566,40 @@ mod tests {
         }
     }
 
+    /// São três threads: a produtora grava o aviso, o callback marca o fim, e o engine lê os dois. Só o Miri vê
+    /// a barreira que faltar.
+    #[test]
+    fn quem_ve_o_fim_ve_o_aviso_da_produtora() {
+        const ROUNDS: usize = if cfg!(miri) { 8 } else { 60 };
+        for non_interleaved in [false, true] {
+            for round in 0..ROUNDS {
+                let status = Arc::new(SharedStatus::new());
+                let client = client_format(4, 2);
+                let playback = Playback::new(16, &client, non_interleaved, 0, status);
+                std::thread::scope(|threads| {
+                    threads.spawn(|| {
+                        playback
+                            .early_end
+                            .get_or_init(|| "acabou antes".to_string());
+                        playback.mark_producer_done();
+                    });
+                    threads.spawn(|| {
+                        while !playback.finished.load(Ordering::Relaxed) {
+                            ask_four_frames(&playback);
+                        }
+                    });
+                    while !playback.finished.load(Ordering::Acquire) {
+                        std::hint::spin_loop();
+                    }
+                    assert!(
+                        playback.early_end.get().is_some(),
+                        "o aviso se perdeu (não intercalado: {non_interleaved}, {round})"
+                    );
+                });
+            }
+        }
+    }
+
     /// Pede 4 frames estéreo de 4 bytes e devolve o que saiu, intercalado.
     fn ask_four_frames(playback: &Playback) -> Vec<u8> {
         let mut left = vec![0xFFu8; 8];
