@@ -112,9 +112,10 @@ O que a negociação escolhe, a conferência aceita, num device que obedece.
 
 ### O volume pedido
 
-No device em que o ouvinte pediu o volume, a faixa não parte acima do que a tela mostra. No exclusivo, ela também
-não parte acima do teto sem ele pedir, salvo num device que não obedece. E o DAC sem volume é o que o veredito mais
-aprova: um toque no slider não pode impedi-lo de tocar.
+Quando a partida leva ao device um volume pedido, a faixa só toca se ele o assumir. Sem pedido, no exclusivo, a
+partida manda baixar ao teto o volume que lê acima dele. As regras abaixo querem que nenhuma faixa parta acima do que
+a tela mostra, mas não cobrem toda sequência: as que escapam estão nos limites conhecidos. E o DAC sem volume é o que
+o veredito mais aprova: um toque no slider não pode impedi-lo de tocar.
 
 - **O pedido do slider que o device recusou não é guardado.** Vale o anterior. Se o device parou noutro valor, como
   faz o que anda de 10 em 10%, vale esse, e a tela o mostra.
@@ -125,8 +126,10 @@ aprova: um toque no slider não pode impedi-lo de tocar.
 - **O device que sumiu não descarta nada.** Ele também não responde se tem volume. O pedido fica, a tela o mostra,
   mesmo o que foi feito no instante em que ele sumiu, e a faixa parte nele quando o device volta.
 - **O volume que respondia na carga e deixa de responder até a partida a recusa,** se ela depende dele: nem o pedido
-  nem o teto valeriam. No compartilhado sem pedido, a faixa toca. A recusa se repete até o volume voltar, ou até o
-  ouvinte escolher a faixa de novo, que é quando o player consulta o device outra vez. Insistir no Play não prova nada.
+  nem o teto valeriam. Vale o mesmo para o que o player ajustava e virou só leitura. No compartilhado sem pedido, a
+  faixa toca. A recusa se repete até o volume voltar, ou até o ouvinte escolher a faixa de novo, que é quando o player
+  consulta o device outra vez. Insistir no Play não prova nada. O texto da recusa diz que, escolhida de novo, a faixa
+  pode sair no volume do device, sem teto.
 - **O teto age sobre o volume lido na partida,** e não sobre o da carga. A conta se repete com o som já preparado,
   porque o volume pode subir nesse tempo.
 - **O volume que o teto segurava continua valendo no compartilhado,** que não tem teto. Soltar o device devolve o
@@ -134,7 +137,8 @@ aprova: um toque no slider não pode impedi-lo de tocar.
   dele.
 - **O `--volume` da CLI continua sendo garantia:** se o device não o cumpre, a faixa não toca.
 - **O pedido que não chegou ao device fica à espera,** porque ele estava sob suspeita ou não respondeu na hora.
-  - Se a suspeita não se confirma e o device diz o volume, o pedido é descartado, e a tela volta ao volume dele.
+  - Se o device continua com o player e diz o volume, o pedido é descartado, e a tela volta ao volume dele. O poll o
+    relê até lá.
   - Se a faixa parte ou retoma antes disso, vale o mais baixo entre o do slider e o do device. Sem ler o do device, a
     retomada é recusada, e o pedido continua à espera.
   - Se alguém mexe no volume por fora depois, vale o de fora.
@@ -201,6 +205,33 @@ provaria. Num DAC externo, o que ele faz depois de receber as amostras também n
   avisa; a tela, só se o ouvinte mexeu no slider.
 - **O teto também não age num volume que o player não lê já na carga.** Baixá-lo sem saber onde está poderia
   subi-lo. Nem a CLI avisa: o veredito diz que o volume não se lê.
+- **Sem o volume falhar, estas sequências põem a faixa acima do que a tela mostrava, ou do teto.** Os números são
+  exemplos:
+  - No compartilhado, com o slider em 30%, outro app toma o device, deixa 100% e sai: o Play sai em 100%.
+  - No compartilhado, o app acaba de abrir com o Mac em 90%: o slider mostra 50%, e o Play sai em 90%.
+  - O volume do Mac sobe com a faixa só carregada, sem pedido: o Play sai no novo, e no exclusivo, até o teto.
+  - O slider pede 30% no fone, uma faixa toca num DAC com volume, e o fone volta no exclusivo: sai nos 50% do teto.
+  - Parado, o ouvinte troca o modo, pede 90% no slider e muda a saída para um DAC: os 90% valem no DAC, acima do teto.
+- **Com o volume falhando, estas também põem.** Só o device simulado as mostrou, e a última só foi lida no código:
+  - A partida é recusada por volume perdido, e o ouvinte escolhe a faixa de novo ou troca o modo: ela sai no volume do
+    device, sem teto. Se o volume sumiu ou virou só leitura, nem o pedido vale.
+  - O teto segura 50%, o volume não se lê na soltura e volta, e o modo vai para o compartilhado: sai nos 90% do Mac.
+  - Na pausa, com um pedido à espera, o volume deixa de se ler e de se ajustar: o Play retoma no do device.
+  - Na pausa, com um pedido à espera, o volume deixa de responder na escrita: o segundo Play retoma no do device.
+  - Na pausa, com um pedido à espera, o volume some: o Play retoma no do device, e a tela fica sem porcentagem.
+  - Na pausa, sem pedido, o volume sobe e deixa de se ler: o Play retoma nele, com a tela no de antes.
+  - O volume sobe e deixa de se ler enquanto o som é preparado: a faixa sai nele, com a tela no da carga.
+  - Com a faixa tocando, o volume muda por fora na hora em que não se lê: a tela fica no de antes.
+  - Um device que não manda avisos deixa de responder por um instante, com o slider em movimento: a tela fica no pedido,
+    e o som no volume de antes, até o fim da faixa.
+  - O device responde que baixou ao teto e não baixa: a faixa toca acima dele, e só a CLI avisa.
+  - Um pedido espera o device, outro app o toma e muda o volume, e o poll lê esse volume antes do aviso da tomada: a
+    faixa seguinte parte nele.
+- **Em três, o player muda o volume sem dever:**
+  - No compartilhado, o slider pede 90% sob suspeita, com o device em 30%, e uma faixa parte antes da resposta: ela sai
+    em 90%, e não no mais baixo dos dois.
+  - O teto segurou 50% no fone, a fila fechou, e o ouvinte usa o Mac em 80%: o Play no compartilhado baixa o Mac a 50%.
+  - Outro app toma o device, e o slider se mexe antes do poll seguinte, em até 100 ms: o player escreve no device dele.
 - **Uma leitura de volume, mudo ou balanço que falha no meio da faixa** deixa a resposta em "volume ilegível" até a
   próxima partida.
 - **O formato do callback que muda com a faixa tocando ou pausada** não é visto: o player acompanha o rate e o
