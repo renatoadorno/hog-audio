@@ -643,6 +643,7 @@ mod tests {
             physical_formats: Vec::new(),
             nominal_rate: 44_100.0,
             volume: 0.9,
+            volume_adjustable: true,
             current_family: None,
         }
     }

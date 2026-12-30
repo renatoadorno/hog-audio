@@ -598,6 +598,38 @@ fn o_volume_que_some_entre_a_carga_e_o_play_recusa_a_partida() {
     }
 }
 
+/// Na carga o volume se ajustava, e no Play ele só se ajusta no aparelho. A faixa sairia nos 90% dele, acima dos 10% da
+/// tela ou do teto.
+#[test]
+fn o_volume_que_vira_so_leitura_entre_a_carga_e_o_play_recusa_a_partida() {
+    let track = track_44_16();
+    for (mode, requested, starts_at) in [
+        (OutputMode::Exclusive, Some(0.1), 0.1),
+        (OutputMode::Shared, Some(0.1), 0.1),
+        (OutputMode::Exclusive, None, 0.5),
+    ] {
+        let case = format!("{mode:?}, pedido {requested:?}");
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.engine.load(track.path()).expect("deveria carregar");
+        if let Some(requested) = requested {
+            rig.engine.set_volume(requested).expect("deveria guardar");
+        }
+        hal::lose_volume(Fault::VolumeFixed);
+
+        let error = rig.engine.play().expect_err(&case);
+
+        assert!(error.contains("deixou de responder"), "{case}: {error}");
+        assert!(!hal::writes().contains(&hal::Write::Start), "{case}");
+        hal::recover_volume(Fault::VolumeFixed);
+        rig.engine.play().expect("o volume voltou a obedecer");
+        assert_eq!(hal::settings().volume, Some(starts_at), "{case}");
+        assert_eq!(rig.engine.status().volume(), Some(starts_at), "{case}");
+    }
+}
+
 /// Insistir no Play não prova que o volume voltou: a faixa sairia nos 90% do device, acima do teto e do pedido. Só a
 /// escolha da faixa consulta o device de novo, e a recusa diz isso.
 #[test]

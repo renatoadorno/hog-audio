@@ -1428,8 +1428,9 @@ impl Engine {
         inner.decision = Some(decision.clone());
         inner.track = Some(describe_track(&source, &device));
 
+        // O que o device respondeu na carga também conta: entre ela e este Play, o volume pode ter deixado de obedecer.
         let volume_before = VolumeAnswer {
-            adjustable: has_adjustable_volume(device.id),
+            adjustable: device.volume_adjustable || has_adjustable_volume(device.id),
             readable: device.volume >= 0.0,
         };
         let acquiring = Instant::now();
@@ -2516,6 +2517,7 @@ pub(crate) mod testing {
             physical_formats: Vec::new(),
             nominal_rate: 44_100.0,
             volume: 0.5,
+            volume_adjustable: true,
             current_family: None,
         }
     }

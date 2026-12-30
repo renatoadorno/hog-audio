@@ -38,6 +38,8 @@ pub struct OutputDevice {
     pub physical_formats: Vec<AudioStreamBasicDescription>,
     pub nominal_rate: f64,
     pub volume: f32, // negativo quando o device não expõe volume
+    /// Falso também quando o volume só se ajusta no próprio aparelho.
+    pub volume_adjustable: bool,
     /// O formato físico em uso agora, sem o rate: é o único que o compartilhado negocia.
     pub current_family: Option<FormatFamily>,
 }
@@ -474,6 +476,7 @@ pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
         physical_formats,
         nominal_rate,
         volume,
+        volume_adjustable: has_adjustable_volume(id),
         current_family,
     })
 }
