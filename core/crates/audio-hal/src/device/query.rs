@@ -5,7 +5,7 @@ use coreaudio_sys::*;
 use super::volume::has_adjustable_volume;
 use super::{SCOPE_GLOBAL, SCOPE_OUTPUT};
 use crate::ffi::{
-    get_property, get_property_array, get_string_property, os_status_text, property_address,
+    TextProperty, get_property, get_property_array, get_text, os_status_text, property_address,
 };
 use audio_domain::bit_perfect::Output;
 use audio_domain::format::{
@@ -47,16 +47,8 @@ pub fn without_mixing_flag(format: &AudioStreamBasicDescription) -> AudioStreamB
 
 /// Descreve um device de saída: o que ele aceita e como está agora.
 pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
-    let name = get_string_property(
-        id,
-        &property_address(kAudioObjectPropertyName, SCOPE_GLOBAL),
-    )
-    .unwrap_or_default();
-    let uid = get_string_property(
-        id,
-        &property_address(kAudioDevicePropertyDeviceUID, SCOPE_GLOBAL),
-    )
-    .unwrap_or_default();
+    let name = get_text(id, TextProperty::Name).unwrap_or_default();
+    let uid = get_text(id, TextProperty::Uid).unwrap_or_default();
 
     let stream_id = first_output_stream(id)?;
     let rates = available_rates(id)?;

@@ -18,6 +18,7 @@ mod incomplete;
 mod isolation;
 mod mac;
 mod negotiation;
+mod properties;
 mod replaced;
 mod resolutions;
 mod track;

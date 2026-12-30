@@ -174,6 +174,15 @@ pub(crate) fn when_volume_is_settled(action: impl FnOnce() + Send + 'static) {
     after_read(&[kAudioDevicePropertyLatency], action);
 }
 
+/// O device perde um rate logo depois de dizer quantos bytes a lista deles tem.
+pub(crate) fn forget_a_rate_after_the_size() {
+    after_read(&[kAudioDevicePropertyAvailableNominalSampleRates], || {
+        let mut guard = world();
+        let world = guard.as_mut().expect("o Mac simulado está instalado");
+        world.devices[0].forget_last_rate();
+    });
+}
+
 /// Corre `action` quando o player perguntar de quem é o device.
 pub(crate) fn when_owner_is_read(action: impl FnOnce() + Send + 'static) {
     after_read(&[kAudioDevicePropertyHogMode], action);

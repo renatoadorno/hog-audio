@@ -428,6 +428,11 @@ impl Device {
         self
     }
 
+    /// O device deixa de aceitar o último rate que publicava.
+    pub(crate) fn forget_last_rate(&mut self) {
+        self.rates.pop();
+    }
+
     pub(crate) fn with_continuous_rates(mut self) -> Self {
         self.publishes = PublishedRates::WholeRange;
         self

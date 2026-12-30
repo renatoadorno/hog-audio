@@ -32,7 +32,38 @@ pub fn property_address(selector: u32, scope: u32) -> AudioObjectPropertyAddress
     }
 }
 
-pub fn get_property<T>(
+/// Um valor que se troca com o HAL como bytes crus. É uma lista fechada de tipos do Core Audio, para nenhum outro
+/// ser lido de uma propriedade.
+///
+/// # Safety
+///
+/// Qualquer combinação de bits é um valor válido do tipo, e ele não tem bytes de enchimento.
+pub unsafe trait PropertyValue: Copy {}
+
+// SAFETY: um número aceita qualquer combinação de bits.
+unsafe impl PropertyValue for u32 {}
+// SAFETY: como `u32`. É também o `pid_t`.
+unsafe impl PropertyValue for i32 {}
+// SAFETY: como `u32`.
+unsafe impl PropertyValue for f32 {}
+// SAFETY: como `u32`.
+unsafe impl PropertyValue for f64 {}
+// SAFETY: um `f64` e oito `u32`, sem enchimento.
+unsafe impl PropertyValue for AudioStreamBasicDescription {}
+// SAFETY: dois `f64`.
+unsafe impl PropertyValue for AudioValueRange {}
+// SAFETY: as duas structs acima, uma depois da outra.
+unsafe impl PropertyValue for AudioStreamRangedDescription {}
+// SAFETY: como endereço, qualquer combinação de bits vale. Quem o segue responde por ele.
+unsafe impl PropertyValue for CFStringRef {}
+// SAFETY: como `CFStringRef`.
+#[cfg(test)]
+unsafe impl PropertyValue for CFRunLoopRef {}
+
+/// O que as leituras devolvem quando o HAL responde com um tamanho que não é o do tipo pedido.
+const WRONG_SIZE: OSStatus = kAudioHardwareBadPropertySizeError.cast_signed();
+
+pub fn get_property<T: PropertyValue>(
     object: AudioObjectID,
     address: &AudioObjectPropertyAddress,
 ) -> Result<T, OSStatus> {
@@ -50,18 +81,18 @@ pub fn get_property<T>(
             value.as_mut_ptr().cast(),
         )
     };
-    if status == 0 {
-        // SAFETY: com status 0 o HAL preencheu o valor, desde que `T` seja o tipo que o cabeçalho
-        // da Apple dá para o seletor: quem chama responde por isso, e o tamanho devolvido não é
-        // conferido aqui. Os tipos usados são números, ponteiros e structs de números, em que
-        // qualquer combinação de bits é um valor válido.
-        Ok(unsafe { value.assume_init() })
-    } else {
-        Err(status)
+    if status != 0 {
+        return Err(status);
     }
+    if size != size_of_u32::<T>() {
+        return Err(WRONG_SIZE);
+    }
+    // SAFETY: o HAL preencheu os `size` bytes, que são o valor inteiro, e qualquer combinação de bits é um `T`
+    // válido (`PropertyValue`).
+    Ok(unsafe { value.assume_init() })
 }
 
-pub fn set_property<T>(
+pub fn set_property<T: PropertyValue>(
     object: AudioObjectID,
     address: &AudioObjectPropertyAddress,
     value: &T,
@@ -80,7 +111,7 @@ pub fn set_property<T>(
     }
 }
 
-pub fn get_property_array<T: Clone + Default>(
+pub fn get_property_array<T: PropertyValue + Default>(
     object: AudioObjectID,
     address: &AudioObjectPropertyAddress,
 ) -> Result<Vec<T>, OSStatus> {
@@ -93,15 +124,13 @@ pub fn get_property_array<T: Clone + Default>(
         return Err(status);
     }
 
-    let count = size as usize / size_of::<T>();
-    let mut out = vec![T::default(); count];
-    if count == 0 {
+    let mut out = vec![T::default(); whole_items::<T>(size)?];
+    if out.is_empty() {
         return Ok(out);
     }
 
-    // SAFETY: o HAL escreve no máximo `size` bytes. Quando `T` é o tipo do elemento da
-    // propriedade, `size` é um número inteiro de elementos e `out` tem exatamente esse tamanho;
-    // quem chama responde pelo `T`.
+    // SAFETY: o HAL escreve no máximo `size` bytes, que são um número inteiro de elementos e exatamente o
+    // tamanho de `out`. Qualquer combinação de bits é um `T` válido (`PropertyValue`).
     let status = unsafe {
         AudioObjectGetPropertyData(
             object,
@@ -112,17 +141,42 @@ pub fn get_property_array<T: Clone + Default>(
             out.as_mut_ptr().cast(),
         )
     };
-    if status == 0 { Ok(out) } else { Err(status) }
+    if status != 0 {
+        return Err(status);
+    }
+    // A lista pode ter encolhido entre as duas perguntas.
+    out.truncate(whole_items::<T>(size)?);
+    Ok(out)
 }
 
-/// Lê uma propriedade `CFString` e a devolve como `String`, já liberando a referência.
-pub fn get_string_property(
-    object: AudioObjectID,
-    address: &AudioObjectPropertyAddress,
-) -> Result<String, OSStatus> {
-    let reference = get_property::<CFStringRef>(object, address)?;
-    // SAFETY: o HAL entrega a `CFString` já retida; a posse passa para `cf_string_into_owned`,
-    // que faz o `CFRelease`.
+/// Quantos `T` há em `size` bytes. Um pedaço sobrando é sinal de que a propriedade é de outro tipo.
+fn whole_items<T>(size: u32) -> Result<usize, OSStatus> {
+    let size = size as usize;
+    if size.is_multiple_of(size_of::<T>()) {
+        Ok(size / size_of::<T>())
+    } else {
+        Err(WRONG_SIZE)
+    }
+}
+
+/// As propriedades de um device que são texto. A lista é fechada porque o HAL entrega um `CFString`: outra
+/// propriedade, lida como texto, daria um endereço inventado.
+#[derive(Clone, Copy, Debug)]
+pub enum TextProperty {
+    Name,
+    Uid,
+}
+
+/// Lê um texto do device e o devolve como `String`, já liberando a referência.
+pub fn get_text(object: AudioObjectID, property: TextProperty) -> Result<String, OSStatus> {
+    let selector = match property {
+        TextProperty::Name => kAudioObjectPropertyName,
+        TextProperty::Uid => kAudioDevicePropertyDeviceUID,
+    };
+    let address = property_address(selector, kAudioObjectPropertyScopeGlobal);
+    let reference = get_property::<CFStringRef>(object, &address)?;
+    // SAFETY: as duas propriedades são `CFString`, e o HAL a entrega já retida; a posse passa para
+    // `cf_string_into_owned`, que faz o `CFRelease`.
     Ok(unsafe { cf_string_into_owned(reference) })
 }
 
