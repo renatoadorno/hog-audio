@@ -1,7 +1,11 @@
 //! O veredito com o device de cada lugar, e o que acontece com ele no meio da música. A regra em si está
 //! provada em `bit_perfect`: aqui se prova que os fatos que chegam a ela são os do device.
 
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
 use coreaudio_sys::*;
+use hog_audio::api::AudioPlayer;
 use hog_audio::bit_perfect::Verdict::BitPerfect;
 use hog_audio::bit_perfect::{Alteration, Doubt, Verdict};
 use hog_audio::output_mode::OutputMode;
@@ -10,7 +14,7 @@ use hog_audio::transitions::PlayerState;
 use crate::assumed::flat_curve;
 use crate::device::{Device, Fault, HEADPHONES, Layout, SPEAKERS, Sample};
 use crate::hal;
-use crate::mac::{Pace, Rig};
+use crate::mac::{Pace, Rig, SimulatedMac};
 use crate::track::{Container, Spec, Track};
 
 const VOLUME_OF_HEADPHONES: Verdict = altered(Alteration::HeadphonesVolume);
@@ -300,6 +304,35 @@ fn o_volume_pedido_que_nao_chegou_ao_device_nao_conta() {
 
     assert_eq!(status.volume(), Some(1.0));
     assert_eq!(status.verdict(), Some(VOLUME_OF_HEADPHONES));
+}
+
+/// A tela lê o veredito no poll, e a partida segura o engine por centenas de milissegundos.
+#[test]
+fn a_tela_le_o_veredito_sem_esperar_o_comando_em_curso() {
+    const PATIENCE: Duration = Duration::from_secs(10);
+    let track = short_track();
+    let _mac = SimulatedMac::with(at_full_volume(Device::headphones()));
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    player.play().expect("deveria tocar");
+    assert_eq!(
+        player.snapshot().verdict,
+        Some(VOLUME_OF_HEADPHONES),
+        "o teto baixou a 50%"
+    );
+    player.set_volume(1.0).expect("deveria ajustar");
+    assert_eq!(player.snapshot().verdict, Some(BitPerfect));
+
+    let (send, during_the_start) = mpsc::channel();
+    let screen = Arc::clone(&player);
+    hal::when_hog_is_taken(move || {
+        std::thread::spawn(move || send.send(screen.snapshot().verdict));
+        let read = during_the_start.recv_timeout(PATIENCE);
+        assert_eq!(read, Ok(None), "o device ainda não foi conferido");
+    });
+    player.select_track(0).expect("deveria tocar de novo");
+
+    assert_eq!(player.snapshot().verdict, Some(BitPerfect));
 }
 
 /// O volume que o próprio player escreve ele sabe, mas não o que o ouvinte fizer depois no aparelho.
