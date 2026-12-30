@@ -289,6 +289,26 @@ mod tests {
         assert_eq!(lido, esperado);
     }
 
+    // Os frames do player têm sempre bytes pares, e as duas metades da volta também. O contrato do ring é
+    // de bytes: aqui a borda corta o bloco em todas as posições.
+    #[test]
+    fn a_volta_preserva_blocos_de_tamanho_impar() {
+        const BLOCO: usize = 5;
+        let rb = RingBuffer::new(16);
+        let mut enviado = Vec::new();
+        let mut recebido = Vec::new();
+        for i in 0..40 {
+            let bloco = sequence(BLOCO, (i * BLOCO) as u8);
+            assert_eq!(rb.write(&bloco), BLOCO);
+            enviado.extend(bloco);
+            let mut lido = [0u8; BLOCO];
+            assert_eq!(rb.read(&mut lido), BLOCO);
+            recebido.extend(lido);
+        }
+
+        assert_eq!(recebido, enviado);
+    }
+
     #[test]
     fn ler_tudo_devolve_o_buffer_ao_estado_vazio() {
         let rb = RingBuffer::new(32);
