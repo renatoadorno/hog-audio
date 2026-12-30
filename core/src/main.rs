@@ -9,8 +9,10 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use coreaudio_sys::{
     AudioStreamBasicDescription, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
+    kAudioFormatFlagIsNonMixable,
 };
 
+use hog_audio::bit_perfect::Verdict;
 use hog_audio::engine::{DEFAULT_CEILING, DeviceReport, Engine, LoadedTrack, VolumeOutcome};
 use hog_audio::output_mode::OutputMode;
 use hog_audio::ring::aligned_read_size;
@@ -78,35 +80,22 @@ fn describe_format(f: &AudioStreamBasicDescription) -> String {
     } else {
         ""
     };
+    // Num formato misturável, o macOS só chega ao device por float32.
+    let mixing = if f.mFormatFlags & kAudioFormatFlagIsNonMixable != 0 {
+        ", não misturável"
+    } else {
+        ""
+    };
     format!(
-        "{} Hz / {} bits {} / {} canais{}",
-        f.mSampleRate as i64, f.mBitsPerChannel, kind, f.mChannelsPerFrame, layout
+        "{} Hz / {} bits {} / {} canais{}{}",
+        f.mSampleRate as i64, f.mBitsPerChannel, kind, f.mChannelsPerFrame, layout, mixing
     )
 }
 
-/// A ferramenta de diagnóstico do projeto: mostra o que o device oferece e o que foi
-/// negociado, mesmo fora de `--info` — é como se responde "por que este arquivo não toca" e
-/// "ele escolheu o formato físico certo". Fica fora de `print_track_report` de propósito:
-/// não é parte do que a interface gráfica vai consumir, só da CLI.
-/// Sem esta linha não há como saber, olhando a saída, se o que tocou passou pelo filtro ou
-/// foi entregue byte a byte — e essa é a diferença que o projeto inteiro existe para tornar
-/// explícita.
-fn print_tuning_report(curve: Option<&Curve>, lossy: bool, mode: OutputMode) {
-    println!("{}", tuning_line(curve, lossy, mode));
-}
-
-/// A faixa com perda nunca é chamada de bit-perfect, mesmo com o PCM do decodificador intacto
-/// (ADR 0004), e o modo compartilhado também não (ADR 0005).
-fn tuning_line(curve: Option<&Curve>, lossy: bool, mode: OutputMode) -> String {
+/// Sem esta linha não há como saber, olhando a saída, se o que tocou passou pelo filtro.
+fn tuning_line(curve: Option<&Curve>) -> String {
     match curve {
-        None if mode == OutputMode::Shared => {
-            "afinação : desligada — saída idêntica ao decodificador (modo compartilhado)"
-                .to_string()
-        }
-        None if lossy => {
-            "afinação : desligada — saída idêntica ao decodificador (arquivo com perda)".to_string()
-        }
-        None => "afinação : desligada — saída bit-perfect".to_string(),
+        None => "afinação : desligada".to_string(),
         Some(curve) => {
             let points = curve.points();
             format!(
@@ -120,10 +109,86 @@ fn tuning_line(curve: Option<&Curve>, lossy: bool, mode: OutputMode) -> String {
     }
 }
 
+/// O que dizer do som, se mudou desde `last`. `None` em `now` é o device já solto, e aí não há o que dizer.
+fn verdict_line(now: Option<Verdict>, last: Option<Verdict>) -> Option<String> {
+    let now = now.filter(|_| now != last)?;
+    Some(format!("veredito : {now}"))
+}
+
+/// Imprime o veredito, se mudou desde `last`, e devolve o que vale agora.
+fn report_verdict(engine: &Engine, last: Option<Verdict>) -> Option<Verdict> {
+    let now = engine.status().verdict();
+    if let Some(line) = verdict_line(now, last) {
+        println!("{line}");
+    }
+    now
+}
+
+/// Num formato de mais de dois canais, o decodificador põe o mono só no primeiro.
+fn mono_notice(file_channels: u32, report: &DeviceReport) -> Option<String> {
+    if report.duplicate_mono_to_stereo {
+        return Some("aviso    : arquivo mono, será duplicado nos dois canais".to_string());
+    }
+    let channels = report.negotiated.mChannelsPerFrame;
+    (file_channels == 1 && channels > 2).then(|| {
+        format!("aviso    : arquivo mono num formato de {channels} canais: sai só no primeiro")
+    })
+}
+
 /// No compartilhado o volume é o do sistema, e o teto não existe: quem pediu um precisa saber.
 fn ceiling_notice(mode: OutputMode, ceiling_given: bool) -> Option<String> {
     (mode == OutputMode::Shared && ceiling_given)
         .then(|| "aviso    : --max-volume não tem efeito no compartilhado".to_string())
+}
+
+/// O arquivo, o device e o que foi negociado entre os dois: é como se responde "por que este arquivo não
+/// toca" e "ele escolheu o formato físico certo". Depois de uma partida, é o que ela abriu e negociou, e
+/// não o da carga. Aqui nada se diz do som: isso é do veredito, e só com o device conferido.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "o frame fica muito abaixo de 2^53, até onde o `f64` é exato"
+)]
+fn print_report(engine: &Engine, options: &Options) {
+    let track = engine.loaded_track();
+    if let Some(track) = &track {
+        print_track_report(&options.path, track);
+        if let Some(frame) = options.start_at {
+            println!(
+                "início   : frame {frame} ({:.3} s)",
+                frame as f64 / track.sample_rate
+            );
+        }
+    }
+    if options.mode == OutputMode::Shared {
+        println!("modo     : compartilhado — os outros apps tocam junto");
+    }
+    if let Some(report) = engine.device_report() {
+        print_device_report(&report);
+        if let Some(notice) = track.and_then(|track| mono_notice(track.channels, &report)) {
+            println!("{notice}");
+        }
+    }
+    println!("{}", tuning_line(options.tuning.as_ref()));
+}
+
+/// Relata uma partida que já aconteceu, e devolve o que ela deu com o primeiro veredito. A que falhou também
+/// tem relatório, que ajuda a entender o erro; `None` é ela.
+fn report_start<T>(
+    engine: &Engine,
+    options: &Options,
+    started: Result<T, String>,
+) -> Option<(T, Option<Verdict>)> {
+    print_report(engine, options);
+    match started {
+        Ok(started) => {
+            report_volume(engine, options);
+            Some((started, report_verdict(engine, None)))
+        }
+        Err(error) => {
+            eprintln!("erro: {error}");
+            None
+        }
+    }
 }
 
 #[expect(
@@ -155,10 +220,7 @@ fn print_device_report(report: &DeviceReport) {
     if report.volume >= 0.0 {
         println!("volume   : {:.0}%", report.volume * 100.0);
     }
-    println!("negociado: {}", report.negotiated);
-    if report.duplicate_mono_to_stereo {
-        println!("aviso    : arquivo mono, será duplicado nos dois canais");
-    }
+    println!("negociado: {}", describe_format(&report.negotiated));
 }
 
 /// Formata o volume aplicado a partir do que foi de fato lido do hardware. `decibels` como
@@ -241,13 +303,16 @@ fn usage() -> i32 {
          \x20 rate e no bit depth do próprio arquivo. Ctrl+C interrompe.\n\n\
          \x20 --info          mostra o que seria negociado, sem tocar no device\n\
          \x20 --shared        toca sem tomar o device: os outros apps tocam junto, no\n\
-         \x20                 rate da faixa, e a saída nunca é bit-perfect\n\
+         \x20                 rate da faixa\n\
          \x20 --volume V      volume da reprodução: 35, 35% ou -18dB\n\
          \x20 --max-volume V  teto aplicado quando --volume é omitido (padrão 50%)\n\
-         \x20 --tuning CURVA  aplica a curva de afinação; sem isto a saída é bit-perfect\n\
+         \x20 --tuning CURVA  aplica a curva de afinação às amostras\n\
          \x20 --dump ARQUIVO  grava em disco os bytes que iriam ao DAC, sem tocar\n\
-         \x20 --pause-at N    no modo dump, simula uma pausa depois de N frames\n\
+         \x20 --pause-at N    no modo dump, para de ler por 400 ms depois de N frames;\n\
+         \x20                 não chama a pausa do player\n\
          \x20 --start-at N    começa no frame N do arquivo, contado no rate dele\n\n\
+         \x20 O veredito diz se o som sai intacto e, se não, por quê. Ele aparece depois\n\
+         \x20 de o device ser tomado e conferido, e de novo quando muda.\n\n\
          \x20 O volume é ajustado depois de tomar o device e antes de sair som, e é\n\
          \x20 devolvido ao valor anterior ao terminar. No compartilhado, o volume é o\n\
          \x20 do sistema: só --volume o muda, e nada é devolvido.\n"
@@ -392,10 +457,6 @@ fn main() {
     clippy::too_many_lines,
     reason = "é a CLI inteira em ordem, do argumento ao código de saída"
 )]
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "o frame fica muito abaixo de 2^53, até onde o `f64` é exato"
-)]
 fn run() -> i32 {
     for sig in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
         // SAFETY: `on_interrupt` tem a assinatura que o `signal` espera, existe o programa inteiro e
@@ -416,79 +477,33 @@ fn run() -> i32 {
         return 1;
     }
 
-    let track = match engine.load(&options.path) {
-        Ok(track) => track,
-        Err(error) => {
-            eprintln!("erro: {error}");
-            return 1;
-        }
-    };
-
-    print_track_report(&options.path, &track);
-    if options.mode == OutputMode::Shared {
-        println!("modo     : compartilhado — os outros apps tocam junto; nunca bit-perfect");
+    if let Err(error) = engine.load(&options.path) {
+        eprintln!("erro: {error}");
+        return 1;
     }
-    if let Some(report) = engine.device_report() {
-        print_device_report(&report);
-    }
-    print_tuning_report(
-        engine.tuning().as_ref(),
-        track.bit_depth.is_none(),
-        options.mode,
-    );
     if options.info_only {
+        print_report(&engine, &options);
         return 0;
     }
-
-    if let Some(frame) = options.start_at {
-        if let Err(error) = engine.set_start_frame(frame) {
-            eprintln!("erro: {error}");
-            return 1;
-        }
-        println!(
-            "início   : frame {frame} ({:.3} s)",
-            frame as f64 / track.sample_rate
-        );
+    if let Some(frame) = options.start_at
+        && let Err(error) = engine.set_start_frame(frame)
+    {
+        eprintln!("erro: {error}");
+        return 1;
     }
 
     if let Some(path) = options.dump.as_ref() {
         return run_dump(&engine, path, &options);
     }
 
-    if let Err(error) = engine.play() {
-        eprintln!("erro: {error}");
+    let Some(((), verdict)) = report_start(&engine, &options, engine.play()) else {
         return 1;
-    }
-    report_volume(&engine, &options);
+    };
     println!(
         "tocando  : {:.1} s — Ctrl+C interrompe",
-        track.total_seconds
+        engine.status().total_seconds()
     );
-
-    let mut lost_device = false;
-    let mut output = engine.output_device_name();
-    while !interrupted() && engine.state() == PlayerState::Playing {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        engine.poll_finished();
-        if !engine.status().device_suspect() {
-            continue;
-        }
-        // Confirmada a perda, o engine já parou e soltou o device: o laço sai porque o estado
-        // deixa de ser Playing.
-        if let Some(problem) = engine.recover() {
-            eprintln!("erro: {problem}");
-            lost_device = true;
-        }
-        // Só o compartilhado segue a saída padrão.
-        let now = engine.output_device_name();
-        if now.is_some() && now != output {
-            println!(
-                "saída    : seguiu para {}",
-                now.as_deref().unwrap_or_default()
-            );
-            output = now;
-        }
-    }
+    let lost_device = follow_playback(&engine, verdict);
 
     // Antes do aviso: um Ctrl+C que chega com a música já acabada não a interrompeu.
     let interrupted = interrupted();
@@ -525,6 +540,37 @@ fn run() -> i32 {
     exit_code(ending)
 }
 
+/// Acompanha a música até ela parar ou o ouvinte interromper, e diz o que mudar no caminho. Devolve se o
+/// device se perdeu.
+fn follow_playback(engine: &Engine, mut verdict: Option<Verdict>) -> bool {
+    let mut lost_device = false;
+    let mut output = engine.output_device_name();
+    while !interrupted() && engine.state() == PlayerState::Playing {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        engine.poll_finished();
+        if engine.status().device_suspect() {
+            // Confirmada a perda, o engine já parou e soltou o device: o laço sai porque o estado
+            // deixa de ser Playing.
+            if let Some(problem) = engine.recover() {
+                eprintln!("erro: {problem}");
+                lost_device = true;
+            }
+            // Só o compartilhado segue a saída padrão.
+            let now = engine.output_device_name();
+            if now.is_some() && now != output {
+                println!(
+                    "saída    : seguiu para {}",
+                    now.as_deref().unwrap_or_default()
+                );
+                output = now;
+            }
+        }
+        // Depois do `recover`: a suspeita que não se confirmou não chega a mudar o que se diz.
+        verdict = report_verdict(engine, verdict);
+    }
+    lost_device
+}
+
 /// Como a música parou.
 #[derive(Clone, Copy, Debug, Default)]
 struct Ending<'a> {
@@ -557,16 +603,12 @@ fn exit_code(ending: Ending<'_>) -> i32 {
 /// decodificador, ring buffer, alinhamento de frame — porque um atalho que apenas
 /// decodificasse pularia justamente as partes onde estiveram os bugs mais caros.
 fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
-    let (playback, client) = match engine.start_offline() {
-        Ok(pair) => pair,
-        Err(error) => {
-            eprintln!("erro: {error}");
-            return 1;
-        }
+    // O dump adquire o device e aplica o volume de verdade, igual à reprodução: omitir o relato
+    // esconderia algo que de fato aconteceu no hardware.
+    let started = engine.start_offline();
+    let Some(((playback, client), _)) = report_start(engine, options, started) else {
+        return 1;
     };
-    // O dump adquire o device e aplica o volume de verdade, igual à reprodução: omitir esta
-    // linha esconderia algo que de fato aconteceu no hardware.
-    report_volume(engine, options);
 
     let mut file = match std::fs::File::create(path) {
         Ok(file) => file,
@@ -596,10 +638,8 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
                 return 1;
             }
             frames_written += got as u64 / u64::from(client.mBytesPerFrame);
-            // Reproduz o que o pause de verdade faz: o consumidor simplesmente deixa de ser
-            // chamado por um tempo. O ring buffer não é tocado, a produtora enche e bloqueia, e
-            // ao voltar a leitura continua no byte seguinte. Se algum dia a pausa passar a
-            // descartar ou reiniciar o buffer, a saída deixa de bater e este teste reprova.
+            // Prova que a produtora enche o ring, bloqueia e continua do byte seguinte. A pausa do
+            // player não passa por aqui: quem a prova são os testes no device simulado.
             if let Some(limit) = options.pause_at
                 && !already_paused
                 && frames_written >= limit as u64
@@ -635,35 +675,80 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use hog_audio::bit_perfect::Alteration;
+
     use super::*;
 
-    #[test]
-    fn sem_afinacao_o_arquivo_sem_perda_sai_bit_perfect() {
-        assert_eq!(
-            tuning_line(None, false, OutputMode::Exclusive),
-            "afinação : desligada — saída bit-perfect"
-        );
-    }
-
-    // ADR 0004: a faixa com perda nunca é chamada de bit-perfect, mesmo com o PCM do
-    // decodificador intacto.
-    #[test]
-    fn sem_afinacao_a_faixa_com_perda_nao_se_diz_bit_perfect() {
-        assert_eq!(
-            tuning_line(None, true, OutputMode::Exclusive),
-            "afinação : desligada — saída idêntica ao decodificador (arquivo com perda)"
-        );
-    }
-
-    // ADR 0005: o compartilhado nunca se declara bit-perfect, porque outro som pode
-    // entrar a qualquer momento.
-    #[test]
-    fn no_compartilhado_nenhuma_faixa_se_diz_bit_perfect() {
-        for lossy in [false, true] {
-            let linha = tuning_line(None, lossy, OutputMode::Shared);
-            assert!(!linha.contains("bit-perfect"), "{linha}");
-            assert!(linha.contains("compartilhado"), "{linha}");
+    fn format_with(channels: u32, flags: u32) -> AudioStreamBasicDescription {
+        AudioStreamBasicDescription {
+            mSampleRate: 96_000.0,
+            mFormatFlags: flags,
+            mBitsPerChannel: 24,
+            mChannelsPerFrame: channels,
+            ..AudioStreamBasicDescription::default()
         }
+    }
+
+    /// Ela sai antes de o device ser conferido, e só fala da curva.
+    #[test]
+    fn a_linha_da_afinacao_nao_afirma_nada_sobre_a_saida() {
+        assert_eq!(tuning_line(None), "afinação : desligada");
+    }
+
+    #[test]
+    fn o_veredito_sai_na_partida_e_a_cada_mudanca() {
+        let quiet = Some(Verdict::Altered {
+            cause: Alteration::HeadphonesVolume,
+        });
+        let full = Some(Verdict::BitPerfect);
+
+        assert_eq!(
+            verdict_line(quiet, None).as_deref(),
+            Some(
+                "veredito : não é bit-perfect: abaixo de 100%, o macOS aplica o volume do fone nas amostras"
+            )
+        );
+        assert_eq!(verdict_line(quiet, quiet), None);
+        assert_eq!(
+            verdict_line(full, quiet).as_deref(),
+            Some("veredito : bit-perfect")
+        );
+        assert_eq!(verdict_line(None, full), None, "o device já foi solto");
+    }
+
+    #[test]
+    fn o_formato_diz_os_canais_e_se_nao_e_misturavel() {
+        assert_eq!(
+            describe_format(&format_with(8, 0)),
+            "96000 Hz / 24 bits inteiro / 8 canais"
+        );
+        assert_eq!(
+            describe_format(&format_with(2, kAudioFormatFlagIsNonMixable)),
+            "96000 Hz / 24 bits inteiro / 2 canais, não misturável"
+        );
+    }
+
+    /// Num formato de mais de dois canais, o decodificador põe o mono só no primeiro.
+    #[test]
+    fn o_mono_avisa_em_que_canais_sai() {
+        let negotiated_with = |channels, duplicate_mono_to_stereo| DeviceReport {
+            nominal_rate: 96_000.0,
+            supported_rates: Vec::new(),
+            physical_formats: Vec::new(),
+            volume: 0.5,
+            negotiated: format_with(channels, 0),
+            duplicate_mono_to_stereo,
+        };
+        assert_eq!(
+            mono_notice(1, &negotiated_with(2, true)).as_deref(),
+            Some("aviso    : arquivo mono, será duplicado nos dois canais")
+        );
+        assert_eq!(
+            mono_notice(1, &negotiated_with(8, false)).as_deref(),
+            Some("aviso    : arquivo mono num formato de 8 canais: sai só no primeiro")
+        );
+        assert_eq!(mono_notice(1, &negotiated_with(1, false)), None);
+        assert_eq!(mono_notice(2, &negotiated_with(8, false)), None);
     }
 
     /// Quem chama a CLI num script só tem o código para saber se a música saiu inteira.

@@ -142,7 +142,7 @@ pub fn describe(problem: Problem, app: Option<&str>) -> String {
             app.unwrap_or("outro processo")
         ),
         Problem::FormatChanged => "o formato do device foi alterado por fora; a reprodução \
-                                   parou para não tocar fora do bit-perfect"
+                                   parou para não alterar a música"
             .to_string(),
         // O veredito do exclusivo não produz este: só o do compartilhado.
         Problem::RateChanged => describe_shared(problem, app),

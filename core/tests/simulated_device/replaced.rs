@@ -218,20 +218,27 @@ fn a_saida_nova_que_recusa_a_faixa_nao_a_marca() {
     assert_eq!(player.queue_items()[0].failure, None);
 }
 
-/// O relatório acompanha a partida, e não a carga. A CLI o imprime antes de tocar, e mostra o da carga.
+/// É o que a CLI imprime depois da partida: o arquivo que ela abriu e o formato que negociou, e não os da
+/// carga.
 #[test]
-fn o_relatorio_do_device_diz_o_que_a_partida_negociou() {
+fn o_relatorio_diz_o_que_a_partida_abriu_e_negociou() {
     let track = cd_track();
     let new = Track::noise(Spec::stereo24(96_000, 5));
-    let rig = Rig::with(Device::headphones());
-    let negotiated = || rig.engine.device_report().map(|report| report.negotiated);
+    let rig = Rig::with(Device::dac());
+    let report = || {
+        let track = rig.engine.loaded_track().expect("há uma faixa carregada");
+        let device = rig.engine.device_report().expect("houve negociação");
+        let file = (track.sample_rate, track.bit_depth);
+        let negotiated = device.negotiated;
+        (file, (negotiated.mSampleRate, negotiated.mBitsPerChannel))
+    };
     rig.engine.load(track.path()).expect("deveria carregar");
-    assert_eq!(negotiated().as_deref(), Some("44100 Hz / 32 bits float"));
+    assert_eq!(report(), ((44_100.0, Some(16)), (44_100.0, 16)));
 
     track.overwrite_file_with(&new);
     rig.engine.play().expect("deveria tocar");
 
-    assert_eq!(negotiated().as_deref(), Some("96000 Hz / 32 bits float"));
+    assert_eq!(report(), ((96_000.0, Some(24)), (96_000.0, 24)));
 }
 
 /// Pular para outra faixa abre o arquivo dela, solta o device e só então o reabre para tocar.

@@ -419,6 +419,32 @@ mod tests {
         }
     }
 
+    /// Uma frase solta não é conferida por ninguém: a CLI já afirmou bit-perfect antes de tomar o device, e
+    /// no fone com o volume baixo. Comentário e teste podem usar a palavra.
+    #[test]
+    fn nenhum_outro_modulo_escreve_a_palavra_para_o_ouvinte() {
+        fn check(folder: &std::path::Path) {
+            for entry in std::fs::read_dir(folder).expect("a pasta do código") {
+                let path = entry.expect("a entrada").path();
+                if path.is_dir() {
+                    check(&path);
+                    continue;
+                }
+                if path.ends_with("src/bit_perfect.rs") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).expect("o arquivo do código");
+                let production = source.split("#[cfg(test)]\nmod tests").next();
+                for line in production.unwrap_or_default().lines() {
+                    let code = !line.trim_start().starts_with("//");
+                    let says = line.to_lowercase().contains("bit-perfect");
+                    assert!(!(code && says), "{}: {line}", path.display());
+                }
+            }
+        }
+        check(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    }
+
     /// Quem lê a tela ou o terminal não pode confundir as três respostas.
     #[test]
     fn so_o_texto_do_bit_perfect_o_afirma() {

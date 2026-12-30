@@ -12,6 +12,12 @@ O device recebe exatamente as amostras que o decodificador entregou, sem nada al
 misturado, pelo app ou pelo sistema.
 _Avoid_: lossless, sem perda (quando se fala do caminho, não do arquivo)
 
+**Veredito**:
+A resposta do player sobre o som que sai agora: é bit-perfect, não é, ou não dá para afirmar. As duas
+últimas trazem o motivo. Só existe com o device tomado, e pode mudar no meio da faixa, como quando o
+ouvinte mexe no volume.
+_Avoid_: status, garantia, selo bit-perfect
+
 **Faixa com perda**:
 Faixa cujo arquivo já perdeu informação na compressão (AAC-LC, MP3). A única perda aceita é a
 do arquivo; o app não acrescenta nenhuma.

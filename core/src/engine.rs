@@ -78,14 +78,15 @@ pub struct VolumeOutcome {
 
 /// Diagnóstico de linha de comando sobre o device consultado e o que foi negociado com ele.
 /// Não é o tipo de fronteira da interface gráfica — `LoadedTrack` é esse; isto é ferramenta
-/// de `--info` e de relatório antes de tocar, e não deveria enxugar `LoadedTrack` para caber.
+/// de `--info` e do relatório da partida, e não deveria enxugar `LoadedTrack` para caber.
 #[derive(Debug)]
 pub struct DeviceReport {
     pub nominal_rate: f64,
     pub supported_rates: Vec<SampleRateRange>,
     pub physical_formats: Vec<AudioStreamBasicDescription>,
     pub volume: f32, // negativo quando o device não expõe volume
-    pub negotiated: String,
+    /// O formato físico escolhido, no rate da faixa.
+    pub negotiated: AudioStreamBasicDescription,
     pub duplicate_mono_to_stereo: bool,
 }
 
@@ -419,19 +420,24 @@ impl Engine {
         self.lock().volume_outcome.clone()
     }
 
-    /// Diagnóstico para `--info` e para o relatório impresso antes de tocar: o que o device
-    /// oferece e o que foi negociado com a faixa carregada. `None` antes de qualquer `load`
-    /// bem-sucedido — não há device consultado nem negociação para descrever.
+    /// Diagnóstico para `--info` e para o relatório da partida: o que o device oferece e a última
+    /// negociação, a da carga ou a da partida. `None` antes de qualquer `load` bem-sucedido — não há
+    /// device consultado nem negociação para descrever.
     pub fn device_report(&self) -> Option<DeviceReport> {
         let inner = self.lock();
         let device = inner.device.as_ref()?;
         let decision = inner.decision.as_ref()?;
+        let chosen = usize::try_from(decision.physical_format_index).ok()?;
+        let negotiated = AudioStreamBasicDescription {
+            mSampleRate: decision.sample_rate,
+            ..*device.physical_formats.get(chosen)?
+        };
         Some(DeviceReport {
             nominal_rate: device.nominal_rate,
             supported_rates: device.caps.rates.clone(),
             physical_formats: device.physical_formats.clone(),
             volume: device.volume,
-            negotiated: decision.reason.clone(),
+            negotiated,
             duplicate_mono_to_stereo: decision.duplicate_mono_to_stereo,
         })
     }
@@ -537,7 +543,7 @@ impl Engine {
 
     /// A faixa carregada. O arquivo pode ser trocado no disco depois da carga, e o que toca é o que a
     /// partida reabriu.
-    pub(crate) fn loaded_track(&self) -> Option<LoadedTrack> {
+    pub fn loaded_track(&self) -> Option<LoadedTrack> {
         self.lock().track.clone()
     }
 
@@ -3091,7 +3097,12 @@ mod tests {
         assert_eq!(track.bit_depth, None);
         assert!(track.bitrate_kbps.is_some());
         let report = engine.device_report().expect("deveria ter negociado");
-        assert_eq!(report.negotiated, "44100 Hz / 32 bits float");
+        assert_eq!(report.negotiated.mSampleRate, 44_100.0);
+        assert_eq!(report.negotiated.mBitsPerChannel, 32);
+        assert_ne!(
+            report.negotiated.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsFloat,
+            0
+        );
     }
 
     #[test]
