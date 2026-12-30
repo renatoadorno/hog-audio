@@ -84,6 +84,8 @@ pub struct SoundPath {
 /// O que só se sabe com a faixa tocando.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Playing {
+    /// O arquivo parou de dar música antes do fim.
+    pub ended_early: bool,
     pub underruns: u64,
     /// O device continua como a partida o conferiu.
     pub confirmed: bool,
@@ -111,6 +113,7 @@ pub enum Alteration {
     Speakers,
     Bluetooth,
     AirPlay,
+    EndedEarly,
     Underrun,
     HeadphonesVolume,
 }
@@ -150,6 +153,7 @@ impl std::fmt::Display for Alteration {
             Alteration::Speakers => "o macOS processa o som das caixas do Mac",
             Alteration::Bluetooth => "o Bluetooth comprime o som",
             Alteration::AirPlay => "o AirPlay converte o som",
+            Alteration::EndedEarly => "a faixa acabou antes da hora, e faltou música",
             Alteration::Underrun => "a música atrasou, e saiu silêncio no lugar",
             Alteration::HeadphonesVolume => {
                 "abaixo de 100%, o macOS aplica o volume do fone nas amostras"
@@ -201,6 +205,7 @@ fn alteration(path: &SoundPath, playing: Playing) -> Option<Alteration> {
         volume,
     } = *path;
     let Playing {
+        ended_early,
         underruns,
         confirmed: _,
     } = playing;
@@ -219,6 +224,9 @@ fn alteration(path: &SoundPath, playing: Playing) -> Option<Alteration> {
         Output::AirPlay => return Some(Alteration::AirPlay),
         Output::Headphones | Output::External | Output::Unrecognized => {}
     }
+    if ended_early {
+        return Some(Alteration::EndedEarly);
+    }
     if underruns > 0 {
         return Some(Alteration::Underrun);
     }
@@ -236,6 +244,7 @@ fn doubt(path: &SoundPath, playing: Playing) -> Option<Doubt> {
         volume,
     } = *path;
     let Playing {
+        ended_early: _,
         underruns: _,
         confirmed,
     } = playing;
@@ -278,6 +287,7 @@ mod tests {
     };
 
     const HEALTHY: Playing = Playing {
+        ended_early: false,
         underruns: 0,
         confirmed: true,
     };
@@ -360,12 +370,21 @@ mod tests {
         ] {
             assert_eq!(judge(&path, HEALTHY), altered(cause), "{path:?}");
         }
+    }
+
+    #[test]
+    fn a_musica_que_faltou_tocando_ja_nega_o_bit_perfect() {
         for path in [HEADPHONES, DAC] {
             let starved = Playing {
                 underruns: 1,
                 ..HEALTHY
             };
             assert_eq!(judge(&path, starved), altered(Alteration::Underrun));
+            let short = Playing {
+                ended_early: true,
+                ..HEALTHY
+            };
+            assert_eq!(judge(&path, short), altered(Alteration::EndedEarly));
         }
     }
 
@@ -420,9 +439,14 @@ mod tests {
     /// Cada passo conserta só o primeiro problema, e o motivo passa a ser o seguinte da ordem.
     #[test]
     fn com_varios_motivos_vale_o_primeiro_do_caminho_do_som() {
-        let starved = Playing {
+        let short = Playing {
+            ended_early: true,
             underruns: 3,
             confirmed: false,
+        };
+        let starved = Playing {
+            ended_early: false,
+            ..short
         };
         let mut path = SoundPath {
             lossy: true,
@@ -440,6 +464,7 @@ mod tests {
         path.mode = OutputMode::Exclusive;
         assert_eq!(judge(&path, starved), altered(Alteration::Speakers));
         path.output = Output::Headphones;
+        assert_eq!(judge(&path, short), altered(Alteration::EndedEarly));
         assert_eq!(judge(&path, starved), altered(Alteration::Underrun));
         let changing = Playing {
             underruns: 0,

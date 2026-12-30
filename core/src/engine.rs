@@ -1153,11 +1153,12 @@ impl Engine {
         self.watch_volume(&mut inner);
     }
 
-    /// A faixa que acabou antes da hora fica marcada na fila, e a tela avisa.
+    /// A faixa que acabou antes da hora fica marcada na fila, a tela avisa, e o veredito deixa de afirmar.
     fn report_early_end(&self, inner: &mut EngineInner) {
         let Some(warning) = early_end(inner) else {
             return;
         };
+        self.status.mark_ended_early();
         self.mark_loaded_entry(inner, Some(&TrackFailure::EndedEarly(warning.clone())));
         self.status.publish_problem(warning);
     }

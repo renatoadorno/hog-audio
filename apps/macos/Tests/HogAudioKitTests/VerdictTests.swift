@@ -59,6 +59,10 @@ private let reasons = [
     Reason(.altered(cause: .bluetooth), "Bluetooth", "O Bluetooth comprime o som."),
     Reason(.altered(cause: .airPlay), "AirPlay", "O AirPlay converte o som."),
     Reason(
+        .altered(cause: .endedEarly), "faixa incompleta",
+        "A faixa acabou antes da hora, e faltou música."
+    ),
+    Reason(
         .altered(cause: .headphonesVolume), "volume < 100%",
         "Abaixo de 100%, o macOS aplica o volume do fone nas amostras."
     ),

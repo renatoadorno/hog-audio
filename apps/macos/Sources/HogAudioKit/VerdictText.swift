@@ -35,6 +35,7 @@ private func label(for cause: Alteration, muted: Bool) -> String? {
     case .speakers: "caixas do Mac"
     case .bluetooth: "Bluetooth"
     case .airPlay: "AirPlay"
+    case .endedEarly: "faixa incompleta"
     case .headphonesVolume: muted ? "mudo" : "volume < 100%"
     }
 }
@@ -61,6 +62,7 @@ private func sentence(for cause: Alteration, muted: Bool) -> String? {
     case .speakers: "O macOS processa o som das caixas do Mac."
     case .bluetooth: "O Bluetooth comprime o som."
     case .airPlay: "O AirPlay converte o som."
+    case .endedEarly: "A faixa acabou antes da hora, e faltou música."
     case .underrun: "A música atrasou, e saiu silêncio no lugar."
     case .headphonesVolume:
         muted ? mutedSentence : "Abaixo de 100%, o macOS aplica o volume do fone nas amostras."

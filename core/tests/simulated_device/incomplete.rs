@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hog_audio::api::AudioPlayer;
+use hog_audio::bit_perfect::{Alteration, Verdict};
 use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, CurvePoint};
@@ -48,6 +49,30 @@ fn flac_danificado_avisa_quanto_faltou() {
         );
         assert_eq!(rig.engine.early_end(), Some(problem));
     }
+}
+
+/// Um bloco de silêncio já nega o bit-perfect, e meia música faltando nega também. O FLAC aqui não tem
+/// underrun nenhum: o que saiu saiu certo.
+#[test]
+fn a_faixa_que_acabou_antes_da_hora_nao_foi_bit_perfect() {
+    let whole = Track::noise(Spec::stereo24(44_100, 5));
+    let short = Track::noise(Spec::stereo24(44_100, 80)).stored_as(Container::Flac);
+    short.damage_file(0.5, FLIP_A_BIT);
+    let rig = Rig::with(Device::headphones().with_volume(Some(1.0)));
+    rig.engine.set_requested_volume(None, 1.0);
+    let status = rig.engine.status();
+
+    rig.play(&short);
+    rig.listen_to_end();
+    let ended_early = Verdict::Altered {
+        cause: Alteration::EndedEarly,
+    };
+    assert_eq!(status.verdict(), Some(ended_early));
+
+    rig.play(&whole);
+    assert_eq!(status.verdict(), Some(Verdict::BitPerfect), "é outra faixa");
+    rig.listen_to_end();
+    assert_eq!(status.verdict(), Some(Verdict::BitPerfect));
 }
 
 fn flat_curve() -> Curve {

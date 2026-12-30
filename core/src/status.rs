@@ -107,6 +107,8 @@ pub struct SharedStatus {
     start_frame: AtomicU64,
     frames_rendered: AtomicU64,
     underruns: AtomicU64,
+    /// A faixa desta partida acabou antes da hora.
+    ended_early: AtomicBool,
     clipped: AtomicU64,
     total_frames: AtomicI64,
     sample_rate_bits: AtomicU64,
@@ -156,6 +158,7 @@ impl SharedStatus {
             start_frame: AtomicU64::new(0),
             frames_rendered: AtomicU64::new(0),
             underruns: AtomicU64::new(0),
+            ended_early: AtomicBool::new(false),
             clipped: AtomicU64::new(0),
             total_frames: AtomicI64::new(0),
             sample_rate_bits: AtomicU64::new(0f64.to_bits()),
@@ -189,6 +192,7 @@ impl SharedStatus {
         // Antes do caminho: uma troca de faixa entre as duas leituras zera estes, e o caminho antigo
         // apareceria sem os problemas dele.
         let playing = Playing {
+            ended_early: self.ended_early.load(Ordering::Acquire),
             underruns: self.underruns(),
             confirmed: !self.device_suspect(),
         };
@@ -257,6 +261,7 @@ impl SharedStatus {
         self.start_frame.store(0, Ordering::Release);
         self.frames_rendered.store(0, Ordering::Release);
         self.underruns.store(0, Ordering::Release);
+        self.ended_early.store(false, Ordering::Release);
         self.clipped.store(0, Ordering::Release);
     }
 
@@ -306,6 +311,10 @@ impl SharedStatus {
 
     pub fn underruns(&self) -> u64 {
         self.underruns.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn mark_ended_early(&self) {
+        self.ended_early.store(true, Ordering::Release);
     }
 
     /// Amostras que a afinação levou além do fundo de escala. Diferente de underrun: não é
