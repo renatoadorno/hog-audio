@@ -78,7 +78,9 @@ diz a causa** (decisão do usuário, em 29/12/2026).
 
 - **É o último passo antes do som,** com o primeiro trecho já preparado. Mais cedo, um device lento ainda poderia
   mudar depois.
-- **O device ainda tem de ser do player.** Se o hog se perdeu durante a partida, ela é recusada.
+- **O device ainda tem de ser do player.** Se o hog se perdeu durante a partida, ou se o device não diz quem é o
+  dono, ela é recusada. Sem saber o dono, o player não escreve mais nele, porque poderia mexer no de outro app: ele
+  o guarda e tenta devolvê-lo no próximo Play, na próxima carga ou ao fechar.
 - **O ruído do rate é aceito, e não chega ao decodificador.** O HAL pode dizer 96000,000001 Hz. O decodificador
   recebe o rate da faixa: com o do device, ele reamostraria todos os frames.
 - **A conversão exata é aceita.** Inteiro de até 24 bits cabe em float32, que é o único formato do fone do Mac.
@@ -108,17 +110,27 @@ O que a negociação escolhe, a conferência aceita, num device que obedece.
 - **20 bits não são escolhidos** quando a partida os recusaria, e float e inteiro não se confundem.
 - **A recusa no compartilhado diz que o exclusivo toca a faixa** só quando ele de fato a toca.
 
-### O volume que o device não tem como receber
+### O volume pedido
 
-O DAC sem volume é o que o veredito mais aprova, e um toque no slider não pode impedi-lo de tocar.
+No device em que o ouvinte pediu o volume, a faixa não parte acima do que a tela mostra. No exclusivo, ela também
+não parte acima do teto sem ele pedir, salvo num device que não obedece. E o DAC sem volume é o que o veredito mais
+aprova: um toque no slider não pode impedi-lo de tocar.
 
-- **O pedido do slider que o device recusou não é guardado.** Vale o anterior.
+- **O pedido do slider que o device recusou não é guardado.** Vale o anterior. Se o device parou noutro valor, como
+  faz o que anda de 10 em 10%, vale esse, e a tela o mostra.
 - **Na partida, o pedido do slider é descartado** se o device não tem volume que o player ajuste, e a tela avisa.
-- **O device que sumiu não descarta nada.** Ele também não responde se tem volume. O pedido só é esquecido quando
-  uma faixa toca sem ele: sem isso, ela sairia mais alta quando o device voltasse.
+  O volume que o player só leu do device sai em silêncio, porque ninguém o pediu.
+- **O pedido feito noutro device não vale neste.** Se este tem volume, o pedido é esquecido, e no exclusivo vale o
+  teto. Se não tem, o pedido espera a volta do device dele.
+- **O device que sumiu não descarta nada.** Ele também não responde se tem volume. O pedido fica, a tela o mostra,
+  mesmo o que foi feito no instante em que ele sumiu, e a faixa parte nele quando o device volta.
+- **O volume que deixa de responder durante a aquisição recusa a partida.** Nem o pedido nem o teto valeriam.
+- **O teto age sobre o volume lido na partida,** e não sobre o da carga.
 - **O `--volume` da CLI continua sendo garantia:** se o device não o cumpre, a faixa não toca.
-- **O que o slider pediu durante uma suspeita também é descartado,** se o device continua com o player. A tela
-  volta ao volume dele.
+- **O que o slider pediu durante uma suspeita é descartado na conferência dela,** se o device continua com o player e
+  diz o volume. A tela volta ao volume dele. Na partida que vem antes da conferência, vale o mais baixo entre o do
+  slider e o do device.
+- **O volume de um device que outro app tomou nunca vira pedido.**
 
 ### A tela
 
@@ -177,6 +189,8 @@ provaria. Num DAC externo, o que ele faz depois de receber as amostras também n
   para mudar pode ser recusado.
 - **O callback que assenta depois do físico num formato misturável** não é esperado. No exclusivo a faixa pode ser
   recusada; no compartilhado, que não confere, o som sairia noutra velocidade. Nenhum device assim foi visto.
+- **O teto não age num volume que só se ajusta no aparelho.** A faixa toca no volume dele, mesmo acima do teto. A CLI
+  avisa; a tela, só se o ouvinte mexeu no slider.
 - **Uma leitura de volume, mudo ou balanço que falha no meio da faixa** deixa a resposta em "volume ilegível" até a
   próxima partida.
 - **O formato do callback que muda com a faixa tocando ou pausada** não é visto: o player acompanha o rate e o
