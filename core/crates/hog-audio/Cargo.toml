@@ -12,10 +12,6 @@ name = "hog_audio"
 crate-type = ["lib", "staticlib"]
 path = "../../src/lib.rs"
 
-[[bin]]
-name = "uniffi-bindgen"
-path = "../../src/bin/uniffi-bindgen.rs"
-
 [[test]]
 name = "balance_notification"
 path = "../../tests/balance_notification.rs"
@@ -31,7 +27,7 @@ path = "../../tests/volume_notification.rs"
 [dependencies]
 audio-domain = { path = "../audio-domain" }
 coreaudio-sys = "0.2.18"
-uniffi = { version = "0.32", features = ["cli"] }
+uniffi.workspace = true
 
 [lints]
 workspace = true

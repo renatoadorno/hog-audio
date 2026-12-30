@@ -9,6 +9,10 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+[workspace.dependencies]
+# A mesma versão nos dois crates que o usam: o gerador lê o que o outro gravou na biblioteca.
+uniffi = "0.32"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
