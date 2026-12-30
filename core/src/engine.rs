@@ -203,13 +203,24 @@ struct RequestedVolume {
 enum VolumeSource {
     /// O `--volume`: sem cumpri-lo, a CLI prefere não tocar.
     CommandLine,
-    /// O slider, ou o próprio aparelho. Num device sem volume ajustável, não há o que cumprir.
+    /// O slider. Num device sem volume ajustável não há o que cumprir, e a tela avisa.
     Listener,
+    /// O volume lido do device, que a próxima partida mantém. Ninguém o pediu: se não serve, sai em silêncio.
+    Device,
 }
 
 impl RequestedVolume {
-    /// `scalar` vai de 0 a 1.
+    /// O que o ouvinte pediu no slider, de 0 a 1.
     fn by_listener(scalar: f32, device: Option<&OutputDevice>) -> Self {
+        Self::percent(scalar, device, VolumeSource::Listener)
+    }
+
+    /// O volume em que `device` está, de 0 a 1.
+    fn read_from(scalar: f32, device: Option<&OutputDevice>) -> Self {
+        Self::percent(scalar, device, VolumeSource::Device)
+    }
+
+    fn percent(scalar: f32, device: Option<&OutputDevice>, source: VolumeSource) -> Self {
         Self {
             request: VolumeRequest {
                 valid: true,
@@ -218,13 +229,13 @@ impl RequestedVolume {
                 reason: String::new(),
             },
             uid: device.map(|device| device.uid.clone()),
-            source: VolumeSource::Listener,
+            source,
         }
     }
 
     /// Por que o pedido não serve a `device`.
     fn unfit_for(&self, device: &OutputDevice, access: VolumeAccess) -> Option<Unfit> {
-        if self.source == VolumeSource::Listener && access == VolumeAccess::Fixed {
+        if self.source != VolumeSource::CommandLine && access == VolumeAccess::Fixed {
             return Some(Unfit::NotAdjustable);
         }
         (!request_applies(self.uid.as_deref(), &device.uid)).then_some(Unfit::AskedElsewhere)
@@ -1015,7 +1026,7 @@ impl Engine {
         }
         // No compartilhado o volume é o do sistema: mudado por fora, a tela só acompanha.
         if !holding_shared(inner) {
-            inner.volume = Some(RequestedVolume::by_listener(scalar, inner.device.as_ref()));
+            inner.volume = Some(RequestedVolume::read_from(scalar, inner.device.as_ref()));
         }
         self.status.set_volume(scalar);
     }
@@ -1446,7 +1457,11 @@ impl Engine {
         // No compartilhado, o pedido explícito vale uma vez: aplicado, está consumido. O que não serve a este
         // device só é esquecido se a faixa tocar: numa partida que falha, o ouvinte não perde o que pediu.
         let forgets_request = unfit.is_some() || mode == OutputMode::Shared;
-        let volume_warning = unfit.and_then(|reason| match (reason, mode) {
+        let asked = inner
+            .volume
+            .as_ref()
+            .is_some_and(|requested| requested.source == VolumeSource::Listener);
+        let volume_warning = unfit.filter(|_| asked).and_then(|reason| match (reason, mode) {
             (Unfit::NotAdjustable, _) => Some(format!(
                 "o player não ajusta o volume de {}: vale o do próprio device",
                 device.name

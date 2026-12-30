@@ -70,6 +70,57 @@ fn o_slider_mexido_antes_do_play_num_device_sem_volume_ajustavel_e_descartado() 
     }
 }
 
+/// O volume que o player só leu do device também espera a próxima partida, mas ninguém o pediu: se ele não serve,
+/// não há o que avisar.
+#[test]
+fn sem_ninguem_mexer_no_slider_nao_ha_aviso_de_volume() {
+    let track = track_44_16();
+    let turned = Rig::with(Device::dac().with_faults(&[Fault::VolumeFixed]));
+    turned.play(&track);
+    hal::turn_volume(0.6, false);
+    turned.engine.poll_finished();
+    turned.play(&track);
+    assert_eq!(turned.engine.status().problem(), None, "o botão do DAC");
+    drop(turned);
+
+    let switched = Rig::with(Device::dac().with_faults(&[Fault::VolumeFixed]));
+    switched.play(&track);
+    switched
+        .engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("deveria trocar de modo");
+    assert_eq!(switched.engine.status().problem(), None, "a troca de modo");
+    drop(switched);
+
+    let moved = Rig::with(Device::headphones().with_volume(Some(0.3)));
+    moved.play(&track);
+    hal::turn_volume(0.2, false);
+    moved.engine.poll_finished();
+    moved.engine.shutdown().expect("deveria soltar");
+    hal::switch_output_to(Device::dac().with_volume(Some(0.9)));
+    moved.play(&track);
+    assert_eq!(moved.engine.status().problem(), None, "a troca de saída");
+    assert_eq!(hal::settings().volume, Some(0.5), "o teto continua valendo");
+}
+
+/// Quem pediu o volume noutra saída fica sabendo que ele não vale nesta.
+#[test]
+fn o_volume_pedido_noutra_saida_volta_ao_teto_com_aviso() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.3)));
+    rig.play(&track);
+    rig.engine.set_volume(0.8).expect("deveria subir");
+    rig.engine.shutdown().expect("deveria soltar");
+    hal::switch_output_to(Device::dac().with_volume(Some(0.9)));
+
+    rig.play(&track);
+
+    assert_eq!(hal::settings().volume, Some(0.5));
+    assert_eq!(rig.engine.status().volume(), Some(0.5));
+    let warning = rig.engine.status().problem().expect("deveria avisar");
+    assert!(warning.contains("voltou ao teto de 50%"), "{warning}");
+}
+
 /// Um device que sumiu não responde nada, nem se tem volume. O pedido é do ouvinte, e vale quando ele voltar: sem
 /// ele, a faixa sairia mais alta do que o slider mostra.
 #[test]

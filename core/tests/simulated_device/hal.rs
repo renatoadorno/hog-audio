@@ -170,6 +170,13 @@ pub(crate) fn plug_back() {
     turn(&[], |device| device.alive = true);
 }
 
+/// O ouvinte escolhe outra saída. Daqui em diante, o device do ouvinte é `device`.
+pub(crate) fn switch_output_to(device: Device) {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    world.devices.insert(0, device);
+}
+
 /// O volume do device do ouvinte deixa de responder desta forma, ou volta a responder.
 pub(crate) fn lose_volume(fault: Fault) {
     turn(&[], |device| device.develop(fault));
