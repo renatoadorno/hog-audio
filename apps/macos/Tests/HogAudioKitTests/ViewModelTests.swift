@@ -700,6 +700,35 @@ private func playingWithVolume(_ volume: Float?) -> (PlayerViewModel, FakePlayer
     #expect(model.volume == 0.5)
 }
 
+/// O DAC sem volume toca bit-perfect, e um slider em 50% ao lado disso não diria nada de verdadeiro.
+@Test @MainActor func comODeviceSemVolumeOSliderFicaDesligadoESemPorcentagem() async {
+    let (model, fake) = playingWithVolume(0.5)
+    fake.verdict = { _ in .bitPerfect }
+    model.refresh()
+    #expect(model.hasVolume)
+    #expect(model.volumeText == "50%")
+
+    fake.actualVolume = nil
+    model.refresh()
+    #expect(!model.hasVolume)
+    #expect(model.volumeText == "—")
+
+    // Na troca de faixa o core solta o device por um instante, e o slider não pode piscar.
+    let gate = DispatchSemaphore(value: 0)
+    fake.trackChangeGate = gate
+    fake.verdict = { _ in nil }
+    model.selectTrack(id: 2)
+    model.refresh()
+    #expect(!model.hasVolume)
+    gate.signal()
+    await model.pendingCommand?.value
+
+    // Sem device em uso, o próximo pode ter volume.
+    fake.state = .loaded
+    model.refresh()
+    #expect(model.hasVolume)
+}
+
 @Test @MainActor func volumeIgualAoDoDeviceNaoArredondaOSlider() async {
     let (model, _) = playingWithVolume(0.5)
 

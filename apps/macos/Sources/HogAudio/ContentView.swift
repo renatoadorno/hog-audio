@@ -356,8 +356,7 @@ private struct ClockView: View {
     }
 }
 
-/// O slider publica um valor por quadro de arrasto: só esta struct lê `model.volume` e
-/// `model.muted`.
+/// O slider publica um valor por quadro de arrasto: só esta struct lê o volume e o mudo do model.
 private struct VolumeControl: View {
     let model: PlayerViewModel
 
@@ -374,8 +373,11 @@ private struct VolumeControl: View {
                 value: Binding(
                     get: { model.volume },
                     set: { model.applyVolume($0) }
-                ), in: 0...1, onEditingChanged: model.setVolumeEditing)
-            Text("\(Int(model.volume * 100))%")
+                ), in: 0...1, onEditingChanged: model.setVolumeEditing
+            )
+            .disabled(!model.hasVolume)
+            .help(model.hasVolume ? "" : "Este device não tem volume")
+            Text(model.volumeText)
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .foregroundStyle(.secondary)
                 .frame(width: 40, alignment: .trailing)

@@ -25,6 +25,9 @@ public final class PlayerViewModel {
     /// Separado de `display` porque muda a cada tique enquanto toca.
     public private(set) var clock: ClockState
     public var volume: Double = 0.5
+    /// `false` com um device em uso que não tem volume, como alguns DACs: não há o que o slider mova.
+    public private(set) var hasVolume = true
+    public var volumeText: String { hasVolume ? "\(Int(volume * 100))%" : "—" }
     public private(set) var muted = false
     public private(set) var errorMessage: String?
     public private(set) var queue: [QueueItem] = []
@@ -180,6 +183,7 @@ public final class PlayerViewModel {
         )
         clock = clockState(snapshot: snapshot)
         muted = snapshot.muted
+        followVolumeControl(snapshot)
         followDeviceVolume(snapshot)
 
         if snapshot.problemSeq != lastProblemSeq {
@@ -760,6 +764,16 @@ public final class PlayerViewModel {
 
     public func setVolumeEditing(_ editing: Bool) {
         volumeEditing = editing
+    }
+
+    /// Só com o device em uso, que é quando há veredito, se sabe se ele tem volume. No meio de um comando o
+    /// core pode tê-lo soltado por um instante, e o slider piscaria.
+    private func followVolumeControl(_ snapshot: Snapshot) {
+        if snapshot.verdict != nil {
+            hasVolume = snapshot.volumeScalar != nil
+        } else if transportCommandsInFlight == 0 {
+            hasVolume = true
+        }
     }
 
     /// O slider acompanha o volume mudado por fora só quando nada nosso mexe nele: fora de
