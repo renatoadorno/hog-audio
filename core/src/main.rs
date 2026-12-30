@@ -583,7 +583,7 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
 
     loop {
         // Antes de ler o ring, como no `io_proc`: depois, o último bloco poderia se perder.
-        let producer_done = playback.producer_done.load(Ordering::Acquire);
+        let producer_done = playback.producer_is_done();
         let take = aligned_read_size(
             block_bytes,
             playback.ring.available_to_read(),

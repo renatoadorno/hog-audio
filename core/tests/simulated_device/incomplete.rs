@@ -1,7 +1,6 @@
 //! A faixa que acaba antes da hora: o que saiu saiu certo, e o ouvinte fica sabendo do resto.
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use hog_audio::api::AudioPlayer;
@@ -261,11 +260,11 @@ fn quando_a_produtora_acaba_o_aviso_ja_existe() {
         let rig = Rig::with(Device::headphones());
         rig.engine.load(track.path()).expect("deveria carregar");
         let (playback, _) = rig.engine.start_offline().expect("deveria partir");
-        assert!(!playback.producer_done.load(Ordering::Acquire), "acabou já");
+        assert!(!playback.producer_is_done(), "acabou já");
 
         let mut discarded = vec![0; 1 << 16];
         let started = Instant::now();
-        while !playback.producer_done.load(Ordering::Acquire) {
+        while !playback.producer_is_done() {
             assert!(started.elapsed() < PATIENCE, "a produtora não acabou");
             playback.ring.read(&mut discarded);
         }

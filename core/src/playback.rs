@@ -18,7 +18,9 @@ use crate::status::SharedStatus;
 #[derive(Debug)]
 pub struct Playback {
     pub ring: RingBuffer,
-    pub producer_done: AtomicBool,
+    /// Só por `mark_producer_done` e `producer_is_done`: é nas barreiras deles que o Miri confere que o
+    /// último bloco não se perde.
+    producer_done: AtomicBool,
     /// O aviso da faixa que acabou antes da hora. A produtora o grava antes de `producer_done`, e o
     /// callback nunca o toca.
     pub early_end: OnceLock<String>,
@@ -115,7 +117,7 @@ pub unsafe extern "C" fn io_proc(
 
         // Antes de ler o ring, e não depois: a produtora pode gravar o último bloco e terminar entre
         // as duas coisas, e ele se perderia. Se ela já tinha terminado, a leitura abaixo vê tudo.
-        let producer_done = p.producer_done.load(Ordering::Acquire);
+        let producer_done = p.producer_is_done();
 
         if !p.non_interleaved {
             let b = &mut *buffers;
@@ -220,6 +222,16 @@ impl Playback {
             non_interleaved,
             scratch: UnsafeCell::new(vec![0u8; capacity_bytes]),
         }
+    }
+
+    /// A última coisa que a produtora faz, com a música toda no ring e o aviso, se houver, em `early_end`.
+    pub fn mark_producer_done(&self) {
+        self.producer_done.store(true, Ordering::Release);
+    }
+
+    /// Quem recebe `true` vê tudo o que a produtora gravou, no ring e em `early_end`.
+    pub fn producer_is_done(&self) -> bool {
+        self.producer_done.load(Ordering::Acquire)
     }
 
     /// Chamado pelo callback, com os frames de música e de silêncio que ele entrega. Devolve se o
@@ -474,7 +486,7 @@ mod tests {
         let status = Arc::new(SharedStatus::new());
         let client = client_format(4, 2);
         let playback = Playback::new(64, &client, true, IN_FLIGHT, Arc::clone(&status));
-        playback.producer_done.store(true, Ordering::Release);
+        playback.mark_producer_done();
 
         let mut left = vec![0xFFu8; 40]; // 20 frames, 80 bytes intercalados
         let mut right = vec![0xFFu8; 40];
@@ -492,7 +504,7 @@ mod tests {
         let status = Arc::new(SharedStatus::new());
         let client = client_format(4, 2);
         let playback = Playback::new(64, &client, false, 0, Arc::clone(&status));
-        playback.producer_done.store(true, Ordering::Release);
+        playback.mark_producer_done();
         // ring vazio de propósito: é o fim real da faixa, não uma falha de alimentação
 
         let mut out = vec![0xFFu8; 32];
@@ -526,7 +538,7 @@ mod tests {
                             std::hint::spin_loop();
                         }
                         playback.ring.write(&[7u8; LAST_BLOCK]);
-                        playback.producer_done.store(true, Ordering::Release);
+                        playback.mark_producer_done();
                     });
                     let mut left = vec![0u8; ASKED / 2];
                     let mut right = vec![0u8; ASKED / 2];
@@ -581,7 +593,7 @@ mod tests {
             let playback = Playback::new(64, &client, non_interleaved, 10, Arc::clone(&status));
             let music: Vec<u8> = (1..=24).collect(); // 6 frames
             playback.ring.write(&music);
-            playback.producer_done.store(true, Ordering::Release);
+            playback.mark_producer_done();
 
             let mut heard = Vec::new();
             let mut silence_before = Vec::new();
@@ -608,7 +620,7 @@ mod tests {
                 ask_four_frames(&playback); // 12 frames de silêncio, mais do que o device guarda
             }
             playback.ring.write(&[7u8; 4]); // 1 frame, e a faixa acaba
-            playback.producer_done.store(true, Ordering::Release);
+            playback.mark_producer_done();
 
             let mut silence_before = Vec::new();
             let mut heard = 0usize;
@@ -734,7 +746,7 @@ mod tests {
         let status = Arc::new(SharedStatus::new());
         let client = client_format(4, 2);
         let playback = Playback::new(64, &client, true, 0, Arc::clone(&status));
-        playback.producer_done.store(true, Ordering::Release);
+        playback.mark_producer_done();
         // ring vazio de propósito: é o fim real da faixa, não uma falha de alimentação
 
         let mut left = vec![0xFFu8; 4]; // device pede 2 frames

@@ -1385,9 +1385,7 @@ impl Engine {
                 if let Some(warning) = source.early_end(produced.err().as_deref()) {
                     playback.early_end.get_or_init(|| warning);
                 }
-                playback
-                    .producer_done
-                    .store(true, std::sync::atomic::Ordering::Release);
+                playback.mark_producer_done();
             })
         };
 
@@ -1395,11 +1393,7 @@ impl Engine {
         let prefilling = Instant::now();
         let half = playback.ring.capacity() / 2;
         for _ in 0..200 {
-            if playback.ring.available_to_read() >= half
-                || playback
-                    .producer_done
-                    .load(std::sync::atomic::Ordering::Acquire)
-            {
+            if playback.ring.available_to_read() >= half || playback.producer_is_done() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));

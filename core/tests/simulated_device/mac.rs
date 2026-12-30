@@ -209,7 +209,7 @@ fn wait_for_music(callback: &Callback, frames: u32) {
     let playback = playback_of(callback);
     let need = (frames * playback.bytes_per_frame) as usize;
     wait_until("a produtora não entregou o bloco", || {
-        playback.producer_done.load(Ordering::Acquire) || playback.ring.available_to_read() >= need
+        playback.producer_is_done() || playback.ring.available_to_read() >= need
     });
 }
 
@@ -223,9 +223,7 @@ pub(crate) fn wait_for_full_ring() -> usize {
 
 pub(crate) fn producer_is_done() -> bool {
     let running = hal::running_callback().expect("o device está parado");
-    playback_of(&running.callback)
-        .producer_done
-        .load(Ordering::Acquire)
+    playback_of(&running.callback).producer_is_done()
 }
 
 /// Quantos ainda seguram a reprodução: a thread da produtora e o `Playback` que o callback lê. Cada um
