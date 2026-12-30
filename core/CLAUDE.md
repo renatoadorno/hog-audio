@@ -55,7 +55,7 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 
 - **Os `mise run verify*` rodam em `--dump`, que não executa o `io_proc`.** Mudança no callback precisa
   de teste direto em `playback.rs`, com um `AudioBufferList` sintético.
-- **Mexeu no `ring.rs` ou no `playback.rs`:** rode `mise run //core:miri`. Ele acusa a barreira que
+- **Mexeu no `ring.rs`, no `playback.rs` ou no `status.rs`:** rode `mise run //core:miri`. Ele acusa a barreira que
   falta e o ponteiro inválido; no Apple Silicon, os testes comuns passam assim, ou só reprovam às vezes.
 - **`tests/simulated_device/` toca faixas inteiras sem tomar o device.** Mudança na partida, na soltura,
   num comando ou no fim da faixa ganha teste ali.

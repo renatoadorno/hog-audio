@@ -31,14 +31,14 @@ run = ["cargo nextest run", "cargo test --doc"]
 description = "Os testes que tomam o device de saída, em série (tocam tons)"
 run = "cargo nextest run --profile hardware --run-ignored only"
 
-# O Miri interpreta o ring e o callback e acusa corrida de dados, barreira que falta e ponteiro inválido.
+# O Miri interpreta o ring, o callback e o status e acusa corrida de dados, barreira que falta e ponteiro inválido.
 # No Apple Silicon, os testes comuns não os veem, ou só às vezes. Fica fora do `check` porque só existe no
 # nightly. O `+` vence o `RUSTUP_TOOLCHAIN` do ambiente. Num Mac novo, instale antes:
 # `rustup toolchain install nightly-2026-12-29 --profile minimal --component miri,rust-src`.
 [tasks.miri]
-description = "Prova: o ring e o callback, sem corrida de dados em 8 ordens de execução (pede o Rust nightly)"
+description = "Prova: ring, callback e status, sem corrida de dados em 8 ordens de execução (pede o Rust nightly)"
 env = { MIRIFLAGS = "-Zmiri-many-seeds=0..8" }
-run = "cargo +nightly-2026-12-29 miri test --lib -- ring:: playback::"
+run = "cargo +nightly-2026-12-29 miri test --lib -- ring:: playback:: status::"
 
 # Baixa a base de vulnerabilidades do RustSec, por isso fica fora do `check`.
 [tasks.deny]

@@ -310,8 +310,9 @@ impl SharedStatus {
         self.underruns.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// `Acquire` por causa de `verdict`: quem lê o contador zerado tem de ver também o caminho já apagado.
     pub fn underruns(&self) -> u64 {
-        self.underruns.load(Ordering::Relaxed)
+        self.underruns.load(Ordering::Acquire)
     }
 
     pub(crate) fn mark_ended_early(&self) {
@@ -623,6 +624,36 @@ mod tests {
         }
         status.set_sound_path(None);
         assert_eq!(status.sound_path(), None);
+    }
+
+    /// Na troca de faixa o engine apaga o caminho e depois zera os contadores. Um poll que juntasse o caminho
+    /// antigo aos contadores já zerados diria bit-perfect de uma faixa que falhou. Num teste comum isso quase
+    /// nunca aparece: quem acusa a ordem que falta é o Miri.
+    #[test]
+    fn o_veredito_nao_junta_o_caminho_antigo_aos_contadores_zerados() {
+        for _ in 0..20 {
+            let status = SharedStatus::new();
+            status.set_sound_path(Some(SoundPath {
+                lossy: false,
+                tuned: false,
+                mode: OutputMode::Exclusive,
+                output: Output::External,
+                channels: 2,
+                volume: VolumeLevel::Full,
+            }));
+            status.add_underrun();
+
+            std::thread::scope(|threads| {
+                threads.spawn(|| {
+                    status.set_sound_path(None);
+                    status.reset_progress();
+                });
+                while let Some(verdict) = status.verdict() {
+                    assert_ne!(verdict, Verdict::BitPerfect);
+                    std::thread::yield_now();
+                }
+            });
+        }
     }
 
     /// Canais demais para o espaço deles não podem voltar como estéreo.
