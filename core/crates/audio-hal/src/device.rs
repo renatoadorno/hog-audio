@@ -166,15 +166,44 @@ enum Check {
     Gone,
 }
 
+/// O relógio de uma espera. No teste ele é simulado, para o resultado não depender de quão ocupado o Mac está.
+trait Clock {
+    fn now(&self) -> Instant;
+    fn sleep(&self, pause: Duration);
+}
+
+struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn sleep(&self, pause: Duration) {
+        std::thread::sleep(pause);
+    }
+}
+
 /// Confere `check` até ele ficar pronto ou `limit` passar. Entre uma conferência e outra
 /// espera `interval` ou, com listener, a próxima notificação de `what`, o que vier primeiro.
 fn wait_until(
+    check: impl FnMut() -> Check,
+    wake: Option<(&WatchState, Watched)>,
+    interval: Duration,
+    limit: Duration,
+) -> bool {
+    wait_until_by(&SystemClock, check, wake, interval, limit)
+}
+
+/// `wait_until` no relógio de `clock`. A espera pela notificação corre sempre no do sistema.
+fn wait_until_by(
+    clock: &impl Clock,
     mut check: impl FnMut() -> Check,
     wake: Option<(&WatchState, Watched)>,
     interval: Duration,
     limit: Duration,
 ) -> bool {
-    let deadline = Instant::now() + limit;
+    let deadline = clock.now() + limit;
     loop {
         // A geração é lida antes da conferência: uma notificação que chegue entre as duas
         // acorda a espera seguinte na hora, em vez de se perder.
@@ -184,7 +213,7 @@ fn wait_until(
             Check::Gone => return false,
             Check::NotYet => {}
         }
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = deadline.saturating_duration_since(clock.now());
         if remaining.is_zero() {
             return false;
         }
@@ -193,7 +222,7 @@ fn wait_until(
             (Some((watch, what)), Some(seen)) => {
                 watch.wait_for_change(what, seen, pause);
             }
-            _ => std::thread::sleep(pause),
+            _ => clock.sleep(pause),
         }
     }
 }
@@ -303,13 +332,21 @@ fn default_output_id() -> Result<AudioObjectID, OSStatus> {
 /// `DEFAULT_OUTPUT_SETTLE` entre elas. Uma notificação no meio adianta a leitura seguinte.
 /// `None` se ela não assentou dentro do prazo.
 pub fn settled_default_output(watch: Option<&WatchState>) -> Option<AudioObjectID> {
+    settle(&SystemClock, || default_output_id().ok(), watch)
+}
+
+/// A regra de `settled_default_output`, com o relógio e a leitura de quem chama.
+fn settle(
+    clock: &impl Clock,
+    mut read: impl FnMut() -> Option<AudioObjectID>,
+    watch: Option<&WatchState>,
+) -> Option<AudioObjectID> {
     let mut last = None;
     let mut settled = None;
-    wait_until(
+    wait_until_by(
+        clock,
         || {
-            let now = default_output_id()
-                .ok()
-                .filter(|&id| id != kAudioObjectUnknown);
+            let now = read().filter(|&id| id != kAudioObjectUnknown);
             if now.is_some() && now == last {
                 settled = now;
                 return Check::Ready;
@@ -1557,6 +1594,7 @@ pub mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     // Requerem hardware e tomam o device por 1-2 segundos: rodar com `mise run hw-test`. Em
     // paralelo eles disputam o mesmo device e reprovam sem que haja defeito nenhum — daí o perfil
@@ -1601,23 +1639,74 @@ mod tests {
         })
     }
 
-    /// Só lê: a primeira leitura nunca vale sozinha, porque a saída pode estar mudando.
+    const HEADPHONES: Option<AudioObjectID> = Some(71);
+    const DAC: Option<AudioObjectID> = Some(82);
+
+    /// Só anda quando a espera dorme.
+    struct SimulatedClock {
+        started: Instant,
+        slept: Cell<Duration>,
+    }
+
+    impl Clock for SimulatedClock {
+        fn now(&self) -> Instant {
+            self.started + self.slept.get()
+        }
+
+        fn sleep(&self, pause: Duration) {
+            self.slept.set(self.slept.get() + pause);
+        }
+    }
+
+    /// Lê `outputs` em ordem, repetindo a lista se a espera pedir mais. Devolve a saída que valeu e quando foi cada
+    /// leitura.
+    fn settle_over(outputs: &[Option<AudioObjectID>]) -> (Option<AudioObjectID>, Vec<Duration>) {
+        let clock = SimulatedClock {
+            started: Instant::now(),
+            slept: Cell::new(Duration::ZERO),
+        };
+        let mut read_at = Vec::new();
+        let settled = settle(
+            &clock,
+            || {
+                let output = outputs[read_at.len() % outputs.len()];
+                read_at.push(clock.slept.get());
+                output
+            },
+            None,
+        );
+        (settled, read_at)
+    }
+
+    /// A primeira leitura nunca vale sozinha, porque a saída pode estar mudando.
     #[test]
     fn a_saida_padrao_so_vale_na_segunda_leitura_igual() {
-        // A primeira consulta de um processo abre a conversa com o Core Audio: 75 ms com o Mac parado, e às
-        // vezes mais que o prazo inteiro com ele ocupado. O player só chega aqui com ela já aberta.
-        default_output_id().expect("o Mac tem uma saída padrão");
-        let inicio = Instant::now();
+        let (assentada, leituras) = settle_over(&[DAC]);
 
-        let assentada = settled_default_output(None);
+        assert_eq!(assentada, DAC);
+        assert_eq!(leituras, [Duration::ZERO, DEFAULT_OUTPUT_SETTLE]);
+    }
 
-        assert!(
-            inicio.elapsed() >= DEFAULT_OUTPUT_SETTLE,
-            "{:?}",
-            inicio.elapsed()
-        );
-        assert!(assentada.is_some());
-        assert_eq!(assentada, default_output_id().ok());
+    #[test]
+    fn a_saida_padrao_que_muda_ou_some_recomeca_a_contagem() {
+        let ninguem = Some(kAudioObjectUnknown);
+        for (saidas, valeu) in [
+            (vec![HEADPHONES, DAC, DAC], DAC),
+            (vec![DAC, None, DAC, DAC], DAC),
+            (vec![ninguem, ninguem, HEADPHONES, HEADPHONES], HEADPHONES),
+        ] {
+            let (assentada, leituras) = settle_over(&saidas);
+            assert_eq!(assentada, valeu, "{saidas:?}");
+            assert_eq!(leituras.len(), saidas.len(), "{saidas:?}");
+        }
+    }
+
+    #[test]
+    fn a_saida_padrao_que_nunca_assenta_desiste_no_prazo() {
+        let (assentada, leituras) = settle_over(&[HEADPHONES, DAC]);
+
+        assert_eq!(assentada, None);
+        assert_eq!(leituras.last(), Some(&DEFAULT_OUTPUT_LIMIT));
     }
 
     #[test]
