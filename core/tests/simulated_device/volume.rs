@@ -560,21 +560,33 @@ fn o_volume_que_some_entre_a_carga_e_o_play_recusa_a_partida() {
     }
 }
 
-/// Se ele sumiu de vez, o device agora é um sem volume, e a recusa não pode se repetir para sempre.
+/// Insistir no Play não prova que o volume voltou: a faixa sairia nos 90% do device, acima do teto e do pedido. Só a
+/// escolha da faixa consulta o device de novo, e a recusa diz isso.
 #[test]
-fn o_volume_que_sumiu_de_vez_so_recusa_o_primeiro_play() {
+fn insistir_no_play_sem_o_volume_que_respondia_nao_fura_o_teto() {
     let track = track_44_16();
-    let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
-    rig.engine.load(track.path()).expect("deveria carregar");
-    rig.engine.set_volume(0.1).expect("deveria guardar");
-    hal::lose_volume(Fault::VolumeGone);
-    rig.engine.play().expect_err("o volume sumiu");
+    for loss in [Fault::VolumeUnreadable, Fault::VolumeGone] {
+        for requested in [None, Some(0.1)] {
+            let case = format!("{loss:?}, pedido {requested:?}");
+            let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+            rig.engine.load(track.path()).expect("deveria carregar");
+            if let Some(requested) = requested {
+                rig.engine.set_volume(requested).expect("deveria guardar");
+            }
+            hal::lose_volume(loss);
 
-    rig.engine.play().expect("agora é um device sem volume");
+            for _ in 0..3 {
+                let error = rig.engine.play().expect_err(&case);
+                assert!(error.contains("escolha a faixa de novo"), "{error}");
+            }
+            assert!(!hal::writes().contains(&hal::Write::Start), "{case}");
 
-    assert_eq!(rig.engine.status().volume(), None);
-    let warning = rig.engine.status().problem().expect("deveria avisar");
-    assert!(warning.contains("não ajusta o volume"), "{warning}");
+            hal::recover_volume(loss);
+            rig.engine.play().expect("o volume voltou");
+            let starts_at = Some(requested.unwrap_or(0.5));
+            assert_eq!(hal::settings().volume, starts_at, "{case}");
+        }
+    }
 }
 
 /// Na carga o volume não se lia, e o device parecia não ter nenhum. No Play ele se lê, e o teto vale.
