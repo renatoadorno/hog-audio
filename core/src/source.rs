@@ -108,6 +108,12 @@ fn classify(format_id: u32, flags: u32, bits_per_channel: u32) -> Result<Kind, S
     ))
 }
 
+/// Se dá para começar em `frame` na faixa de `total` frames; o fim exato conta. Um FLAC pode não declarar a
+/// duração, e ela chega como 0: aí só o decodificador sabe onde a faixa acaba.
+pub(crate) fn fits_in_track(frame: i64, total: i64) -> bool {
+    frame >= 0 && (total <= 0 || frame <= total)
+}
+
 /// Quantos frames a leitura que parou em `reached` deixou de entregar. `None` quando nenhum, ou quando
 /// a duração declarada não serve de prova.
 fn missing_frames(resolution: Resolution, total: i64, reached: i64) -> Option<i64> {
@@ -339,7 +345,7 @@ impl AudioSource {
     /// Posiciona a próxima leitura em `frame`, contado no rate do arquivo. A entrega é sempre
     /// no rate do arquivo, então é também o frame que o device recebe.
     pub fn seek(&mut self, frame: i64) -> Result<(), String> {
-        if !(0..=self.total_frames).contains(&frame) {
+        if !fits_in_track(frame, self.total_frames) {
             return Err(format!(
                 "a posição {frame} fica fora da faixa, que tem {} frames",
                 self.total_frames
@@ -570,6 +576,16 @@ mod tests {
             source.seek(total).is_ok(),
             "o fim exato é uma posição válida"
         );
+    }
+
+    /// O total 0 é o de um FLAC que não declara a duração: ali não há fim a comparar.
+    #[test]
+    fn sem_total_declarado_qualquer_posicao_a_partir_do_inicio_cabe() {
+        assert!(fits_in_track(1_000, 1_000));
+        assert!(!fits_in_track(1_001, 1_000));
+        assert!(!fits_in_track(-1, 1_000));
+        assert!(fits_in_track(1_001, 0));
+        assert!(!fits_in_track(-1, 0));
     }
 
     #[test]

@@ -23,7 +23,7 @@ use crate::format::{self, Decision, SampleRateRange};
 use crate::output_mode::OutputMode;
 use crate::playback::Playback;
 use crate::recovery::{LiveSignals, Problem, describe, request_applies, shared_verdict, verdict};
-use crate::source::AudioSource;
+use crate::source::{AudioSource, fits_in_track};
 use crate::status::SharedStatus;
 use crate::timings::{Phase, PhaseTimings, TimingLog};
 use crate::transitions::{Command, PlayerState, next_state};
@@ -383,7 +383,7 @@ impl Engine {
             .as_ref()
             .map(AudioSource::total_frames)
             .ok_or_else(|| "nenhum arquivo carregado".to_string())?;
-        if i64::try_from(frame).map_or(true, |frame| frame > total) {
+        if !i64::try_from(frame).is_ok_and(|frame| fits_in_track(frame, total)) {
             return Err(format!(
                 "a posição {frame} fica além do fim da faixa, que tem {total} frames"
             ));

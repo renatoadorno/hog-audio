@@ -16,7 +16,7 @@ use crate::mac::{
     BLOCK, Pace, Rig, SimulatedMac, assert_only_silence_after, assert_same, assert_whole,
     wait_for_full_ring, without_silence,
 };
-use crate::track::{Spec, Track};
+use crate::track::{Container, Spec, Track};
 
 const FLOAT_FRAME: usize = 8;
 
@@ -257,6 +257,44 @@ fn trocar_de_modo_tocando_continua_do_frame_seguinte() {
     assert_eq!(rig.engine.status().underruns(), 0);
 }
 
+/// Um FLAC pode não dizer quanto dura. A posição é a do que tocou, e não depende disso.
+#[test]
+fn sem_duracao_declarada_a_troca_de_modo_continua_do_frame_seguinte() {
+    let track = Track::noise(Spec::stereo24(44_100, 40)).stored_as(Container::Flac);
+    track.hide_duration();
+    let music = track.in_stereo(Sample::Float32);
+
+    let playing = Rig::with(Device::headphones());
+    playing.play(&track);
+    assert_eq!(playing.engine.status().total_frames(), 0);
+    playing.mac.listen(20);
+    playing
+        .engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("deveria trocar de modo");
+    let shown = playing.engine.status().elapsed_seconds();
+    let played = f64::from(20 * BLOCK) / 44_100.0;
+    assert!((shown - played).abs() < 1e-6, "a tela mostra {shown} s");
+    playing.listen_to_end();
+    assert_whole(&playing.mac.heard(), &music);
+    drop(playing);
+
+    let paused = Rig::with(Device::headphones());
+    paused.play(&track);
+    paused.mac.listen(20);
+    paused.pause();
+    paused
+        .engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("deveria trocar de modo");
+    paused.engine.play().expect("deveria retomar");
+    paused.listen_to_end();
+    assert_same(
+        &without_silence(&paused.mac.heard(), Sample::Float32),
+        &music,
+    );
+}
+
 /// O volume começa acima do teto: soltar o device não pode devolver os 90% de antes do hog a quem
 /// estava ouvindo em 50% (ADR 0005).
 #[test]
@@ -380,6 +418,24 @@ fn comecar_no_meio_sai_do_frame_pedido() {
 
     let missed = f64::from(track.spec.rate) * shown - f64::from(START);
     assert!(missed.abs() < 0.5, "a tela mostra {shown} s");
+    let music = track.in_stereo(Sample::Float32);
+    assert_whole(&rig.mac.heard(), &music[START as usize * FLOAT_FRAME..]);
+}
+
+#[test]
+fn sem_duracao_declarada_tambem_se_comeca_no_meio() {
+    const START: u32 = 10_001;
+    let track = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Flac);
+    track.hide_duration();
+    let rig = Rig::with(Device::headphones());
+    rig.engine.load(track.path()).expect("deveria carregar");
+
+    rig.engine
+        .set_start_frame(u64::from(START))
+        .expect("não há fim para passar dele");
+    rig.engine.play().expect("deveria tocar");
+    rig.listen_to_end();
+
     let music = track.in_stereo(Sample::Float32);
     assert_whole(&rig.mac.heard(), &music[START as usize * FLOAT_FRAME..]);
 }

@@ -130,6 +130,18 @@ impl Track {
         std::fs::write(&self.path, bytes).expect("gravar a faixa danificada");
     }
 
+    /// Zera a duração que o FLAC declara, como faz quem o grava sem saber quando vai acabar.
+    pub(crate) fn hide_duration(&self) {
+        /// Os 36 bits da contagem de frames no STREAMINFO, que é sempre o primeiro bloco do arquivo.
+        const HIGH_BITS: usize = 21;
+        const LOW_BYTES: std::ops::Range<usize> = 22..26;
+        self.damage_file(0.0, |bytes, _| {
+            assert_eq!(&bytes[..5], b"fLaC\0", "o STREAMINFO não vem primeiro");
+            bytes[HIGH_BITS] &= 0xF0;
+            bytes[LOW_BYTES].fill(0);
+        });
+    }
+
     /// Os bytes que um device estéreo tem de receber, com cada amostra guardada como `sample`. Mono
     /// sai igual nos dois canais.
     pub(crate) fn in_stereo(&self, sample: Sample) -> Vec<u8> {

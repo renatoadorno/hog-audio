@@ -75,8 +75,12 @@ impl Engine {
             .consumed()
             .checked_div(playback.bytes_per_frame as usize)
             .unwrap_or(0) as u64;
-        let total = u64::try_from(self.status.total_frames()).unwrap_or(0);
-        (inner.origin_frame + delivered).min(total)
+        let position = inner.origin_frame + delivered;
+        match u64::try_from(self.status.total_frames()) {
+            // Um FLAC pode não declarar a duração, e ela chega como 0: não é um limite.
+            Ok(0) | Err(_) => position,
+            Ok(total) => position.min(total),
+        }
     }
 
     /// Outro app trocou o rate: o player pausa, mantém o device e a posição, e avisa uma vez.
