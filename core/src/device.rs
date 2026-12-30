@@ -80,7 +80,7 @@ enum GiveBackDecision {
     Now,
     /// Não há o que devolver, ou não é mais nosso.
     Forget,
-    /// O device não diz o dono. Escrever nele agora mexeria no de outro app, e esquecê-lo o deixaria preso.
+    /// O device não diz o dono. Escrever nele agora poderia mexer no de outro app, e esquecê-lo o deixaria preso.
     Later,
 }
 
@@ -837,7 +837,11 @@ impl HoggedDevice {
             Some(owner) if owner > 0 => {
                 return Err(hog_busy_message(owner, process_name(owner).as_deref()));
             }
-            _ => {}
+            Some(_) => {}
+            // O dono pode ser este processo, de uma volta que ficou para depois: escrever o soltaria.
+            None => {
+                return Err("não consegui ler quem usa o device em modo exclusivo".to_string());
+            }
         }
 
         // `device.nominal_rate` pode ter sido lido com o hardware ainda retido por uma sessão
@@ -1392,7 +1396,7 @@ impl HoggedDevice {
     }
 
     /// Devolve o device ao estado original agora, em vez de esperar o `Drop`, e informa o que
-    /// falhou. Chamar de novo (ou pelo `Drop`) não repete o trabalho.
+    /// falhou. Chamar de novo (ou pelo `Drop`) não repete o trabalho, e só tenta o que `owner_unknown` deixou.
     pub fn finish(&mut self) -> Result<(), String> {
         self.restore();
         match self.restore_error.take() {
@@ -1401,8 +1405,8 @@ impl HoggedDevice {
         }
     }
 
-    /// `finish` não soube de quem é o device e não o devolveu. Guarde-o e chame `finish` de novo.
-    pub fn awaits_return(&self) -> bool {
+    /// Depois de `finish`: o device não disse o dono, e não foi devolvido. Guarde-o e chame `finish` de novo.
+    pub fn owner_unknown(&self) -> bool {
         self.hogged
     }
 
@@ -1769,7 +1773,7 @@ mod tests {
     }
 
     #[test]
-    fn so_restaura_device_vivo_e_ainda_nosso() {
+    fn so_devolve_device_vivo_e_nosso_e_espera_o_que_nao_diz_o_dono() {
         let eu: pid_t = 4242;
         for (hogged, alive, owner, expected, case) in [
             (true, true, Some(eu), GiveBackDecision::Now, "ainda nosso"),

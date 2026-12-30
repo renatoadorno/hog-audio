@@ -208,7 +208,7 @@ struct EngineInner {
     /// Os devices que ficaram noutro formato, para o `shutdown` não dizer que deu certo.
     unrestored: Vec<Unrestored>,
     /// Os devices que não disseram o dono na volta e podem ainda ser do player.
-    unreturned: Vec<HoggedDevice>,
+    owner_unknown: Vec<HoggedDevice>,
     playback: Option<Arc<Playback>>,
     producer: Option<JoinHandle<()>>,
     stop_producer: Arc<AtomicBool>,
@@ -268,7 +268,7 @@ impl EngineInner {
     /// comentário em `start_playback` sobre por que um `?` solto ali é o bug.
     fn finish_with_error(&mut self, mut hogged: HoggedDevice, error: String) -> String {
         let restored = give_back(&mut hogged, &mut self.unrestored);
-        self.keep_if_unreturned(hogged);
+        self.keep_if_owner_unknown(hogged);
         match restored {
             Ok(()) => error,
             Err(restore_error) => {
@@ -277,22 +277,22 @@ impl EngineInner {
         }
     }
 
-    fn keep_if_unreturned(&mut self, hogged: HoggedDevice) {
-        if hogged.awaits_return() {
-            self.unreturned.push(hogged);
+    fn keep_if_owner_unknown(&mut self, hogged: HoggedDevice) {
+        if hogged.owner_unknown() {
+            self.owner_unknown.push(hogged);
         }
     }
 
     /// Tenta de novo devolver os devices que não disseram o dono. Os que continuam sem dizer ficam para a
     /// próxima vez.
-    fn return_late_devices(&mut self) -> Result<(), String> {
+    fn return_late_devices(&mut self, late: Vec<HoggedDevice>) -> Result<(), String> {
         let mut oldest = Ok(());
-        for mut hogged in std::mem::take(&mut self.unreturned) {
+        for mut hogged in late {
             let returned = give_back(&mut hogged, &mut self.unrestored);
             if oldest.is_ok() {
                 oldest = returned;
             }
-            self.keep_if_unreturned(hogged);
+            self.keep_if_owner_unknown(hogged);
         }
         oldest
     }
@@ -335,7 +335,7 @@ impl Engine {
                 client: None,
                 hogged: None,
                 unrestored: Vec::new(),
-                unreturned: Vec::new(),
+                owner_unknown: Vec::new(),
                 playback: None,
                 producer: None,
                 stop_producer: Arc::new(AtomicBool::new(false)),
@@ -525,11 +525,12 @@ impl Engine {
                 (inner.device.clone(), mode, route)
             } else {
                 // Antes de perguntar a saída padrão: com o hog de um device ainda preso, ela é outra.
+                let late = std::mem::take(&mut inner.owner_unknown);
                 #[expect(
                     clippy::let_underscore_must_use,
                     reason = "o device que continua sem dizer o dono não pode impedir a carga"
                 )]
-                let _ = inner.return_late_devices();
+                let _ = inner.return_late_devices(late);
                 (None, mode, route)
             }
         };
@@ -1697,10 +1698,12 @@ impl Engine {
     }
 
     fn stop_and_release(&self, inner: &mut EngineInner) -> Result<(), String> {
-        // Os de antes primeiro: o de agora, se também não disser o dono, já acabou de ser tentado.
-        let late = inner.return_late_devices();
+        // Separados antes, porque o de agora, se também não disser o dono, já acabou de ser tentado. Devolvidos
+        // depois de a faixa parar: um deles pode ser o próprio device em que ela toca.
+        let late = std::mem::take(&mut inner.owner_unknown);
         let released = self.release_device(inner, true);
-        late.and(released)
+        let returned = inner.return_late_devices(late);
+        released.and(returned)
     }
 
     /// `adopt_volume` falso quando o volume do device não deve virar o pedido da próxima faixa: o
@@ -1748,7 +1751,7 @@ impl Engine {
         }
         inner.playback = None;
         if let Some(hogged) = inner.hogged.take() {
-            inner.keep_if_unreturned(hogged);
+            inner.keep_if_owner_unknown(hogged);
         }
         self.status.set_hog_held(false);
         inner.watch = None;
@@ -1934,7 +1937,7 @@ fn give_back(hogged: &mut HoggedDevice, unrestored: &mut Vec<Unrestored>) -> Res
     let restored = hogged.finish();
     // O que ainda espera a volta não ficou noutro formato: ele nem foi escrito.
     if let Err(error) = &restored
-        && !hogged.awaits_return()
+        && !hogged.owner_unknown()
     {
         unrestored.extend(hogged.unrestored(error.clone()));
     }

@@ -475,6 +475,81 @@ fn o_device_que_nao_diz_o_dono_na_recusa_e_devolvido_quando_disser() {
     }
 }
 
+/// Escrever o hog alterna a posse: um Play que não soubesse que o device ainda é do player o soltaria no meio da
+/// partida, e a volta dele se perderia.
+#[test]
+fn o_play_repetido_com_o_dono_ilegivel_nao_solta_o_device() {
+    let track = track_96_24();
+    let rig = Rig::with(device_for(OutputMode::Exclusive));
+    rig.engine.load(track.path()).expect("deveria carregar");
+    let before = hal::settings();
+    hal::when_volume_is_checked(hal::hide_hog_owner);
+    rig.engine.play().expect_err("o dono não se lê");
+    let writes = hal::writes().len();
+
+    let error = rig.engine.play().expect_err("o dono continua sem se ler");
+
+    assert!(error.contains("não consegui ler quem usa"), "{error}");
+    assert_eq!(
+        hal::writes().len(),
+        writes,
+        "nada é escrito sem saber o dono"
+    );
+    hal::show_hog_owner();
+    rig.engine.shutdown().expect("agora ele volta");
+    assert_eq!(hal::settings(), before);
+}
+
+/// O device foi solto por fora, e o Play seguinte o tomou de novo sem saber da volta que faltava. Ela não pode
+/// acontecer com a faixa tocando: o device iria aos 90% de antes do player com a tela em 10%.
+#[test]
+fn a_volta_atrasada_nao_mexe_no_device_que_esta_tocando() {
+    let track = track_96_24();
+    let rig = Rig::with(device_for(OutputMode::Exclusive));
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig.engine.set_volume(0.1).expect("deveria guardar");
+    hal::when_volume_is_checked(hal::hide_hog_owner);
+    rig.engine.play().expect_err("o dono não se lê");
+    hal::lose_hog();
+    hal::when_owner_is_read(hal::show_hog_owner);
+    rig.engine.play().expect("o device não é de ninguém");
+    assert_eq!(hal::settings().volume, Some(0.1));
+    let writes = hal::writes().len();
+
+    rig.play(&track);
+
+    let next = hal::writes().get(writes).copied();
+    assert_eq!(next, Some(Write::Stop), "nada antes de a faixa parar");
+    assert_eq!(hal::settings().volume, Some(0.1));
+}
+
+/// O mesmo na soltura de uma faixa que tocava.
+#[test]
+fn o_device_que_nao_diz_o_dono_na_soltura_e_devolvido_quando_disser() {
+    let rig = Rig::with(device_for(OutputMode::Exclusive));
+    let before = hal::settings();
+    rig.play(&track_96_24());
+    hal::hide_hog_owner();
+    rig.engine
+        .shutdown()
+        .expect_err("o device continua com o player");
+
+    hal::show_hog_owner();
+    rig.engine.shutdown().expect("agora ele volta");
+
+    assert_eq!(hal::settings(), before);
+}
+
+/// O device que some no meio da soltura não responde mais nada. Não há o que devolver, nem o que avisar.
+#[test]
+fn o_device_que_some_no_meio_da_soltura_nao_fica_para_depois() {
+    let rig = Rig::with(device_for(OutputMode::Exclusive));
+    rig.play(&track_96_24());
+    hal::when_callback_is_destroyed(|| hal::between_owner_and_life(hal::unplug));
+
+    rig.engine.shutdown().expect("não há o que devolver");
+}
+
 /// Enquanto o dono não se lia, outro app tomou o device: ele não é mais do player, e nada pode ser escrito nele.
 #[test]
 fn o_device_que_ja_tem_outro_dono_nao_recebe_a_volta_atrasada() {

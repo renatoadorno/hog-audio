@@ -74,8 +74,8 @@ struct World {
     after: Option<(Write, Action)>,
     /// O que corre quando o player reler o volume que acabou de escrever.
     on_volume_check: Option<Action>,
-    /// O que corre logo depois da próxima leitura desta propriedade de um device.
-    after_read: Option<(u32, Action)>,
+    /// O que corre logo depois da próxima leitura de uma destas propriedades de um device.
+    after_read: Option<(&'static [u32], Action)>,
 }
 
 type Action = Box<dyn FnOnce() + Send>;
@@ -143,6 +143,11 @@ pub(crate) fn when_hog_is_released(action: impl FnOnce() + Send + 'static) {
     after(Write::ReleaseHog, action);
 }
 
+/// Corre `action` quando o player destruir o callback, o último passo da soltura antes de devolver o device.
+pub(crate) fn when_callback_is_destroyed(action: impl FnOnce() + Send + 'static) {
+    after(Write::DestroyCallback, action);
+}
+
 fn after(write: Write, action: impl FnOnce() + Send + 'static) {
     let mut guard = world();
     let world = guard.as_mut().expect("o Mac simulado está instalado");
@@ -160,9 +165,27 @@ pub(crate) fn when_volume_is_checked(action: impl FnOnce() + Send + 'static) {
 /// Corre `action` quando o player acabar de conferir se o device ainda serve: o formato físico é a última
 /// leitura dessa conferência.
 pub(crate) fn when_device_was_checked(action: impl FnOnce() + Send + 'static) {
+    after_read(&[kAudioStreamPropertyPhysicalFormat], action);
+}
+
+/// Corre `action` quando o player perguntar de quem é o device.
+pub(crate) fn when_owner_is_read(action: impl FnOnce() + Send + 'static) {
+    after_read(&[kAudioDevicePropertyHogMode], action);
+}
+
+/// Corre `action` entre as duas perguntas que decidem a volta: de quem é o device e se ele está vivo.
+pub(crate) fn between_owner_and_life(action: impl FnOnce() + Send + 'static) {
+    let either = &[
+        kAudioDevicePropertyHogMode,
+        kAudioDevicePropertyDeviceIsAlive,
+    ];
+    after_read(either, action);
+}
+
+fn after_read(selectors: &'static [u32], action: impl FnOnce() + Send + 'static) {
     let mut guard = world();
     let world = guard.as_mut().expect("o Mac simulado está instalado");
-    world.after_read = Some((kAudioStreamPropertyPhysicalFormat, Box::new(action)));
+    world.after_read = Some((selectors, Box::new(action)));
 }
 
 /// O ouvinte tira o device da tomada. O hog e os callbacks dele se perdem.
@@ -409,7 +432,10 @@ fn read(object: AudioObjectID, selector: u32) -> Result<Vec<u8>, OSStatus> {
             action();
             return read;
         }
-        if let Some((_, action)) = world.after_read.take_if(|(wanted, _)| *wanted == selector) {
+        if let Some((_, action)) = world
+            .after_read
+            .take_if(|(wanted, _)| wanted.contains(&selector))
+        {
             drop(guard);
             action();
         }
@@ -522,7 +548,7 @@ fn change_callbacks(
         devices,
         callbacks,
         writes,
-        after: _,
+        after,
         on_volume_check: _,
         after_read: _,
     }) = guard.as_mut()
@@ -534,7 +560,12 @@ fn change_callbacks(
         return BAD_OBJECT;
     };
     writes.push(logged);
-    status_of(change(device, callbacks))
+    let status = status_of(change(device, callbacks));
+    if let Some((_, action)) = after.take_if(|(write, _)| *write == logged) {
+        drop(guard);
+        action();
+    }
+    status
 }
 
 /// O callback registrado em `device` com este id, que é a própria função.
