@@ -14,12 +14,12 @@ use audio_domain::tuning::quantize::{OutputFormat, Quantizer};
 
 use crate::timings::{Phase, PhaseTimings, TimingLog};
 use audio_domain::bit_perfect::{SoundPath, VolumeLevel, is_full};
-use audio_domain::format::{self, Decision, Route, SampleRateRange};
+use audio_domain::format::{self, Decision, FileFormat, Route, SampleRateRange};
 use audio_domain::output_mode::OutputMode;
 use audio_domain::queue::TrackFailure;
 use audio_domain::recovery::{LiveSignals, Problem, describe, shared_verdict, verdict};
 use audio_domain::requested_volume::{
-    self, RequestedVolume, Target, VolumeAccess, VolumeAnswer, may_adopt,
+    self, RequestedVolume, Target, VolumeAccess, VolumeAnswer, VolumePlan, may_adopt,
 };
 use audio_domain::status::SharedStatus;
 use audio_domain::transitions::{Command, PlayerState, next_state};
@@ -110,6 +110,15 @@ impl PlayFailure {
             PlayFailure::State(message)
             | PlayFailure::Track(message)
             | PlayFailure::Device(message) => message,
+        }
+    }
+
+    /// A mesma origem, com o texto que `change` devolver.
+    fn map_message(self, change: impl FnOnce(String) -> String) -> Self {
+        match self {
+            PlayFailure::State(message) => PlayFailure::State(change(message)),
+            PlayFailure::Track(message) => PlayFailure::Track(change(message)),
+            PlayFailure::Device(message) => PlayFailure::Device(change(message)),
         }
     }
 }
@@ -274,8 +283,8 @@ impl EngineInner {
     }
 
     /// Consome o `HoggedDevice` e concatena ao erro original o que a restauração relatar, para que
-    /// um erro entre `acquire()` e a atribuição a `inner.hogged` nunca engula o outro — ver o
-    /// comentário em `start_playback` sobre por que um `?` solto ali é o bug.
+    /// um erro entre `acquire()` e a atribuição a `inner.hogged` nunca engula o outro — ver
+    /// `start_playback`.
     fn finish_with_error(&mut self, mut hogged: HoggedDevice, error: String) -> String {
         let restored = give_back(&mut hogged, &mut self.unrestored);
         self.keep_if_owner_unknown(hogged);
@@ -1361,30 +1370,72 @@ impl Engine {
         self.mark_loaded_entry(inner, None);
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "a ordem da partida, e o que cada falha desfaz, se lê de cima a baixo"
-    )]
+    /// As etapas da partida, na ordem em que correm. O device tomado fica aqui, e elas só o pegam emprestado: a que
+    /// falha sai com `?`, sem soltá-lo. Quem o devolve é esta função, nos dois pontos de falha abaixo. Solto pelo
+    /// `Drop`, o erro da volta se perderia, e o `shutdown` seguinte diria que deu certo.
     fn start_playback(
         &self,
         inner: &mut EngineInner,
         attach_io_proc: bool,
         from_frame: u64,
     ) -> Result<(), PlayFailure> {
-        let mode = inner.mode;
         // Antes de consultar a saída padrão: uma troca dela durante a partida é seguida no poll.
         let default_seen = self
             .default_watch
             .as_ref()
-            .filter(|_| mode == OutputMode::Shared)
+            .filter(|_| inner.mode == OutputMode::Shared)
             .map(|watch| watch.generation(Watched::DefaultOutput));
-        // Incondicional, mesmo vindo de Loaded (onde nada está retido — vira no-op). O match
-        // de `play()` só chega aqui a partir de Loaded ou Finished; vindo de Finished um
-        // HoggedDevice antigo pode continuar registrado (o fim da faixa só chama
-        // `hogged.stop()`, não solta o device) — criar um segundo aqui sobreporia
-        // hog/rate/formato por cima do que a acquire() nova ainda vai gravar como "original",
-        // e o Drop do antigo revogaria hog mode e reverteria rate/formato por baixo de uma
-        // sessão que se acredita exclusiva — tudo retornando noErr, sem nenhum sinal de erro.
+        self.release_previous(inner);
+        let source = self.reopen_track(inner, from_frame)?;
+        let (device, decision) = Self::negotiate_start(inner, &source)?;
+        let start = Self::plan_start(inner, device, &decision, from_frame);
+
+        let mut hogged = HoggedDevice::with_watch(start.watch.clone());
+        let (sound, volume) = match self.prepare_sound(inner, &mut hogged, source, &start) {
+            Ok(prepared) => prepared,
+            Err(failure) => {
+                return Err(failure.map_message(|error| inner.finish_with_error(hogged, error)));
+            }
+        };
+
+        let confirmed = self
+            .confirm_device(&mut hogged, &start, volume, &sound.delivery.delivered)
+            .and_then(|outcome| {
+                // O modo dump usa exatamente este mesmo caminho, sem só esta última etapa: assim ele
+                // percorre decodificador, ring buffer e alinhamento de frame, que é onde estiveram os
+                // bugs mais caros. Um atalho que apenas decodificasse não provaria nada disso.
+                if attach_io_proc {
+                    self.start_callback(&mut hogged, &sound.playback)?;
+                }
+                Ok(outcome)
+            });
+        let outcome = match confirmed {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                sound.producer.stop();
+                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
+            }
+        };
+
+        // Só agora nada mais nesta função pode falhar e devolver o device — publicar antes deixaria o status
+        // mostrando um volume que ele já não tem mais.
+        self.status.set_volume(outcome.scalar);
+        inner.volume_outcome = Some(outcome);
+        self.publish_start(inner, hogged, start, sound);
+        if let Some(seen) = default_seen {
+            inner.default_seen = seen;
+        }
+        Ok(())
+    }
+
+    /// Incondicional, mesmo vindo de Loaded (onde nada está retido — vira no-op). O match
+    /// de `play()` só chega aqui a partir de Loaded ou Finished; vindo de Finished um
+    /// `HoggedDevice` antigo pode continuar registrado (o fim da faixa só chama
+    /// `hogged.stop()`, não solta o device) — criar um segundo aqui sobreporia
+    /// hog/rate/formato por cima do que a `acquire()` nova ainda vai gravar como "original",
+    /// e o Drop do antigo revogaria hog mode e reverteria rate/formato por baixo de uma
+    /// sessão que se acredita exclusiva — tudo retornando noErr, sem nenhum sinal de erro.
+    fn release_previous(&self, inner: &mut EngineInner) {
         let releasing = Instant::now();
         #[expect(
             clippy::let_underscore_must_use,
@@ -1392,17 +1443,22 @@ impl Engine {
         )]
         let _ = self.stop_and_release(inner);
         self.timings.record(Phase::Release, releasing);
+    }
 
-        // Recarrega do início: vindo de Finished o decodificador já se esgotou, e mesmo
-        // vindo de Loaded é preciso um AudioSource que possa ser movido para a produtora.
+    /// Recarrega do início: vindo de Finished o decodificador já se esgotou, e mesmo
+    /// vindo de Loaded é preciso um `AudioSource` que possa ser movido para a produtora.
+    fn reopen_track(
+        &self,
+        inner: &EngineInner,
+        from_frame: u64,
+    ) -> Result<AudioSource, PlayFailure> {
         let path = inner
             .path
-            .clone()
+            .as_deref()
             .ok_or_else(|| PlayFailure::State("nenhum arquivo carregado".to_string()))?;
         let reopening = Instant::now();
-        let mut source = AudioSource::open(&path).map_err(PlayFailure::Track)?;
+        let source = AudioSource::open(path).map_err(PlayFailure::Track)?;
         self.timings.record(Phase::Reopen, reopening);
-        let file_format = source.format();
         // A posição cabia no arquivo da carga: se não cabe neste, ele mudou. O `seek` também recusaria, mas só
         // com o device já tomado.
         if !i64::try_from(from_frame).is_ok_and(|from| fits_in_track(from, source.total_frames())) {
@@ -1412,10 +1468,15 @@ impl Engine {
                     .to_string(),
             ));
         }
+        Ok(source)
+    }
 
-        // Sempre com o arquivo que acabou de reabrir: ele pode ter sido trocado no disco desde a carga,
-        // e com a decisão antiga o decodificador converteria o rate dele em silêncio.
-        //
+    /// Sempre com o arquivo que acabou de reabrir: ele pode ter sido trocado no disco desde a carga,
+    /// e com a decisão antiga o decodificador converteria o rate dele em silêncio.
+    fn negotiate_start(
+        inner: &mut EngineInner,
+        source: &AudioSource,
+    ) -> Result<(OutputDevice, Decision), PlayFailure> {
         // Depois de perder o device a negociação foi esquecida. Só um Play explícito chega aqui
         // assim, e é ele que escolhe o device padrão atual; a recusa dele é do device, não da
         // faixa, que não pode ser marcada como falha por isso. Com o device que já tinha aceitado a
@@ -1428,12 +1489,22 @@ impl Engine {
                 PlayFailure::Device,
             ),
         };
+        let route = inner.exclusive_route();
         let decision =
-            negotiate_on(&device, &file_format, mode, inner.exclusive_route()).map_err(refused)?;
+            negotiate_on(&device, &source.format(), inner.mode, route).map_err(refused)?;
         inner.device = Some(device.clone());
         inner.decision = Some(decision.clone());
-        inner.track = Some(describe_track(&source, &device));
+        inner.track = Some(describe_track(source, &device));
+        Ok((device, decision))
+    }
 
+    /// A última etapa com o device ainda livre.
+    fn plan_start(
+        inner: &EngineInner,
+        device: OutputDevice,
+        decision: &Decision,
+        from_frame: u64,
+    ) -> StartPlan {
         // O que o device respondeu na carga também conta: entre ela e este Play, o volume pode ter deixado de obedecer.
         let volume_before = VolumeAnswer {
             adjustable: device.volume_adjustable || has_adjustable_volume(device.id),
@@ -1449,38 +1520,89 @@ impl Engine {
         let seen_generations = watch
             .as_ref()
             .map(|watch| (watch.device_generation(), volume_generation(watch)));
-        let mut hogged = HoggedDevice::with_watch(watch.clone());
         #[expect(
             clippy::cast_sign_loss,
             reason = "só é negativo numa decisão recusada, que `negotiate_on` já devolveu como erro"
         )]
         let physical = device.physical_formats[decision.physical_format_index as usize];
-        let acquired = match mode {
-            OutputMode::Exclusive => hogged.acquire(&device, decision.sample_rate, &physical),
+        StartPlan {
+            rate: decision.sample_rate,
+            physical,
+            mode: inner.mode,
+            ceiling: inner.ceiling,
+            from_frame,
+            volume_before,
+            acquiring,
+            watch,
+            seen_generations,
+            device,
+        }
+    }
+
+    /// Da tomada do device ao primeiro trecho da faixa no ring. Cada etapa diz de quem é a falha: a do device não
+    /// pode marcar a faixa.
+    fn prepare_sound(
+        &self,
+        inner: &mut EngineInner,
+        hogged: &mut HoggedDevice,
+        mut source: AudioSource,
+        start: &StartPlan,
+    ) -> Result<(PreparedSound, VolumeStart), PlayFailure> {
+        self.take_device(inner, hogged, start)
+            .map_err(PlayFailure::Device)?;
+        let (volume_plan, volume) = self
+            .write_start_volume(inner, hogged, start)
+            .map_err(PlayFailure::Device)?;
+        let delivery = Self::choose_delivery(hogged, source.format(), inner.tuning.clone())
+            .map_err(PlayFailure::Device)?;
+        Self::prepare_decoder(&mut source, &delivery.decoded, start.from_frame)
+            .map_err(PlayFailure::Track)?;
+        let (playback, producer) = self
+            .start_producer(source, hogged, &delivery, start.from_frame)
+            .map_err(PlayFailure::Device)?;
+        self.wait_for_prefill(&playback);
+        let sound = PreparedSound {
+            delivery,
+            playback,
+            producer,
+            volume_plan,
+        };
+        Ok((sound, volume))
+    }
+
+    /// Hog, rate e formato, nesta ordem, dentro do `HoggedDevice`. No compartilhado, só o rate.
+    fn take_device(
+        &self,
+        inner: &mut EngineInner,
+        hogged: &mut HoggedDevice,
+        start: &StartPlan,
+    ) -> Result<(), String> {
+        let acquired = match start.mode {
+            OutputMode::Exclusive => hogged.acquire(&start.device, start.rate, &start.physical),
             OutputMode::Shared => {
-                let acquired = hogged.acquire_shared(&device, decision.sample_rate, &physical);
+                let acquired = hogged.acquire_shared(&start.device, start.rate, &start.physical);
                 if let Some(rate_before) = hogged.shared_rate_before() {
-                    Self::record_shared_session(inner, &device, rate_before, decision.sample_rate);
+                    Self::record_shared_session(inner, &start.device, rate_before, start.rate);
                 }
                 acquired
             }
         };
-        // Da aquisição em diante, nenhum erro pode propagar com um `?` solto: `hogged` ainda é local,
-        // não movida para `inner.hogged`, e um `?` a derrubaria — o `Drop::restore()` rodaria,
-        // mas `restore_error` seria descartado junto, e como `inner.hogged` continuaria `None`
-        // um `shutdown()` posterior cairia no ramo `None => Ok(())` e mentiria sucesso mesmo
-        // com a restauração tendo falhado. `finish_with_error` fecha essa fresta: finaliza
-        // `hogged` explicitamente e concatena os dois erros, para nenhum se perder.
-        if let Err(error) = acquired {
-            return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
-        }
-        self.timings.record(Phase::Acquire, acquiring);
+        acquired?;
+        self.timings.record(Phase::Acquire, start.acquiring);
+        Ok(())
+    }
 
-        // Com o device já nosso, logo depois do formato: a escrita sai aqui, na ordem de
-        // sempre. A conferência, que precisa de 30 ms para poder discordar, fica para antes do
-        // start — nenhuma amostra sai antes dela —, e a espera corre junto com o prefill. A
-        // publicação no `SharedStatus` fica para o fim da função — ver o comentário perto de
-        // `self.status.set_volume` mais abaixo.
+    /// Com o device já nosso, logo depois do formato: a escrita sai aqui, na ordem de
+    /// sempre. A conferência, que precisa de 30 ms para poder discordar, fica para antes do
+    /// start (`confirm_device`) — nenhuma amostra sai antes dela —, e a espera corre junto com o prefill. A
+    /// publicação no `SharedStatus` fica para o fim da partida, quando nada mais pode falhar.
+    fn write_start_volume(
+        &self,
+        inner: &EngineInner,
+        hogged: &mut HoggedDevice,
+        start: &StartPlan,
+    ) -> Result<(VolumePlan, VolumeStart), String> {
+        let device = &start.device;
         let applying_volume = Instant::now();
         let (volume_live, _) = live_volume(device.id);
         let volume_now = VolumeAnswer {
@@ -1490,7 +1612,7 @@ impl Engine {
         // No compartilhado não há teto, e a troca de modo não muda o volume que se ouve (ADR 0005). Se o ouvinte já
         // baixou o do device, vale o dele.
         let held_by_ceiling = inner.held_by_ceiling.iter().find(|held| {
-            mode == OutputMode::Shared
+            start.mode == OutputMode::Shared
                 && held.is_for(&device.uid)
                 && volume_live.is_none_or(|live| f64::from(live) > held.request.value)
         });
@@ -1502,34 +1624,27 @@ impl Engine {
         let target = Target {
             uid: &device.uid,
             name: &device.name,
-            access: VolumeAccess::from_answers(volume_before, volume_now),
-            mode,
-            ceiling: inner.ceiling,
+            access: VolumeAccess::from_answers(start.volume_before, volume_now),
+            mode: start.mode,
+            ceiling: start.ceiling,
         };
-        let plan = match requested_volume::plan(requested, target) {
-            Ok(plan) => plan,
-            Err(error) => {
-                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
-            }
-        };
+        let plan = requested_volume::plan(requested, target)?;
         let request = requested
             .filter(|_| plan.applies)
             .map(|requested| &requested.request);
-        let volume_started = begin_volume(mode, &mut hogged, &device, request, inner.ceiling);
-        let volume_start = match volume_started {
-            Ok(start) => start,
-            Err(error) => {
-                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
-            }
-        };
+        let volume = begin_volume(start.mode, hogged, device, request, start.ceiling)?;
         self.timings.record(Phase::Volume, applying_volume);
+        Ok((plan, volume))
+    }
 
+    fn choose_delivery(
+        hogged: &HoggedDevice,
+        file_format: FileFormat,
+        tuning: Option<Curve>,
+    ) -> Result<Delivery, String> {
         let stream = hogged.stream_format();
         if stream.mFormatID != audio_hal::ffi::kAudioFormatLinearPCM {
-            return Err(PlayFailure::Device(inner.finish_with_error(
-                hogged,
-                "o device não está em PCM linear; não vou alimentá-lo".to_string(),
-            )));
+            return Err("o device não está em PCM linear; não vou alimentá-lo".to_string());
         }
 
         let (client, non_interleaved) = client_format_for(&stream, file_format.sample_rate);
@@ -1539,72 +1654,90 @@ impl Engine {
             client.mChannelsPerFrame,
         );
         if !check.ok {
-            return Err(PlayFailure::Device(inner.finish_with_error(
-                hogged,
-                format!("formato de entrega inconsistente: {}", check.reason),
-            )));
+            return Err(format!(
+                "formato de entrega inconsistente: {}",
+                check.reason
+            ));
         }
 
         // A afinação muda o que o decodificador entrega: float32, para o filtro trabalhar sem
         // desempacotar inteiro e sem perder resolução no caminho. Sem afinação a entrega
         // continua sendo exatamente o formato do device, e nenhum byte é tocado entre o
         // decodificador e o DAC.
-        let tuning = inner.tuning.clone();
-        let (delivery, delivered) = match tuning {
+        let (decoded, delivered) = match tuning {
             Some(_) => (float_delivery_for(&client), file_format.through_float32()),
             None => (client, file_format),
         };
+        Ok(Delivery {
+            file_format,
+            tuning,
+            decoded,
+            delivered,
+            client,
+            non_interleaved,
+        })
+    }
 
-        if let Err(error) = source.set_client_format(&delivery) {
-            return Err(PlayFailure::Track(inner.finish_with_error(hogged, error)));
-        }
-
+    fn prepare_decoder(
+        source: &mut AudioSource,
+        decoded: &AudioStreamBasicDescription,
+        from_frame: u64,
+    ) -> Result<(), String> {
+        source.set_client_format(decoded)?;
         // O decodificador pode ajustar o que aceitou. Divergência aqui é a diferença entre
         // silêncio e ruído em volume total.
-        let effective = match source.effective_client_format() {
-            Ok(effective) => effective,
-            Err(error) => return Err(PlayFailure::Track(inner.finish_with_error(hogged, error))),
-        };
-        if let Err(error) = assert_same_delivery(&effective, &delivery) {
-            return Err(PlayFailure::Track(inner.finish_with_error(hogged, error)));
-        }
+        let effective = source.effective_client_format()?;
+        assert_same_delivery(&effective, decoded)?;
 
         // Depois do formato de entrega e antes da produtora: a primeira leitura já é o frame
         // pedido. Do início, nem chama, e o caminho de sempre fica o mesmo. No modo afinado o
         // filtro recomeça vazio aqui, e a cauda do que tocou antes se perde.
-        if from_frame > 0
-            && let Err(error) = source.seek(from_frame.cast_signed())
-        {
-            return Err(PlayFailure::Track(inner.finish_with_error(hogged, error)));
+        if from_frame > 0 {
+            source.seek(from_frame.cast_signed())?;
         }
+        Ok(())
+    }
 
+    /// Abre o ring e põe a thread a enchê-lo. Filtro que não se desenha é erro de partida, não de faixa: o arquivo
+    /// está bom, quem não serve é a curva ou o formato do device.
+    fn start_producer(
+        &self,
+        mut source: AudioSource,
+        hogged: &HoggedDevice,
+        delivery: &Delivery,
+        from_frame: u64,
+    ) -> Result<(Arc<Playback>, Producer), String> {
+        let client = &delivery.client;
+        let device_bytes_per_frame = client.mBytesPerFrame as usize;
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
             reason = "o rate, da faixa ou do device, é positivo e cabe de sobra num `usize`"
         )]
-        let ring_bytes = client.mSampleRate as usize * client.mBytesPerFrame as usize * 2;
-        self.status
-            .set_track_from(source.total_frames(), file_format.sample_rate, from_frame);
+        let ring_bytes = client.mSampleRate as usize * device_bytes_per_frame * 2;
+        self.status.set_track_from(
+            source.total_frames(),
+            delivery.file_format.sample_rate,
+            from_frame,
+        );
         let playback = Arc::new(Playback::new(
             ring_bytes,
-            &client,
-            non_interleaved,
+            client,
+            delivery.non_interleaved,
             hogged.frames_in_flight(),
             Arc::clone(&self.status),
         ));
 
-        let tuned = match tuning {
+        let tuned = match &delivery.tuning {
             None => None,
             Some(curve) => {
-                match build_tuning(&curve, &client) {
-                    Ok(pair) => Some(pair),
-                    // Filtro que não se desenha é erro de partida, não de faixa: o arquivo
-                    // está bom, quem não serve é a curva ou o formato do device.
-                    Err(error) => {
-                        return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
-                    }
-                }
+                let (processor, quantizer) = build_tuning(curve, client)?;
+                Some(TunedProduction {
+                    processor,
+                    quantizer,
+                    channels: client.mChannelsPerFrame as usize,
+                    device_bytes_per_frame,
+                })
             }
         };
 
@@ -1613,23 +1746,12 @@ impl Engine {
             let playback = Arc::clone(&playback);
             let stop = Arc::clone(&stop);
             let status = Arc::clone(&self.status);
-            let device_bytes_per_frame = client.mBytesPerFrame as usize;
-            let channels = client.mChannelsPerFrame as usize;
             std::thread::spawn(move || {
                 let produced = match tuned {
                     None => produce_direct(&mut source, &playback, &stop, device_bytes_per_frame),
-                    Some((processor, quantizer)) => produce_tuned(
-                        &mut source,
-                        &playback,
-                        &stop,
-                        &status,
-                        TunedProduction {
-                            processor,
-                            quantizer,
-                            channels,
-                            device_bytes_per_frame,
-                        },
-                    ),
+                    Some(production) => {
+                        produce_tuned(&mut source, &playback, &stop, &status, production)
+                    }
                 };
                 // Parada a pedido, a leitura também fica pela metade. Aí ninguém lê o aviso: ele só vale
                 // na faixa que tocou até o fim.
@@ -1639,9 +1761,11 @@ impl Engine {
                 playback.mark_producer_done();
             })
         };
-        let producer = Producer { stop, thread };
+        Ok((playback, Producer { stop, thread }))
+    }
 
-        // Deixa o buffer encher antes de abrir o fluxo, para o começo não sair picotado.
+    /// Deixa o buffer encher antes de abrir o fluxo, para o começo não sair picotado.
+    fn wait_for_prefill(&self, playback: &Playback) {
         let prefilling = Instant::now();
         let half = playback.ring.capacity() / 2;
         for _ in 0..200 {
@@ -1651,101 +1775,106 @@ impl Engine {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         self.timings.record(Phase::Prefill, prefilling);
+    }
 
-        // A conferência do device vem por último: nada mais o configura, e só o start falta para sair som.
-        // No compartilhado a conversão é aceita, e a tela não promete bit-perfect (ADR 0005).
+    /// A conferência do device vem por último: nada mais o configura, e só o start falta para sair som.
+    /// No compartilhado a conversão é aceita, e a tela não promete bit-perfect (ADR 0005).
+    fn confirm_device(
+        &self,
+        hogged: &mut HoggedDevice,
+        start: &StartPlan,
+        volume: VolumeStart,
+        delivered: &FileFormat,
+    ) -> Result<VolumeOutcome, String> {
         let confirming_volume = Instant::now();
         // Preparar o som leva tempo. Sem escrita à espera, o volume pode ter subido desde a decisão, e ela é refeita.
-        let volume_start = match volume_start {
+        let volume = match volume {
             VolumeStart::Decided(_) => {
-                begin_volume(mode, &mut hogged, &device, None, inner.ceiling)
+                begin_volume(start.mode, hogged, &start.device, None, start.ceiling)?
             }
-            pending @ VolumeStart::Pending { .. } => Ok(pending),
+            pending @ VolumeStart::Pending { .. } => pending,
         };
-        let confirmed = volume_start
-            .and_then(|start| finish_apply_volume(&hogged, start))
-            .and_then(|outcome| match mode {
-                OutputMode::Exclusive => hogged.confirm_assumed(&delivered).map(|()| outcome),
-                OutputMode::Shared => Ok(outcome),
-            });
-        let outcome = match confirmed {
-            Ok(outcome) => outcome,
-            Err(error) => {
-                producer.stop();
-                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
-            }
-        };
-        self.timings.record(Phase::Volume, confirming_volume);
-
-        // O modo dump usa exatamente este mesmo caminho, sem só esta última etapa: assim ele
-        // percorre decodificador, ring buffer e alinhamento de frame, que é onde estiveram os
-        // bugs mais caros. Um atalho que apenas decodificasse não provaria nada disso.
-        if attach_io_proc {
-            let starting = Instant::now();
-            let started = hogged.start(Arc::clone(&playback));
-            self.timings.record(Phase::Start, starting);
-            if let Err(error) = started {
-                producer.stop();
-                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
-            }
+        let outcome = finish_apply_volume(hogged, volume)?;
+        match start.mode {
+            OutputMode::Exclusive => hogged.confirm_assumed(delivered)?,
+            OutputMode::Shared => {}
         }
+        self.timings.record(Phase::Volume, confirming_volume);
+        Ok(outcome)
+    }
 
-        // Só agora nada mais nesta função pode falhar e derrubar o `HoggedDevice` local (cujo
-        // `Drop` reverteria o volume no hardware) — publicar antes deixaria o status
-        // mostrando um volume que o device já não tem mais caso alguma checagem acima falhe.
-        self.status.set_volume(outcome.scalar);
+    fn start_callback(
+        &self,
+        hogged: &mut HoggedDevice,
+        playback: &Arc<Playback>,
+    ) -> Result<(), String> {
+        let starting = Instant::now();
+        let started = hogged.start(Arc::clone(playback));
+        self.timings.record(Phase::Start, starting);
+        started
+    }
+
+    /// O que a partida montou passa ao engine, e a tela fica sabendo.
+    fn publish_start(
+        &self,
+        inner: &mut EngineInner,
+        hogged: HoggedDevice,
+        start: StartPlan,
+        sound: PreparedSound,
+    ) {
+        let PreparedSound {
+            delivery,
+            playback,
+            producer,
+            volume_plan,
+        } = sound;
         let device_id = hogged.device_id();
         let (scalar, muted) = self.probe.volume(device_id);
         self.status.set_muted(muted.unwrap_or(false));
-        let channels = client.mChannelsPerFrame;
+        let channels = delivery.client.mChannelsPerFrame;
         // Sem listeners, uma mudança feita no aparelho passaria despercebida.
-        let unwatched = watch.is_none() && has_level_control(device_id);
+        let unwatched = start.watch.is_none() && has_level_control(device_id);
         let volume = if unwatched || has_level_per_channel(device_id, channels) {
             VolumeLevel::Unreadable
         } else {
             volume_level(device_id, scalar, muted)
         };
         let sound_path = SoundPath {
-            lossy: file_format.bit_depth().is_none(),
-            tuned: inner.tuning.is_some(),
-            mode,
+            lossy: delivery.file_format.bit_depth().is_none(),
+            tuned: delivery.tuning.is_some(),
+            mode: start.mode,
             output: audio_hal::device::output_kind(device_id),
             channels,
             volume,
         };
-        inner.volume_outcome = Some(outcome);
-        if plan.forgets {
+        if volume_plan.forgets {
             inner.volume = None;
-        } else if plan.applies
+        } else if volume_plan.applies
             && let Some(requested) = inner.volume.as_mut()
         {
             requested.mark_delivered();
         }
         inner
             .held_by_ceiling
-            .retain(|held| !held.is_for(&device.uid));
-        inner.origin_frame = from_frame;
+            .retain(|held| !held.is_for(&start.device.uid));
+        inner.origin_frame = start.from_frame;
         inner.start_frame = 0;
         inner.rate_changed_outside = false;
-        inner.client = Some(client);
+        inner.client = Some(delivery.client);
         self.status.set_hog_held(!hogged.is_shared());
         inner.hogged = Some(hogged);
         inner.playback = Some(playback);
         inner.producer = Some(producer);
-        (inner.watch_seen, inner.volume_seen) = seen_generations.unwrap_or_default();
-        inner.watch = watch;
+        (inner.watch_seen, inner.volume_seen) = start.seen_generations.unwrap_or_default();
+        inner.watch = start.watch;
         inner.watchdog = None;
         inner.last_live_check = None;
-        if let Some(seen) = default_seen {
-            inner.default_seen = seen;
-        }
         self.status.set_device_suspect(false);
         self.status.set_sound_path(Some(sound_path));
         self.status.clear_problem();
-        if let Some(warning) = plan.warning {
+        if let Some(warning) = volume_plan.warning {
             self.status.publish_problem(warning);
         }
-        Ok(())
     }
 
     /// Prepara tudo como o `play`, menos o IOProc, e devolve o que o consumidor de disco
@@ -1873,6 +2002,44 @@ impl Drop for Engine {
         )]
         let _ = Self::end_shared_session(&mut inner);
     }
+}
+
+/// O que a partida decidiu com o device ainda livre. Nada disto muda até o som.
+struct StartPlan {
+    device: OutputDevice,
+    rate: f64,
+    physical: AudioStreamBasicDescription,
+    mode: OutputMode,
+    ceiling: f64,
+    from_frame: u64,
+    volume_before: VolumeAnswer,
+    /// A aquisição se mede desde o registro dos avisos.
+    acquiring: Instant,
+    watch: Option<Arc<WatchState>>,
+    /// As gerações do device e do volume de antes da aquisição.
+    seen_generations: Option<(u64, u64)>,
+}
+
+/// Os formatos no caminho da faixa, do arquivo ao callback.
+struct Delivery {
+    file_format: FileFormat,
+    tuning: Option<Curve>,
+    /// O que o decodificador entrega.
+    decoded: AudioStreamBasicDescription,
+    /// O que o device tem de preservar: o formato do arquivo ou, no modo afinado, float32.
+    delivered: FileFormat,
+    /// O do callback, mas intercalado, que é como o ring guarda.
+    client: AudioStreamBasicDescription,
+    /// O callback ainda separa os canais.
+    non_interleaved: bool,
+}
+
+/// A faixa pronta para sair: faltam a conferência do device e o callback.
+struct PreparedSound {
+    delivery: Delivery,
+    playback: Arc<Playback>,
+    producer: Producer,
+    volume_plan: VolumePlan,
 }
 
 /// A thread que lê a faixa e enche o ring.
@@ -2008,7 +2175,7 @@ fn volume_level(device: AudioObjectID, scalar: Option<f32>, muted: Option<bool>)
 /// recusa. `Err` traz o motivo.
 fn negotiate_on(
     device: &OutputDevice,
-    file_format: &format::FileFormat,
+    file_format: &FileFormat,
     mode: OutputMode,
     exclusive_route: Route,
 ) -> Result<Decision, String> {
