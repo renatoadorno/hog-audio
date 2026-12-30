@@ -230,9 +230,11 @@ private let reasons = [
         .appending(path: "Sources")
     var checked = 0
     for folder in ["HogAudioKit", "HogAudio"] {
-        let files = try FileManager.default.contentsOfDirectory(
-            at: sources.appending(path: folder), includingPropertiesForKeys: nil)
-        for file in files
+        // Com as subpastas: uma frase numa delas passaria sem ninguém ver.
+        let files = try #require(
+            FileManager.default.enumerator(
+                at: sources.appending(path: folder), includingPropertiesForKeys: nil))
+        for case let file as URL in files
         where file.pathExtension == "swift" && file.lastPathComponent != "VerdictText.swift" {
             checked += 1
             for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n") {
