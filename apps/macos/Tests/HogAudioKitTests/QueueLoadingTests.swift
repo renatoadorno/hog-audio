@@ -181,6 +181,9 @@ private func modelWithFileBeingCopied(
 
     model.selectTrack(id: 1)
     await model.pendingCommand?.value
+    // A leitura da outra faixa acaba e abre uma vaga. A espera só dá tempo de a segunda desta sair antes da
+    // hora: as duas juntas, a velha poderia chegar por último.
+    try? await Task.sleep(for: .milliseconds(80))
     #expect(model.entries["/tmp/a.flac"] == nil, "a primeira leitura ainda corre")
     await firstRead.open()
     await model.entryLoading?.value
