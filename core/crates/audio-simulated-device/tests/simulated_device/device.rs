@@ -205,6 +205,8 @@ pub(crate) enum Fault {
     CallbackSettlesLate,
     /// O rate pega, e volta ao de antes do player quando o formato físico é escrito.
     RateFallsBack,
+    /// O rate de antes do player não é aceito de volta.
+    OriginalRateRefused,
     /// O formato físico de antes do player não é aceito de volta.
     OriginalFormatRefused,
     /// `noErr`, e o device continua no formato que o player pôs.
@@ -785,9 +787,10 @@ impl Device {
 
     fn write_rate(&mut self, rate: f64) -> Result<(), OSStatus> {
         let changes = !same_rate(rate, self.settings.rate);
-        if changes && self.has(Fault::RateRefused) {
-            return Err(UNSUPPORTED_FORMAT);
-        }
+        // Todo device daqui começa no primeiro rate da lista.
+        let original = same_rate(rate, self.rates[0]);
+        accept(!(changes && self.has(Fault::RateRefused)))?;
+        accept(!(changes && original && self.has(Fault::OriginalRateRefused)))?;
         if self.has(Fault::RateIgnored) {
             return Ok(());
         }

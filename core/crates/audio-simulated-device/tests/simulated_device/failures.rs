@@ -18,6 +18,7 @@ use crate::track::{Spec, Track};
 const BOTH_MODES: [OutputMode; 2] = [OutputMode::Exclusive, OutputMode::Shared];
 
 const NOT_GIVEN_BACK: &str = "não consegui devolver o formato físico original";
+const RATE_NOT_GIVEN_BACK: &str = "não consegui devolver o sample rate original";
 
 /// Um device que a faixa de 96 kHz e 24 bits obriga a mudar. O exclusivo mexe em tudo: rate, formato
 /// e volume, que começa acima do teto. O compartilhado só negocia o formato em uso, e por isso fica
@@ -355,6 +356,60 @@ fn o_shutdown_nao_diz_que_deu_certo_com_o_device_noutro_formato() {
         hal::adjust_by_hand(before);
         assert_eq!(rig.engine.shutdown(), Ok(()), "o device já voltou");
     }
+}
+
+/// O fone no compartilhado, que toca a faixa e não aceita de volta o rate de antes dela.
+fn shared_rig_stuck_in_the_track_rate(faults: &[Fault]) -> Rig {
+    let faults = [faults, &[Fault::OriginalRateRefused]].concat();
+    let rig = Rig::with(device_for(OutputMode::Shared).with_faults(&faults));
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("parado, a troca só escolhe");
+    rig
+}
+
+#[test]
+fn no_compartilhado_a_falha_na_volta_aparece_na_partida_e_no_shutdown() {
+    let track = track_96_24();
+    let rig = shared_rig_stuck_in_the_track_rate(&[Fault::StartRefused]);
+    let before = hal::settings();
+    rig.engine.load(track.path()).expect("deveria carregar");
+
+    let error = rig.engine.play().expect_err("a partida deveria falhar");
+
+    assert!(
+        error.contains("não consegui iniciar a reprodução"),
+        "{error}"
+    );
+    assert!(error.contains(RATE_NOT_GIVEN_BACK), "{error}");
+    for _ in 0..2 {
+        let error = rig.engine.shutdown().expect_err("continua noutro rate");
+        assert!(error.contains(RATE_NOT_GIVEN_BACK), "{error}");
+    }
+
+    hal::adjust_by_hand(before);
+    assert_eq!(rig.engine.shutdown(), Ok(()), "o device já voltou");
+}
+
+/// O rate em que o player deixou o device não é o de antes dele. O que o ouvinte escolheu depois é.
+#[test]
+fn no_compartilhado_a_volta_que_falhou_continua_devida_na_faixa_seguinte() {
+    let rig = shared_rig_stuck_in_the_track_rate(&[]);
+    let chosen = Settings {
+        rate: 48_000.0,
+        ..hal::settings()
+    };
+    for _ in 0..2 {
+        rig.play(&track_96_24());
+        let error = rig.engine.shutdown().expect_err("continua noutro rate");
+        assert!(error.contains(RATE_NOT_GIVEN_BACK), "{error}");
+    }
+
+    hal::adjust_by_hand(chosen);
+    rig.play(&track_96_24());
+
+    assert_eq!(rig.engine.shutdown(), Ok(()));
+    assert_eq!(hal::settings(), chosen);
 }
 
 /// O formato novo é escolha de quem o pôs, e não sobra do player.

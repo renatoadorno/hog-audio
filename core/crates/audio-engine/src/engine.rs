@@ -236,6 +236,8 @@ struct EngineInner {
     /// O rate de antes do player, guardado na primeira aquisição no compartilhado. Atravessa as
     /// faixas, para a soltura final devolver o rate de antes de tudo.
     shared_session: Option<SharedSession>,
+    /// As sessões do compartilhado cujo device não aceitou o rate de volta.
+    unreturned_rates: Vec<SharedSession>,
     /// No compartilhado, outro app trocou o rate e o player pausou: o aviso já saiu, e o
     /// próximo Play impõe o rate de novo.
     rate_changed_outside: bool,
@@ -288,12 +290,7 @@ impl EngineInner {
     fn finish_with_error(&mut self, mut hogged: HoggedDevice, error: String) -> String {
         let restored = give_back(&mut hogged, &mut self.unrestored);
         self.keep_if_owner_unknown(hogged);
-        match restored {
-            Ok(()) => error,
-            Err(restore_error) => {
-                format!("{error}; além disso, a restauração falhou: {restore_error}")
-            }
-        }
+        with_restore_error(error, restored)
     }
 
     fn keep_if_owner_unknown(&mut self, hogged: HoggedDevice) {
@@ -364,6 +361,7 @@ impl Engine {
                 origin_frame: 0,
                 mode: OutputMode::Exclusive,
                 shared_session: None,
+                unreturned_rates: Vec::new(),
                 rate_changed_outside: false,
                 ceiling: DEFAULT_CEILING,
                 volume_outcome: None,
@@ -1346,18 +1344,17 @@ impl Engine {
         from_frame: u64,
         hand: impl FnOnce(&mut HoggedDevice, PlaybackReader) -> Result<T, String>,
     ) -> Result<T, PlayFailure> {
-        let started = self.start_playback(inner, from_frame, hand);
-        // Uma partida que falhou no compartilhado deixa o device como estava antes do player.
-        if started.is_err() {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "o erro que importa é o da partida, que já vai ser devolvido"
-            )]
-            let _ = Self::end_shared_session(inner);
-        } else {
-            self.clear_old_mark(inner, from_frame);
+        match self.start_playback(inner, from_frame, hand) {
+            Ok(handed) => {
+                self.clear_old_mark(inner, from_frame);
+                Ok(handed)
+            }
+            // Uma partida que falhou no compartilhado deixa o device como estava antes do player.
+            Err(failure) => {
+                let ended = Self::end_shared_session(inner);
+                Err(failure.map_message(|error| with_restore_error(error, ended)))
+            }
         }
-        started
     }
 
     /// A faixa carregada partiu: apaga a marca que ela trouxe da vez anterior, se não vale mais.
@@ -2184,6 +2181,16 @@ fn negotiate_on(
         Ok(decision)
     } else {
         Err(decision.reason)
+    }
+}
+
+/// O erro da partida e, se a volta do device também falhou, o dela.
+fn with_restore_error(error: String, restored: Result<(), String>) -> String {
+    match restored {
+        Ok(()) => error,
+        Err(restore_error) => {
+            format!("{error}; além disso, a restauração falhou: {restore_error}")
+        }
     }
 }
 
