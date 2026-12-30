@@ -1,6 +1,7 @@
 //! A faixa que acaba antes da hora: o que saiu saiu certo, e o ouvinte fica sabendo do resto.
 
 use hog_audio::api::AudioPlayer;
+use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, CurvePoint};
 
@@ -163,6 +164,58 @@ fn na_volta_seguinte_da_fila_a_faixa_curta_toca_de_novo() {
         assert!(player.queue_items()[1].failure.is_some(), "volta {round}");
         player.select_track(0).expect("deveria voltar à primeira");
     }
+}
+
+/// O disco falhou uma vez só: tocada de novo, a faixa vai até o fim e não carrega a marca de antes.
+#[test]
+fn tocar_de_novo_do_inicio_apaga_a_marca() {
+    let track = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Flac);
+    let whole = track.stored_as(Container::Flac);
+    track.damage_file(0.5, FLIP_A_BIT);
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    player.play().expect("deveria tocar");
+    mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+    assert!(player.queue_items()[0].failure.is_some());
+    let version = player.snapshot().queue_version;
+
+    track.overwrite_file_with(&whole);
+    player.play().expect("deveria tocar de novo");
+
+    assert_eq!(player.queue_items()[0].failure, None);
+    assert_ne!(player.snapshot().queue_version, version, "a tela relê");
+    mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+    assert_eq!(player.queue_items()[0].failure, None);
+    assert_eq!(player.last_problem(), None);
+}
+
+/// Retomar não toca o começo de novo, e a marca que a faixa ganhou durante a pausa fica.
+#[test]
+fn retomar_da_pausa_nao_apaga_a_marca() {
+    let track = Track::noise(Spec::stereo24(44_100, 5));
+    let whole = track.stored_as(Container::Wav);
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    player.play().expect("deveria tocar");
+    mac.listen(5);
+    mac.listen_during(|| player.pause())
+        .expect("deveria pausar");
+    // Sem o device, retomar abre o arquivo outra vez.
+    player
+        .set_output_mode(OutputMode::Shared)
+        .expect("deveria trocar de modo");
+    track.damage_file(0.0, CUT);
+    player.play().expect_err("o arquivo está vazio");
+    let mark = player.queue_items()[0].failure.clone();
+    assert!(mark.is_some());
+
+    track.overwrite_file_with(&whole);
+    player.play().expect("deveria retomar");
+
+    assert!(player.snapshot().elapsed_seconds > 0.0, "veio do meio");
+    assert_eq!(player.queue_items()[0].failure, mark);
 }
 
 /// O caminho do app. O aviso tem de sobreviver ao começo da faixa seguinte, que apaga os anteriores: o

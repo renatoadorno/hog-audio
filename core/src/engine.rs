@@ -1064,13 +1064,18 @@ impl Engine {
         let Some(warning) = early_end(inner) else {
             return;
         };
+        self.mark_loaded_entry(inner, Some(&TrackFailure::EndedEarly(warning.clone())));
+        self.status.publish_problem(warning);
+    }
+
+    /// Pelo id da entrada, e não pelo índice atual: a fila pode ter mudado desde a carga.
+    fn mark_loaded_entry(&self, inner: &mut EngineInner, failure: Option<&TrackFailure>) {
         for entry in &mut inner.queue {
-            if inner.loaded_entry == Some(entry.id) {
-                entry.failure = Some(TrackFailure::EndedEarly(warning.clone()));
+            if inner.loaded_entry == Some(entry.id) && entry.failure.as_ref() != failure {
+                entry.failure = failure.cloned();
                 self.status.bump_queue_version();
             }
         }
-        self.status.publish_problem(warning);
     }
 
     /// O aviso da faixa que acabou de acabar antes da hora.
@@ -1116,6 +1121,9 @@ impl Engine {
                 reason = "o erro que importa é o da partida, que já vai ser devolvido"
             )]
             let _ = Self::end_shared_session(inner);
+        } else if from_frame == 0 {
+            // A marca é da vez anterior. Partindo do meio, a faixa ainda não provou que toca inteira.
+            self.mark_loaded_entry(inner, None);
         }
         started
     }
