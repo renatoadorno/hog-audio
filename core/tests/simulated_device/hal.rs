@@ -186,6 +186,11 @@ pub(crate) fn take_by_other_app() {
     world.devices[0].other_app = true;
 }
 
+/// Outro app escolhe o rate, e o device o assume na hora.
+pub(crate) fn change_rate_by_other_app(rate: f64) {
+    adjust_by_hand(Settings { rate, ..settings() });
+}
+
 /// O usuário deixa o device dele assim, na Configuração de Áudio e MIDI.
 pub(crate) fn adjust_by_hand(settings: Settings) {
     let mut guard = world();
