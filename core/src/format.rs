@@ -79,8 +79,8 @@ impl FileFormat {
         }
     }
 
-    /// A faixa como sai do filtro do modo afinado, que trabalha em float32: de um inteiro maior, sobram os
-    /// bits que o float32 guarda exatos.
+    /// A faixa como sai de quem trabalha em float32: de um inteiro maior, sobram os bits que o float32
+    /// guarda exatos.
     #[must_use]
     pub fn through_float32(&self) -> Self {
         let resolution = match self.resolution {
@@ -102,6 +102,15 @@ impl FileFormat {
             ..*self
         }
     }
+}
+
+/// Por onde a faixa vai do decodificador ao device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// Ninguém mexe nela: o callback tem de receber as amostras do arquivo.
+    Direct,
+    /// O filtro do modo afinado (ADR 0003) ou o mixer do compartilhado (ADR 0005), que trabalham em float32.
+    ThroughFloat32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -233,9 +242,11 @@ enum Obstacle {
     Bits,
     /// Guarda a faixa, mas o callback receberia uma amostra que não ocupa bytes inteiros.
     CallbackLayout,
+    /// Guarda a faixa, mas o callback, que vem antes dele, não.
+    CallbackBits,
 }
 
-fn obstacle(fmt: &PhysicalFormatDesc, file: &FileFormat) -> Option<Obstacle> {
+fn obstacle(fmt: &PhysicalFormatDesc, file: &FileFormat, route: Route) -> Option<Obstacle> {
     if !format_covers_rate(fmt, file.sample_rate) {
         return Some(Obstacle::Rate);
     }
@@ -245,9 +256,16 @@ fn obstacle(fmt: &PhysicalFormatDesc, file: &FileFormat) -> Option<Obstacle> {
     if !preserves_every_bit(fmt.sample_type, fmt.bits_per_channel, file.resolution) {
         return Some(Obstacle::Bits);
     }
-    let (_, bits) = fmt.callback_sample();
+    let (sample_type, bits) = fmt.callback_sample();
     if !fills_whole_bytes(bits) {
         return Some(Obstacle::CallbackLayout);
+    }
+    let delivered = match route {
+        Route::Direct => *file,
+        Route::ThroughFloat32 => file.through_float32(),
+    };
+    if !preserves_every_bit(sample_type, bits, delivered.resolution) {
+        return Some(Obstacle::CallbackBits);
     }
     None
 }
@@ -271,6 +289,13 @@ fn refusal(file: &FileFormat, obstacles: &[Obstacle]) -> String {
             return format!(
                 "o formato físico do device em {rate} Hz que serviria à faixa não tem bits múltiplos de \
                  8, e o player não sabe entregar nele"
+            );
+        }
+        Some(Obstacle::CallbackBits) => {
+            return format!(
+                "o device tem formato físico para a faixa em {rate} Hz, mas o macOS só chega a ele por \
+                 float32, que guarda {FLOAT_EXACT_BITS} bits de um inteiro; tocar assim arredondaria o \
+                 arquivo"
             );
         }
         None | Some(Obstacle::Rate | Obstacle::Bits) => {}
@@ -325,9 +350,10 @@ fn is_better(
 }
 
 /// Decide se o arquivo pode ser reproduzido sem resample, sem perda de bits e com todos os canais, e
-/// com qual formato físico. Nunca escolhe um formato que exija conversão destrutiva: quando não há
-/// caminho íntegro, devolve `play == false` com o motivo preenchido.
-pub fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
+/// com qual formato físico. Nunca escolhe um formato que exija conversão destrutiva, nem um que a
+/// conferência da partida (`check_assumed`) recusaria num device que obedece: quando não há caminho
+/// íntegro, devolve `play == false` com o motivo preenchido.
+pub fn negotiate(file: &FileFormat, route: Route, caps: &DeviceCaps) -> Decision {
     let mut d = Decision::default();
 
     if file.channels == 0 {
@@ -358,7 +384,7 @@ pub fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
     let mut best: Option<&PhysicalFormatDesc> = None;
     let mut obstacles = Vec::new();
     for fmt in &caps.physical_formats {
-        if let Some(found) = obstacle(fmt, file) {
+        if let Some(found) = obstacle(fmt, file, route) {
             obstacles.push(found);
             continue;
         }
@@ -559,6 +585,11 @@ mod tests {
     )]
 
     use super::*;
+
+    /// No exclusivo e sem afinação, que é o caso de quase todos os testes.
+    fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
+        super::negotiate(file, Route::Direct, caps)
+    }
 
     fn int_format(index: i32, rate: f64, bits: u32) -> PhysicalFormatDesc {
         PhysicalFormatDesc {
@@ -925,6 +956,113 @@ mod tests {
                 refused.reason
             );
         }
+    }
+
+    /// O físico guarda os 32 bits, mas quem chega a ele por float32 leva 24. O filtro e o mixer já levam só
+    /// 24, e o físico continua tendo de guardar o arquivo.
+    #[test]
+    fn o_inteiro_de_32_bits_quer_os_32_no_callback_so_na_rota_direta() {
+        let track = file(96000.0, 32, 2);
+        let mixable = int_format(0, 96000.0, 32);
+        let both = caps_at_96k(vec![mixable, non_mixable(int_format(1, 96000.0, 32))]);
+        let only_mixable = caps_at_96k(vec![mixable]);
+        let float32 = caps_at_96k(vec![float_format(0, 96000.0)]);
+
+        for (route, caps, index) in [
+            (Route::Direct, &both, 1),
+            (Route::Direct, &only_mixable, -1),
+            (Route::ThroughFloat32, &both, 0),
+            (Route::ThroughFloat32, &only_mixable, 0),
+            (Route::ThroughFloat32, &float32, -1),
+        ] {
+            let d = super::negotiate(&track, route, caps);
+            assert_eq!(d.physical_format_index, index, "{route:?} {}", d.reason);
+        }
+    }
+
+    /// Toda amostra que um device pode publicar, em 1, 2 e 8 canais, misturável ou não.
+    fn every_format() -> Vec<PhysicalFormatDesc> {
+        let mut formats = Vec::new();
+        for channels in [1, 2, 8] {
+            for mixable in [true, false] {
+                for (sample_type, bits_per_channel) in [
+                    (SampleType::Integer, 16),
+                    (SampleType::Integer, 20),
+                    (SampleType::Integer, 24),
+                    (SampleType::Integer, 32),
+                    (SampleType::Float, 32),
+                    (SampleType::Float, 64),
+                ] {
+                    formats.push(PhysicalFormatDesc {
+                        sample_type,
+                        channels,
+                        mixable,
+                        ..int_format(0, 96000.0, bits_per_channel)
+                    });
+                }
+            }
+        }
+        formats
+    }
+
+    /// A partida num device que obedece: ele assume `fmt`, e o HAL põe o callback em float32 se der para
+    /// misturar.
+    fn start_accepts(delivered: &FileFormat, fmt: &PhysicalFormatDesc) -> bool {
+        let physical = pcm(fmt.sample_type, fmt.bits_per_channel, fmt.channels);
+        let callback = if fmt.mixable {
+            pcm(SampleType::Float, 32, fmt.channels)
+        } else {
+            physical
+        };
+        let FormatFamily {
+            sample_type: _,
+            bits_per_channel,
+            channels,
+        } = callback.family;
+        let bytes_per_frame = bits_per_channel.div_ceil(8) * channels;
+        check_assumed(delivered, &assumed(physical, callback)).is_ok()
+            && validate_interleaved_format(bits_per_channel, bytes_per_frame, channels).ok
+    }
+
+    #[test]
+    fn a_negociacao_escolhe_se_e_so_se_a_partida_aceita() {
+        let mut files = vec![lossy(96000.0), float_file(96000.0, 32)];
+        for bits in [16, 20, 24, 32] {
+            for channels in [1, 2, 6] {
+                files.push(file(96000.0, bits, channels));
+            }
+        }
+        let formats = every_format();
+        let mut chosen = 0;
+        for file in &files {
+            for first in &formats {
+                for second in &formats {
+                    let caps = caps_at_96k(vec![
+                        *first,
+                        PhysicalFormatDesc {
+                            index: 1,
+                            ..*second
+                        },
+                    ]);
+                    let pair = &caps.physical_formats;
+
+                    let direct = negotiate(file, &caps);
+                    let accepted = pair.iter().any(|fmt| start_accepts(file, fmt));
+                    assert_eq!(direct.play, accepted, "{file:?} {pair:?}");
+
+                    let through = super::negotiate(file, Route::ThroughFloat32, &caps);
+                    for (d, delivered) in [(direct, *file), (through, file.through_float32())] {
+                        let Ok(index) = usize::try_from(d.physical_format_index) else {
+                            continue;
+                        };
+                        let fmt = &pair[index];
+                        assert!(start_accepts(&delivered, fmt), "{file:?} {fmt:?}");
+                        chosen += 1;
+                    }
+                }
+            }
+        }
+        assert!(chosen > 10_000, "só {chosen} escolhas");
     }
 
     fn with_channels(format: PhysicalFormatDesc, channels: u32) -> PhysicalFormatDesc {

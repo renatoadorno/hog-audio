@@ -19,7 +19,7 @@ use crate::device::{
     query_default_output_device,
 };
 use crate::device_watch::{WatchState, Watched};
-use crate::format::{self, Decision, SampleRateRange};
+use crate::format::{self, Decision, Route, SampleRateRange};
 use crate::output_mode::OutputMode;
 use crate::playback::Playback;
 use crate::queue::TrackFailure;
@@ -245,6 +245,14 @@ struct EngineInner {
 }
 
 impl EngineInner {
+    /// Por onde a faixa passa no exclusivo.
+    fn route(&self) -> Route {
+        match self.tuning {
+            Some(_) => Route::ThroughFloat32,
+            None => Route::Direct,
+        }
+    }
+
     /// Consome o `HoggedDevice` e concatena ao erro original o que a restauração relatar, para que
     /// um erro entre `acquire()` e a atribuição a `inner.hogged` nunca engula o outro — ver o
     /// comentário em `start_playback` sobre por que um `?` solto ali é o bug.
@@ -456,9 +464,10 @@ impl Engine {
         // Reaproveitar exige confirmar ao vivo que o device continua vivo e nosso: o auto-avanço
         // e a navegação passam por aqui, e nenhum deles pode seguir tocando em outro device por
         // conta própria.
-        let (held_device, mode) = {
+        let (held_device, mode, route) = {
             let mut inner = self.lock();
             let mode = inner.mode;
+            let route = inner.route();
             if inner.hogged.is_some() {
                 if let Some(problem) = self.live_problem(&inner) {
                     let message = self.handle_device_loss(&mut inner, problem);
@@ -474,9 +483,9 @@ impl Engine {
                     self.status.set_state(PlayerState::Loaded);
                     return Err(LoadFailure::DeviceLost(message));
                 }
-                (inner.device.clone(), mode)
+                (inner.device.clone(), mode, route)
             } else {
-                (None, mode)
+                (None, mode, route)
             }
         };
 
@@ -487,7 +496,8 @@ impl Engine {
             Some(device) => device,
             None => query_default_output_device().map_err(LoadFailure::Device)?,
         };
-        let decision = negotiate_on(&device, &file_format, mode).map_err(LoadFailure::Track)?;
+        let decision =
+            negotiate_on(&device, &file_format, mode, route).map_err(LoadFailure::Track)?;
 
         let mut inner = self.lock();
         // `teardown` só limpa os campos da faixa carregada; soltar o device é
@@ -1236,7 +1246,7 @@ impl Engine {
                 PlayFailure::Device,
             ),
         };
-        let decision = negotiate_on(&device, &file_format, mode).map_err(refused)?;
+        let decision = negotiate_on(&device, &file_format, mode, inner.route()).map_err(refused)?;
         inner.device = Some(device.clone());
         inner.decision = Some(decision.clone());
         inner.track = Some(describe_track(&source, &device));
@@ -1729,18 +1739,21 @@ fn volume_generation(watch: &WatchState) -> u64 {
 
 /// A negociação da carga e a da partida são a mesma: a diferença é só como cada uma classifica a
 /// recusa. `Err` traz o motivo. No compartilhado o formato físico não é tocado, e só o atual entra.
+/// `route` é a do exclusivo: o compartilhado passa sempre pelo mixer.
 fn negotiate_on(
     device: &OutputDevice,
     file_format: &format::FileFormat,
     mode: OutputMode,
+    route: Route,
 ) -> Result<Decision, String> {
     let decision = match mode {
-        OutputMode::Exclusive => format::negotiate(file_format, &device.caps),
+        OutputMode::Exclusive => format::negotiate(file_format, route, &device.caps),
         OutputMode::Shared => {
             let family = device
                 .current_family
                 .ok_or("não consegui ler o formato atual do device")?;
-            format::negotiate(file_format, &format::shared_caps(&device.caps, family))
+            let caps = format::shared_caps(&device.caps, family);
+            format::negotiate(file_format, Route::ThroughFloat32, &caps)
         }
     };
     if decision.play {

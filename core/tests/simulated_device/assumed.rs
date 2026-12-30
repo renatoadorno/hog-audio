@@ -147,7 +147,7 @@ fn o_float32_num_device_que_continua_em_inteiro_e_recusado() {
     }
 }
 
-fn track_44_32() -> Track {
+pub(crate) fn track_44_32() -> Track {
     let spec = Spec {
         bits: 32,
         ..Spec::stereo24(44_100, 2)
@@ -159,19 +159,23 @@ fn track_44_32() -> Track {
     Track::with_samples(spec, samples)
 }
 
-/// O float32 guarda 24 bits exatos: num formato misturável, o HAL põe os 32 do arquivo num float32.
+/// O float32 guarda 24 bits exatos. A negociação conta com os 32 do formato não misturável, e aqui o device
+/// não os entrega ao callback.
 #[test]
 fn o_inteiro_de_32_bits_so_toca_se_o_callback_receber_os_32() {
     let track = track_44_32();
-    let device = Device::new("DAC simulado", &[44_100.0], &[Sample::Int32]);
+    let device = Device::new("DAC simulado", &[44_100.0], &[Sample::Int32])
+        .with_callback_format(CallbackFormat::SameAsPhysical);
     refused(
-        device.clone(),
+        device
+            .clone()
+            .with_surprise_format(Sample::Float32.format(44_100.0)),
         &track,
         "ela pede 44100 Hz, inteiro de 32 bits, 2 canais",
         "o formato do callback ficou em 44100 Hz, float de 32 bits, 2 canais",
     );
 
-    let rig = Rig::with(device.with_callback_format(CallbackFormat::SameAsPhysical));
+    let rig = Rig::with(device);
     rig.play(&track);
     rig.listen_to_end();
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Int32));

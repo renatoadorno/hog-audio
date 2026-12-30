@@ -1,6 +1,10 @@
 //! O formato que a negociação escolhe num device que publica vários. O que ela escolhe, a partida aceita: a
 //! faixa carregada toca inteira.
 
+use hog_audio::output_mode::OutputMode;
+use hog_audio::transitions::PlayerState;
+
+use crate::assumed::track_44_32;
 use crate::device::{Device, Layout, Sample};
 use crate::hal;
 use crate::mac::{Rig, assert_only_silence_after, assert_whole};
@@ -132,6 +136,40 @@ fn os_20_bits_que_a_partida_recusaria_nao_sao_escolhidos() {
         "o formato físico do device em 48000 Hz que serviria à faixa não tem bits múltiplos de 8, e o \
          player não sabe entregar nele",
     );
+}
+
+/// O float32 do formato misturável guarda 24 bits: 96% das amostras sairiam arredondadas.
+#[test]
+fn o_inteiro_de_32_bits_vai_para_a_variante_que_entrega_os_32_ao_callback() {
+    let track = track_44_32();
+    let mixable = Layout::mixable(Sample::Int32);
+    let non_mixable = Layout::non_mixable(Sample::Int32);
+    for layouts in [[mixable, non_mixable], [non_mixable, mixable]] {
+        let rig = plays_in(dac_with(&layouts), &track, non_mixable);
+
+        assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Int32));
+    }
+
+    load_is_refused(
+        dac_with(&[mixable]),
+        &track,
+        "o device tem formato físico para a faixa em 44100 Hz, mas o macOS só chega a ele por float32, \
+         que guarda 24 bits de um inteiro; tocar assim arredondaria o arquivo",
+    );
+}
+
+/// O mixer já trabalha em float32, e a tela não promete bit-perfect (ADR 0005).
+#[test]
+fn no_compartilhado_o_inteiro_de_32_bits_continua_tocando() {
+    let rig = Rig::with(dac_with(&[Layout::mixable(Sample::Int32)]));
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("parado, a troca só escolhe");
+
+    rig.play(&track_44_32());
+    rig.listen_to_end();
+
+    assert_eq!(rig.engine.state(), PlayerState::Finished);
 }
 
 /// As duas variantes guardam os 24 bits. Entre iguais vale a ordem do device.
