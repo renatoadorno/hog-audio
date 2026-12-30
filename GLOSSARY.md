@@ -21,8 +21,8 @@ _Avoid_: status, garantia, selo bit-perfect
 
 **Motivo**:
 O que impede o veredito de ser bit-perfect: algo que altera as amostras, como o volume do fone abaixo de
-100%, ou algo que o player não sabe se altera, como o volume de um DAC externo. Havendo vários, vale o
-primeiro no caminho do som.
+100%, ou algo que o player não sabe se altera, como o volume de um DAC externo. Havendo vários, o que se sabe
+vence a dúvida, e depois vale o primeiro no caminho do som.
 _Avoid_: causa, erro, aviso
 
 **Faixa com perda**:

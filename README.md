@@ -73,11 +73,11 @@ after it ("hog ativo" means hog mode is on, and "compartilhado" means shared mod
   takes a lossless track, exclusive mode, at most 2 channels and full volume. On the Mac's headphone
   output, full volume is 100%; on an external DAC, it is 100% or having no volume control.
 - **"… · volume < 100%", "… · com perda" (lossy), "… · caixas do Mac" (Mac speakers):** it is not
-  bit-perfect, and the end of the line says why. Neither are Bluetooth, AirPlay, tuning, shared mode and
-  a playback that stuttered.
-- **"… · saída desconhecida" (unknown output), "… · mais de 2 canais" (more than 2 channels), "… · balanço
-  fora do centro" (balance off center):** the player cannot tell. That is also the case of an external DAC
-  below 100%, because the player does not know where it applies the volume.
+  bit-perfect, and the line says why. Neither are Bluetooth, AirPlay, tuning, shared mode and a playback
+  that stuttered.
+- **"… · volume do DAC < 100%" (DAC volume), "… · mais de 2 canais" (more than 2 channels), "… · saída
+  desconhecida" (unknown output):** the player cannot tell. On an external DAC, for example, it does not
+  know where the volume is applied.
 
 With the pointer over the padlock, the screen explains the reason in a sentence. It changes at once when
 you move the volume.

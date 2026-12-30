@@ -69,11 +69,10 @@ Enquanto toca, a linha técnica diz o que o player entrega e se algo altera a m�
 - **"96 kHz · 24 bit · flac · hog ativo · bit-perfect":** nada que o player enxerga altera as amostras.
   Pede faixa sem perda, modo exclusivo, no máximo 2 canais e volume cheio. No fone do Mac, volume cheio
   é 100%; num DAC externo, é 100% ou não ter volume.
-- **"… · volume < 100%", "… · com perda", "… · caixas do Mac":** não é bit-perfect, e o fim da linha diz
-  por quê. Também não são o Bluetooth, o AirPlay, a afinação, o modo compartilhado e a reprodução que
-  engasgou.
-- **"… · saída desconhecida", "… · mais de 2 canais", "… · balanço fora do centro":** não dá para afirmar.
-  É o caso também do DAC externo abaixo de 100%, porque o player não sabe onde ele aplica o volume.
+- **"… · volume < 100%", "… · com perda", "… · caixas do Mac":** não é bit-perfect, e a linha diz por
+  quê. Também não são o Bluetooth, o AirPlay, a afinação, o modo compartilhado e a reprodução que engasgou.
+- **"… · volume do DAC < 100%", "… · mais de 2 canais", "… · saída desconhecida":** não dá para afirmar.
+  Num DAC externo, por exemplo, o player não sabe onde o volume é aplicado.
 
 Com o ponteiro sobre o cadeado, a tela explica o motivo numa frase. Ele muda na hora, quando você mexe no
 volume.
