@@ -461,6 +461,23 @@ fn o_volume_que_some_entre_a_carga_e_o_play_recusa_a_partida() {
     }
 }
 
+/// Se ele sumiu de vez, o device agora é um sem volume, e a recusa não pode se repetir para sempre.
+#[test]
+fn o_volume_que_sumiu_de_vez_so_recusa_o_primeiro_play() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig.engine.set_volume(0.1).expect("deveria guardar");
+    hal::lose_volume(Fault::VolumeGone);
+    rig.engine.play().expect_err("o volume sumiu");
+
+    rig.engine.play().expect("agora é um device sem volume");
+
+    assert_eq!(rig.engine.status().volume(), None);
+    let warning = rig.engine.status().problem().expect("deveria avisar");
+    assert!(warning.contains("não ajusta o volume"), "{warning}");
+}
+
 /// Na carga o volume não se lia, e o device parecia não ter nenhum. No Play ele se lê, e o teto vale.
 #[test]
 fn o_volume_que_so_se_le_depois_da_carga_tambem_respeita_o_teto() {

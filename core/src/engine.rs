@@ -1492,6 +1492,10 @@ impl Engine {
         let plan = match requested_volume::plan(requested, target) {
             Ok(plan) => plan,
             Err(error) => {
+                // O próximo Play consulta o device de novo: se o volume sumiu de vez, ele é um sem volume, e a
+                // recusa não se repete.
+                inner.device = None;
+                inner.decision = None;
                 return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         };
