@@ -147,8 +147,16 @@ pub(crate) fn registered_callbacks() -> usize {
     inspect(|world| world.callbacks.len())
 }
 
-/// O callback em andamento e o formato em que o device conversa com ele. `None` com tudo parado.
-pub(crate) fn running_callback() -> Option<(Callback, Format)> {
+/// O callback em andamento e o que o device dele diz agora.
+pub(crate) struct Running {
+    pub(crate) callback: Callback,
+    pub(crate) format: Format,
+    /// Os frames que o device guarda sem ter tocado.
+    pub(crate) in_flight: u32,
+}
+
+/// `None` com tudo parado.
+pub(crate) fn running_callback() -> Option<Running> {
     inspect(|world| {
         let mut found = None;
         for callback in &world.callbacks {
@@ -158,7 +166,11 @@ pub(crate) fn running_callback() -> Option<(Callback, Format)> {
             assert!(found.is_none(), "dois callbacks tocando ao mesmo tempo");
             for device in &world.devices {
                 if device.id == callback.device {
-                    found = Some((*callback, device.format_for_callback()));
+                    found = Some(Running {
+                        callback: *callback,
+                        format: device.format_for_callback(),
+                        in_flight: device.in_flight(),
+                    });
                 }
             }
         }

@@ -889,12 +889,15 @@ impl HoggedDevice {
         /// O que se supõe quando uma das leituras falha. O fone do Mac guarda 15 ms, e as caixas, 28
         /// (medido em 29/12/2026).
         const UNKNOWN_SECONDS: f64 = 0.2;
-        /// Acima disto não se espera: o device que guardasse horas nunca deixaria a faixa acabar.
-        const MOST_SECONDS: f64 = 0.5;
+        /// Acima disto o valor é absurdo: o device que guardasse horas nunca deixaria a faixa acabar.
+        /// A folga é para uma saída sem fio, que pode guardar segundos (nenhuma foi medida). No fim da
+        /// faixa quem conta é o callback, e a espera não trava nada; a pausa tem o prazo dela, em
+        /// `wait_for_drain`.
+        const MOST_SECONDS: f64 = 5.0;
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "é meio segundo de frames; um rate negativo vira zero"
+            reason = "são poucos segundos de frames; um rate negativo vira zero"
         )]
         let frames_in = |seconds: f64| (self.stream_format.mSampleRate * seconds) as u64;
 

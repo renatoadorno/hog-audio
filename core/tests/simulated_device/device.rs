@@ -16,7 +16,7 @@ const SAFETY_OFFSET: u32 = 600;
 const DEVICE_LATENCY: u32 = 700;
 const STREAM_LATENCY: u32 = 800;
 
-/// Do que o callback entregou, quanto ainda não saiu do device.
+/// Do que o callback entregou, quanto ainda não saiu de um device comum.
 pub(crate) const IN_FLIGHT: u32 = BLOCK + SAFETY_OFFSET + DEVICE_LATENCY + STREAM_LATENCY;
 
 pub(crate) const UNKNOWN_PROPERTY: OSStatus = kAudioHardwareUnknownPropertyError.cast_signed();
@@ -171,6 +171,7 @@ pub(crate) struct Device {
     rates: Vec<f64>,
     samples: Vec<Sample>,
     callback_format: CallbackFormat,
+    latency: u32,
     /// O formato que o device passa a anunciar ao callback depois da primeira escrita.
     surprise: Option<Format>,
     faults: Vec<Fault>,
@@ -201,6 +202,7 @@ impl Device {
             rates: rates.to_vec(),
             samples: samples.to_vec(),
             callback_format: CallbackFormat::Float32,
+            latency: DEVICE_LATENCY,
             surprise: None,
             faults: Vec::new(),
             other_app: false,
@@ -231,6 +233,12 @@ impl Device {
         self
     }
 
+    /// Os frames que o próprio device guarda, fora o bloco, a margem de segurança e o stream.
+    pub(crate) fn with_latency(mut self, latency: u32) -> Self {
+        self.latency = latency;
+        self
+    }
+
     pub(crate) fn with_volume(mut self, volume: Option<f32>) -> Self {
         self.settings.volume = volume;
         self
@@ -243,6 +251,11 @@ impl Device {
 
     pub(crate) fn has(&self, fault: Fault) -> bool {
         self.faults.contains(&fault)
+    }
+
+    /// Do que o callback entregou, quanto ainda não saiu do device.
+    pub(crate) fn in_flight(&self) -> u32 {
+        BLOCK + SAFETY_OFFSET + self.latency + STREAM_LATENCY
     }
 
     pub(crate) fn is_taken(&self) -> bool {
@@ -374,7 +387,7 @@ impl Device {
             kAudioDevicePropertyLatency if self.has(Fault::LatencyAbsurd) => {
                 Ok(u32::MAX.to_ne_bytes().to_vec())
             }
-            kAudioDevicePropertyLatency => Ok(DEVICE_LATENCY.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyLatency => Ok(self.latency.to_ne_bytes().to_vec()),
             kAudioDevicePropertyDeviceIsAlive => Ok(1u32.to_ne_bytes().to_vec()),
             kAudioDevicePropertyHogMode => Ok(self.hog_owner().to_ne_bytes().to_vec()),
             kAudioDevicePropertyVolumeScalar => volume.map(|scalar| scalar.to_ne_bytes().to_vec()),

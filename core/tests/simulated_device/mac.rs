@@ -17,7 +17,7 @@ use hog_audio::transitions::PlayerState;
 
 pub(crate) use crate::device::BLOCK;
 use crate::device::{Device, Format, IN_FLIGHT, Sample};
-use crate::hal::{self, Callback};
+use crate::hal::{self, Callback, Running};
 use crate::isolation::was_checked;
 use crate::track::Track;
 
@@ -52,10 +52,11 @@ impl Sound {
         }
     }
 
-    /// O device pediu mais um bloco: do que tinha dentro, só o que ele sempre guarda ainda não tocou.
-    fn advance(&mut self, block: &[u8], frame: usize) {
+    /// O device pediu mais um bloco: do que tinha dentro, só os `in_flight` bytes que ele sempre guarda
+    /// ainda não tocaram.
+    fn advance(&mut self, block: &[u8], in_flight: usize) {
         self.drop_what_a_stop_cut();
-        let out = self.inside.len().saturating_sub(IN_FLIGHT as usize * frame);
+        let out = self.inside.len().saturating_sub(in_flight);
         self.played.extend(self.inside.drain(..out));
         self.inside.extend(block);
         self.heard.extend(block);
@@ -122,16 +123,22 @@ impl SimulatedMac {
 
     fn request_if_running(&self, frames: u32, pace: Pace) -> bool {
         let _cycle = hal::cycle();
-        let Some((callback, format)) = hal::running_callback() else {
+        let Some(running) = hal::running_callback() else {
             return false;
         };
+        let Running {
+            callback,
+            format,
+            in_flight,
+        } = running;
+        let in_flight = in_flight as usize;
         if pace == Pace::Ready {
             wait_for_music(&callback, frames);
         }
         let buffers = call_io_proc(&callback, &format, frames);
         let sample = format.mBytesPerFrame as usize;
         let [left, right] = &buffers[..] else {
-            self.sound().advance(&buffers[0], sample);
+            self.sound().advance(&buffers[0], in_flight * sample);
             return true;
         };
         let mut block = Vec::with_capacity(left.len() * 2);
@@ -139,7 +146,7 @@ impl SimulatedMac {
             block.extend(left);
             block.extend(right);
         }
-        self.sound().advance(&block, sample * 2);
+        self.sound().advance(&block, in_flight * sample * 2);
         true
     }
 
@@ -196,8 +203,8 @@ fn wait_for_music(callback: &Callback, frames: u32) {
 
 /// Espera a produtora parar no último byte que cabe no ring. Devolve quantos cabem.
 pub(crate) fn wait_for_full_ring() -> usize {
-    let (callback, _) = hal::running_callback().expect("o device está parado");
-    let ring = &playback_of(&callback).ring;
+    let running = hal::running_callback().expect("o device está parado");
+    let ring = &playback_of(&running.callback).ring;
     wait_until("o ring não encheu", || ring.available_to_write() == 0);
     ring.capacity()
 }

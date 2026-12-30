@@ -1572,10 +1572,11 @@ fn wait_for_drain(playback: &Playback, sample_rate: f64) {
     /// O silêncio sai em blocos. Se o device guarda pouco mais que um, são três até a música sair.
     const TIMES_IN_FLIGHT: u32 = 3;
     const SLACK: Duration = Duration::from_millis(100);
+    /// O que o device guardar além disto se perde na pausa: o ouvinte não pode esperar mais por ela.
     const LONGEST: Duration = Duration::from_secs(1);
     #[expect(
         clippy::cast_precision_loss,
-        reason = "é meio segundo de frames, no máximo"
+        reason = "são poucos segundos de frames, no máximo"
     )]
     let in_flight = playback.frames_in_flight as f64 / sample_rate;
     let limit = Duration::try_from_secs_f64(in_flight).map_or(LONGEST, |in_flight| {

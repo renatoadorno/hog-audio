@@ -2,7 +2,9 @@
 
 use crate::device::{CallbackFormat, Device, Fault, Sample};
 use crate::hal;
-use crate::mac::{BLOCK, Pace, Rig, assert_same, assert_whole, wait_for_full_ring};
+use crate::mac::{
+    BLOCK, Pace, Rig, assert_same, assert_whole, wait_for_full_ring, without_silence,
+};
 use crate::track::{Container, Spec, Track};
 
 /// 16 e 24 bits, mono e estéreo, nos quatro rates do fone.
@@ -118,6 +120,19 @@ fn no_fim_o_device_so_para_depois_de_tocar_tudo() {
             assert_whole(&rig.mac.played(), &track.in_stereo(sample));
         }
     }
+}
+
+/// Uma caixa sem fio pode guardar segundos de música.
+#[test]
+fn device_que_guarda_dois_segundos_toca_tudo_antes_de_parar() {
+    let track = Track::noise(Spec::stereo24(44_100, 5));
+    let rig = Rig::with(Device::headphones().with_latency(2 * 44_100));
+
+    rig.play(&track);
+    rig.listen_to_end();
+
+    let music = track.in_stereo(Sample::Float32);
+    assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
 }
 
 /// Um device que diz guardar horas de música não segura a faixa seguinte.
