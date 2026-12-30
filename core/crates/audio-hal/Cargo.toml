@@ -1,5 +1,5 @@
 [package]
-name = "hog-audio"
+name = "audio-hal"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,8 +8,6 @@ build = "../../build.rs"
 
 # O código ainda está em `core/src` e `core/tests`: cada arquivo se move uma vez só, para o crate em que fica.
 [lib]
-name = "hog_audio"
-crate-type = ["lib", "staticlib"]
 path = "../../src/lib.rs"
 
 [[test]]
@@ -31,7 +29,6 @@ testing = []
 [dependencies]
 audio-domain = { path = "../audio-domain" }
 coreaudio-sys = "0.2.18"
-uniffi.workspace = true
 
 [lints]
 workspace = true

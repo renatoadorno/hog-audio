@@ -10,10 +10,10 @@
 
 use std::time::Duration;
 
+use audio_hal::device::{live_balance, query_default_output_device, settled_default_output};
+use audio_hal::device_watch::{WatchState, Watched, watch};
+use audio_hal::ffi::{property_address, set_property};
 use coreaudio_sys::*;
-use hog_audio::device::{live_balance, query_default_output_device, settled_default_output};
-use hog_audio::device_watch::{WatchState, Watched, watch};
-use hog_audio::ffi::{property_address, set_property};
 
 const SAME: f32 = 0.005;
 

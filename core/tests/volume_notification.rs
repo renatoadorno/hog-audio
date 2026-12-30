@@ -20,10 +20,10 @@
 
 use std::time::{Duration, Instant};
 
+use audio_hal::device::{HoggedDevice, query_default_output_device, settled_default_output};
+use audio_hal::device_watch::{Watched, watch};
+use audio_hal::ffi::{get_property, property_address, set_property};
 use coreaudio_sys::*;
-use hog_audio::device::{HoggedDevice, query_default_output_device, settled_default_output};
-use hog_audio::device_watch::{Watched, watch};
-use hog_audio::ffi::{get_property, property_address, set_property};
 
 const CYCLES: usize = 200;
 const TRUTH_AFTER: Duration = Duration::from_millis(250);
@@ -74,7 +74,7 @@ fn read_volume(device: AudioObjectID) -> f32 {
 /// Uma escrita única, medida: notificação, leitura imediata e leitura depois de `TRUTH_AFTER`.
 fn measure_write(
     device: AudioObjectID,
-    state: &hog_audio::device_watch::WatchState,
+    state: &audio_hal::device_watch::WatchState,
     target: f32,
     tally: &mut Tally,
 ) {

@@ -1,0 +1,21 @@
+[package]
+name = "audio-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# O nome que o Swift conhece: é o do módulo gerado e o da biblioteca que o app liga.
+[lib]
+name = "hog_audio"
+crate-type = ["lib", "staticlib"]
+
+[dependencies]
+audio-hal = { path = "../audio-hal" }
+uniffi.workspace = true
+
+[dev-dependencies]
+audio-hal = { path = "../audio-hal", features = ["testing"] }
+
+[lints]
+workspace = true

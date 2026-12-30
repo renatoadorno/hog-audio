@@ -2,20 +2,21 @@
 
 ## Onde a mudança entra
 
-O core é um workspace. O `audio-domain` e o `audio-simulated-device`, só de testes, ficam em `crates/`; o resto do
-código, em `src/` e `tests/`, com o manifesto em `crates/hog-audio/`. **Teste novo em `core/tests/` pede um `[[test]]`
-nesse manifesto:** sem ele o teste não roda, e nada reprova.
+O core é um workspace, com os crates em `crates/`. Só o `audio-hal`, que tem o engine e o que fala com o Core Audio,
+guarda o código fora da pasta dele, em `core/src/` e `core/tests/`. **Teste novo em `core/tests/` pede um `[[test]]` no
+manifesto do `audio-hal`:** sem ele o teste não roda, e nada reprova.
 
 - **Regra nova:** no `audio-domain`, com teste ao lado. Ele não toca no hardware e não conhece o Core Audio nem o
   uniffi.
 - **Texto com "bit-perfect" para o ouvinte:** só em `audio-domain/src/bit_perfect.rs` (ADR 0008). Um teste reprova
   a palavra noutro módulo de qualquer crate.
-- **Enum do domínio que o Swift enxerga:** descrito de novo em `remote`, que o exporta pelo uniffi. A documentação
-  dali é a que o Swift recebe.
+- **O que o Swift enxerga:** no `audio-ffi`, em `api`. O enum do domínio é descrito de novo em `remote`, que o exporta
+  pelo uniffi, e a documentação dali é a que o Swift recebe.
+- **A CLI:** no `audio-cli`, que usa o `Engine` direto, sem passar pela API.
 - **Efeito no hardware, em arquivo ou em thread:** em `device`, `source` e `engine`, que só aplicam a
   regra.
-- **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`.
-- **O que o Swift enxerga:** em `api`. A CLI (`main`) usa o `Engine` direto, sem passar por ela.
+- **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`. O tipo ou a constante do Core Audio que outro crate
+  usa sai da lista que o `ffi` reexporta, e não do `coreaudio-sys`.
 
 O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão do usuário.
 

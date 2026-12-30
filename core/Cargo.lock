@@ -80,8 +80,8 @@ dependencies = [
 name = "audio-cli"
 version = "0.1.0"
 dependencies = [
+ "audio-ffi",
  "audio-simulated-device",
- "hog-audio",
 ]
 
 [[package]]
@@ -89,11 +89,27 @@ name = "audio-domain"
 version = "0.1.0"
 
 [[package]]
+name = "audio-ffi"
+version = "0.1.0"
+dependencies = [
+ "audio-hal",
+ "uniffi",
+]
+
+[[package]]
+name = "audio-hal"
+version = "0.1.0"
+dependencies = [
+ "audio-domain",
+ "coreaudio-sys",
+]
+
+[[package]]
 name = "audio-simulated-device"
 version = "0.1.0"
 dependencies = [
+ "audio-ffi",
  "coreaudio-sys",
- "hog-audio",
 ]
 
 [[package]]
@@ -324,15 +340,6 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "hog-audio"
-version = "0.1.0"
-dependencies = [
- "audio-domain",
- "coreaudio-sys",
- "uniffi",
-]
 
 [[package]]
 name = "indexmap"

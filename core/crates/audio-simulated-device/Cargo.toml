@@ -6,8 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dev-dependencies]
+audio-ffi = { path = "../audio-ffi" }
 coreaudio-sys = "0.2.18"
-hog-audio = { path = "../hog-audio" }
 
 [lints]
 workspace = true

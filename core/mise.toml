@@ -6,7 +6,7 @@ cargo-deny = "0.22.3"
 # que é só do gerador de bindings.
 [tasks.build]
 description = "Compila o core e a CLI em release"
-run = "cargo build --release -p hog-audio -p audio-cli"
+run = "cargo build --release -p audio-ffi -p audio-cli"
 
 # Formatação e clippy são gate, não sugestão. O `unsafe` do HAL e do IOProc é onde moram os
 # defeitos caros deste projeto, e o clippy é a única ferramenta que os lê antes do usuário

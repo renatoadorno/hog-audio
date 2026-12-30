@@ -9,9 +9,9 @@
 #![cfg(test)]
 #![expect(clippy::cast_precision_loss, reason = "são 20 pedidos")]
 
-use hog_audio::device::settled_default_output;
-use hog_audio::engine::Engine;
-use hog_audio::fixtures;
+use audio_hal::device::settled_default_output;
+use audio_hal::engine::Engine;
+use audio_hal::fixtures;
 use std::time::Instant;
 
 /// Um arrasto curto de slider. O SwiftUI emite um pedido por evento de mouse.
