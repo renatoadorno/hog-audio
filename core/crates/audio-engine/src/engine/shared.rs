@@ -40,6 +40,8 @@ impl Engine {
             session.imposed_rate = imposed_rate;
             return;
         }
+        // Antes da soltura abaixo: o device já está no rate da faixa, e cobrar a dívida dele agora o tiraria dali.
+        let original_rate = Self::take_unreturned_rate(inner, device, rate_before);
         // Outro device: o anterior recebe a soltura final antes de o novo ganhar sessão.
         #[expect(
             clippy::let_underscore_must_use,
@@ -49,7 +51,7 @@ impl Engine {
         inner.shared_session = Some(SharedSession {
             device: device.id,
             uid: device.uid.clone(),
-            original_rate: Self::take_unreturned_rate(inner, device, rate_before),
+            original_rate,
             imposed_rate,
         });
     }

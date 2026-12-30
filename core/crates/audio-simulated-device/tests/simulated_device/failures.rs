@@ -391,25 +391,53 @@ fn no_compartilhado_a_falha_na_volta_aparece_na_partida_e_no_shutdown() {
     assert_eq!(rig.engine.shutdown(), Ok(()), "o device já voltou");
 }
 
-/// O rate em que o player deixou o device não é o de antes dele. O que o ouvinte escolheu depois é.
+/// O rate em que o player deixou o device não é o de antes dele.
 #[test]
 fn no_compartilhado_a_volta_que_falhou_continua_devida_na_faixa_seguinte() {
     let rig = shared_rig_stuck_in_the_track_rate(&[]);
-    let chosen = Settings {
-        rate: 48_000.0,
-        ..hal::settings()
-    };
     for _ in 0..2 {
         rig.play(&track_96_24());
         let error = rig.engine.shutdown().expect_err("continua noutro rate");
         assert!(error.contains(RATE_NOT_GIVEN_BACK), "{error}");
     }
+}
 
-    hal::adjust_by_hand(chosen);
-    rig.play(&track_96_24());
+/// O device volta a aceitar o rate de antes, e o player só o escreve na soltura final. Escrito na partida, a
+/// música sairia noutro rate. O que o ouvinte pôs à mão depois da falha vale mais do que o de antes.
+#[test]
+fn no_compartilhado_a_volta_devida_so_e_paga_depois_da_faixa_seguinte() {
+    let cases = [
+        (96_000, None, vec![], 44_100.0),
+        (48_000, None, vec![Write::Rate(48_000.0)], 44_100.0),
+        (
+            96_000,
+            Some(48_000.0),
+            vec![Write::Rate(96_000.0)],
+            48_000.0,
+        ),
+    ];
+    for (track_rate, by_hand, rate_writes, given_back) in cases {
+        let case = format!("faixa em {track_rate}, à mão {by_hand:?}");
+        let rig = shared_rig_stuck_in_the_track_rate(&[]);
+        rig.play(&track_96_24());
+        rig.engine.shutdown().expect_err("continua noutro rate");
+        hal::recover_volume(Fault::OriginalRateRefused);
+        if let Some(rate) = by_hand {
+            hal::adjust_by_hand(Settings {
+                rate,
+                ..hal::settings()
+            });
+        }
+        let already_written = hal::writes().len();
 
-    assert_eq!(rig.engine.shutdown(), Ok(()));
-    assert_eq!(hal::settings(), chosen);
+        rig.play(&Track::noise(Spec::stereo24(track_rate, 2)));
+
+        let expected = [rate_writes, vec![Write::RegisterCallback, Write::Start]].concat();
+        assert_eq!(hal::writes()[already_written..], expected, "{case}");
+        assert_eq!(hal::settings().rate, f64::from(track_rate), "{case}");
+        assert_eq!(rig.engine.shutdown(), Ok(()), "{case}");
+        assert_eq!(hal::settings().rate, given_back, "{case}");
+    }
 }
 
 /// O formato novo é escolha de quem o pôs, e não sobra do player.
