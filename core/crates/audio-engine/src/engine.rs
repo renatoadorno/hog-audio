@@ -1428,13 +1428,11 @@ impl Engine {
         Ok(())
     }
 
-    /// Incondicional, mesmo vindo de Loaded (onde nada está retido — vira no-op). O match
-    /// de `play()` só chega aqui a partir de Loaded ou Finished; vindo de Finished um
-    /// `HoggedDevice` antigo pode continuar registrado (o fim da faixa só chama
-    /// `hogged.stop()`, não solta o device) — criar um segundo aqui sobreporia
-    /// hog/rate/formato por cima do que a `acquire()` nova ainda vai gravar como "original",
-    /// e o Drop do antigo revogaria hog mode e reverteria rate/formato por baixo de uma
-    /// sessão que se acredita exclusiva — tudo retornando noErr, sem nenhum sinal de erro.
+    /// Incondicional: sem nada retido, vira no-op. O fim da faixa e a pausa só param o callback, e o
+    /// `HoggedDevice` antigo pode continuar com o device. Com ele vivo, a `acquire()` da partida gravaria
+    /// como "original" o rate e o formato que ele pôs, e o Drop dele revogaria hog mode e reverteria
+    /// rate/formato por baixo de uma sessão que se acredita exclusiva — tudo retornando noErr, sem nenhum
+    /// sinal de erro.
     fn release_previous(&self, inner: &mut EngineInner) {
         let releasing = Instant::now();
         #[expect(
@@ -1690,8 +1688,7 @@ impl Engine {
         assert_same_delivery(&effective, decoded)?;
 
         // Depois do formato de entrega e antes da produtora: a primeira leitura já é o frame
-        // pedido. Do início, nem chama, e o caminho de sempre fica o mesmo. No modo afinado o
-        // filtro recomeça vazio aqui, e a cauda do que tocou antes se perde.
+        // pedido. Do início, nem chama, e o caminho de sempre fica o mesmo.
         if from_frame > 0 {
             source.seek(from_frame.cast_signed())?;
         }
@@ -1731,6 +1728,7 @@ impl Engine {
         let tuned = match &delivery.tuning {
             None => None,
             Some(curve) => {
+                // O filtro nasce vazio: na partida do meio da faixa, a cauda do que tocou antes se perde.
                 let (processor, quantizer) = build_tuning(curve, client)?;
                 Some(TunedProduction {
                     processor,
@@ -2026,7 +2024,8 @@ struct Delivery {
     tuning: Option<Curve>,
     /// O que o decodificador entrega.
     decoded: AudioStreamBasicDescription,
-    /// O que o device tem de preservar: o formato do arquivo ou, no modo afinado, float32.
+    /// O que o device tem de preservar: o formato do arquivo, no modo afinado só com os bits que o float32
+    /// guarda exatos.
     delivered: FileFormat,
     /// O do callback, mas intercalado, que é como o ring guarda.
     client: AudioStreamBasicDescription,
