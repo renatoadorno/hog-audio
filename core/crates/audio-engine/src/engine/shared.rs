@@ -71,9 +71,9 @@ impl Engine {
             return inner.start_frame;
         };
         let delivered = playback
-            .ring
+            .ring()
             .consumed()
-            .checked_div(playback.bytes_per_frame as usize)
+            .checked_div(playback.bytes_per_frame() as usize)
             .unwrap_or(0) as u64;
         let position = inner.origin_frame + delivered;
         match u64::try_from(self.status.total_frames()) {
@@ -200,7 +200,7 @@ impl Engine {
         from: u64,
     ) -> Result<(), String> {
         inner.device = Some(device);
-        self.start_common(inner, true, from)
+        self.start_common(inner, from)
             .map_err(PlayFailure::into_message)
     }
 
@@ -223,7 +223,7 @@ impl Engine {
             Some(Problem::RateChanged | Problem::FormatChanged) => {
                 let from = self.position_frames(inner);
                 inner.start_frame = from;
-                let started = self.start_common(inner, true, from);
+                let started = self.start_common(inner, from);
                 if started.is_err() {
                     self.drop_shared_device(inner);
                 }
@@ -233,7 +233,7 @@ impl Engine {
             Some(Problem::Disconnected | Problem::HogLost { .. }) => {
                 self.drop_shared_device(inner);
                 let from = inner.start_frame;
-                self.start_common(inner, true, from)
+                self.start_common(inner, from)
             }
         }
     }

@@ -1,12 +1,12 @@
 //! O `Playback` que o callback lê. O Core Audio o recebe como ponteiro cru e não conta referência: quem o mantém
 //! vivo é o `HoggedDevice`. Aqui ninguém mais o segura, para um teste reprovar se ele o soltar cedo.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
 
 use audio_domain::status::SharedStatus;
 use audio_hal::device::{HoggedDevice, query_default_output_device};
-use audio_hal::playback::Playback;
+use audio_hal::playback::{Playback, PlaybackReader};
 
 use crate::device::{BLOCK, Device, Fault};
 use crate::hal::{self, Write};
@@ -21,25 +21,24 @@ fn hold_default_output() -> HoggedDevice {
     held
 }
 
-/// Música para todos os blocos que um teste daqui pede.
-fn music_for(held: &HoggedDevice) -> Arc<Playback> {
+/// Música para todos os blocos que um teste daqui pede, e quem diz se alguém ainda a segura.
+fn music_for(held: &HoggedDevice) -> (PlaybackReader, Weak<Playback>) {
     const BLOCKS: u32 = 8;
     let client = held.stream_format();
     let music = vec![1; (BLOCKS * BLOCK * client.mBytesPerFrame) as usize];
     let status = Arc::new(SharedStatus::new());
-    let playback = Playback::new(music.len(), &client, false, 0, status);
-    assert_eq!(playback.ring.write(&music), music.len());
-    Arc::new(playback)
+    let (playback, mut writer, reader) = Playback::new(music.len(), &client, false, 0, status);
+    assert_eq!(writer.write(&music), music.len());
+    (reader, Arc::downgrade(&playback))
 }
 
 #[test]
 fn o_device_segura_o_que_o_callback_le_ate_o_callback_ser_destruido() {
     let mac = SimulatedMac::with(Device::headphones());
     let mut held = hold_default_output();
-    let playback = music_for(&held);
-    let alive = Arc::downgrade(&playback);
+    let (reader, alive) = music_for(&held);
 
-    held.start(playback).expect("deveria tocar");
+    held.start(reader).expect("deveria tocar");
     mac.listen(1);
     held.stop();
     assert_eq!(alive.strong_count(), 1, "a retomada religa o callback");
@@ -68,9 +67,8 @@ fn o_playback_so_e_vazado_quando_nem_a_parada_nem_a_destruicao_funcionam() {
     for (faults, left) in cases {
         let mac = SimulatedMac::with(Device::headphones().with_faults(faults));
         let mut held = hold_default_output();
-        let playback = music_for(&held);
-        let alive = Arc::downgrade(&playback);
-        held.start(playback).expect("deveria tocar");
+        let (reader, alive) = music_for(&held);
+        held.start(reader).expect("deveria tocar");
 
         drop(held);
 
@@ -86,8 +84,8 @@ fn o_playback_so_e_vazado_quando_nem_a_parada_nem_a_destruicao_funcionam() {
 fn o_segundo_start_e_recusado_e_o_primeiro_continua_tocando() {
     let mac = SimulatedMac::with(Device::headphones());
     let mut held = hold_default_output();
-    let (first, second) = (music_for(&held), music_for(&held));
-    let (first_alive, second_alive) = (Arc::downgrade(&first), Arc::downgrade(&second));
+    let (first, first_alive) = music_for(&held);
+    let (second, second_alive) = music_for(&held);
     held.start(first).expect("deveria tocar");
 
     let error = held.start(second).expect_err("já há um callback");

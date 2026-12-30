@@ -208,9 +208,9 @@ fn playback_of(callback: &Callback) -> &Playback {
 
 fn wait_for_music(callback: &Callback, frames: u32) {
     let playback = playback_of(callback);
-    let need = (frames * playback.bytes_per_frame) as usize;
+    let need = (frames * playback.bytes_per_frame()) as usize;
     wait_until("a produtora não entregou o bloco", || {
-        playback.producer_is_done() || playback.ring.available_to_read() >= need
+        playback.producer_is_done() || playback.ring().available_to_read() >= need
     });
 }
 
@@ -231,7 +231,7 @@ pub(crate) fn request_late() {
 /// Espera a produtora parar no último byte que cabe no ring. Devolve quantos cabem.
 pub(crate) fn wait_for_full_ring() -> usize {
     let running = hal::running_callback().expect("o device está parado");
-    let ring = &playback_of(&running.callback).ring;
+    let ring = playback_of(&running.callback).ring();
     wait_until("o ring não encheu", || ring.available_to_write() == 0);
     ring.capacity()
 }

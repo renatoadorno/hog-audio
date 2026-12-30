@@ -32,7 +32,7 @@ use audio_hal::device::{
 };
 use audio_hal::device_watch::{WatchState, Watched, is_alive};
 use audio_hal::ffi::{AudioObjectID, AudioStreamBasicDescription};
-use audio_hal::playback::Playback;
+use audio_hal::playback::{Playback, PlaybackReader, PlaybackWriter};
 use audio_hal::source::{AudioSource, fits_in_track};
 
 mod shared;
@@ -726,9 +726,7 @@ impl Engine {
     #[cfg(any(test, feature = "testing"))]
     pub fn force_finished_for_test(&self) {
         if let Some(playback) = self.lock().playback.as_ref() {
-            playback
-                .finished
-                .store(true, std::sync::atomic::Ordering::Release);
+            audio_hal::playback::testing::mark_finished(playback);
         }
         self.poll_finished();
     }
@@ -1093,7 +1091,7 @@ impl Engine {
             // adquire a saída padrão.
             PlayerState::Paused if inner.hogged.is_none() => {
                 let from = inner.start_frame;
-                self.start_common(&mut inner, true, from)?;
+                self.start_common(&mut inner, from)?;
             }
             PlayerState::Paused if holding_shared(&inner) => self.resume_shared(&mut inner)?,
             PlayerState::Paused => match self.live_problem(&inner) {
@@ -1115,7 +1113,7 @@ impl Engine {
                 // do zero no mesmo device. Se a partida falhar, o device já foi solto, e ficar
                 // pausado sem ele seria um beco sem saída.
                 Some(Problem::FormatChanged | Problem::RateChanged) => {
-                    if let Err(failure) = self.start_common(&mut inner, true, 0) {
+                    if let Err(failure) = self.start_common(&mut inner, 0) {
                         self.enter_device_lost_state(&mut inner);
                         return Err(failure);
                     }
@@ -1124,12 +1122,12 @@ impl Engine {
                 // pode negociar com o device padrão atual.
                 Some(Problem::Disconnected | Problem::HogLost { .. }) => {
                     self.release_lost_device(&mut inner);
-                    self.start_common(&mut inner, true, 0)?;
+                    self.start_common(&mut inner, 0)?;
                 }
             },
             PlayerState::Loaded | PlayerState::Finished => {
                 let from = start_position(&inner);
-                self.start_common(&mut inner, true, from)?;
+                self.start_common(&mut inner, from)?;
             }
             // O `next_state` acima já teria retornado erro para Play a partir de Idle ou
             // Failed. Um wildcard aqui esconderia uma variante nova de `PlayerState` caindo
@@ -1275,7 +1273,7 @@ impl Engine {
             && inner
                 .playback
                 .as_ref()
-                .is_some_and(|p| p.finished.load(std::sync::atomic::Ordering::Acquire));
+                .is_some_and(|playback| playback.is_finished());
         if finished {
             if let Some(hogged) = inner.hogged.as_mut() {
                 hogged.stop();
@@ -1336,14 +1334,22 @@ impl Engine {
             .map(|device| device.name.clone())
     }
 
-    /// `from_frame` é o frame do arquivo em que a produtora começa a ler.
-    fn start_common(
+    /// Parte e entrega a música ao device.
+    fn start_common(&self, inner: &mut EngineInner, from_frame: u64) -> Result<(), PlayFailure> {
+        self.start_and_hand(inner, from_frame, |hogged, reader| {
+            self.start_callback(hogged, reader)
+        })
+    }
+
+    /// `from_frame` é o frame do arquivo em que a produtora começa a ler. `hand` é a última etapa: entrega a
+    /// música a quem vai lê-la.
+    fn start_and_hand<T>(
         &self,
         inner: &mut EngineInner,
-        attach_io_proc: bool,
         from_frame: u64,
-    ) -> Result<(), PlayFailure> {
-        let started = self.start_playback(inner, attach_io_proc, from_frame);
+        hand: impl FnOnce(&mut HoggedDevice, PlaybackReader) -> Result<T, String>,
+    ) -> Result<T, PlayFailure> {
+        let started = self.start_playback(inner, from_frame, hand);
         // Uma partida que falhou no compartilhado deixa o device como estava antes do player.
         if started.is_err() {
             #[expect(
@@ -1373,12 +1379,12 @@ impl Engine {
     /// As etapas da partida, na ordem em que correm. O device tomado fica aqui, e elas só o pegam emprestado: a que
     /// falha sai com `?`, sem soltá-lo. Quem o devolve é esta função, nos dois pontos de falha abaixo. Solto pelo
     /// `Drop`, o erro da volta se perderia, e o `shutdown` seguinte diria que deu certo.
-    fn start_playback(
+    fn start_playback<T>(
         &self,
         inner: &mut EngineInner,
-        attach_io_proc: bool,
         from_frame: u64,
-    ) -> Result<(), PlayFailure> {
+        hand: impl FnOnce(&mut HoggedDevice, PlaybackReader) -> Result<T, String>,
+    ) -> Result<T, PlayFailure> {
         // Antes de consultar a saída padrão: uma troca dela durante a partida é seguida no poll.
         let default_seen = self
             .default_watch
@@ -1391,7 +1397,8 @@ impl Engine {
         let start = Self::plan_start(inner, device, &decision, from_frame);
 
         let mut hogged = HoggedDevice::with_watch(start.watch.clone());
-        let (sound, volume) = match self.prepare_sound(inner, &mut hogged, source, &start) {
+        let prepared = self.prepare_sound(inner, &mut hogged, source, &start);
+        let (sound, reader, volume) = match prepared {
             Ok(prepared) => prepared,
             Err(failure) => {
                 return Err(failure.map_message(|error| inner.finish_with_error(hogged, error)));
@@ -1401,16 +1408,14 @@ impl Engine {
         let confirmed = self
             .confirm_device(&mut hogged, &start, volume, &sound.delivery.delivered)
             .and_then(|outcome| {
-                // O modo dump usa exatamente este mesmo caminho, sem só esta última etapa: assim ele
+                // O modo dump usa exatamente este mesmo caminho, e só esta última etapa muda: assim ele
                 // percorre decodificador, ring buffer e alinhamento de frame, que é onde estiveram os
                 // bugs mais caros. Um atalho que apenas decodificasse não provaria nada disso.
-                if attach_io_proc {
-                    self.start_callback(&mut hogged, &sound.playback)?;
-                }
-                Ok(outcome)
+                let handed = hand(&mut hogged, reader)?;
+                Ok((outcome, handed))
             });
-        let outcome = match confirmed {
-            Ok(outcome) => outcome,
+        let (outcome, handed) = match confirmed {
+            Ok(confirmed) => confirmed,
             Err(error) => {
                 sound.producer.stop();
                 return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
@@ -1425,7 +1430,7 @@ impl Engine {
         if let Some(seen) = default_seen {
             inner.default_seen = seen;
         }
-        Ok(())
+        Ok(handed)
     }
 
     /// Incondicional: sem nada retido, vira no-op. O fim da faixa e a pausa só param o callback, e o
@@ -1543,7 +1548,7 @@ impl Engine {
         hogged: &mut HoggedDevice,
         mut source: AudioSource,
         start: &StartPlan,
-    ) -> Result<(PreparedSound, VolumeStart), PlayFailure> {
+    ) -> Result<(PreparedSound, PlaybackReader, VolumeStart), PlayFailure> {
         self.take_device(inner, hogged, start)
             .map_err(PlayFailure::Device)?;
         let (volume_plan, volume) = self
@@ -1553,7 +1558,7 @@ impl Engine {
             .map_err(PlayFailure::Device)?;
         Self::prepare_decoder(&mut source, &delivery.decoded, start.from_frame)
             .map_err(PlayFailure::Track)?;
-        let (playback, producer) = self
+        let (playback, reader, producer) = self
             .start_producer(source, hogged, &delivery, start.from_frame)
             .map_err(PlayFailure::Device)?;
         self.wait_for_prefill(&playback);
@@ -1563,7 +1568,7 @@ impl Engine {
             producer,
             volume_plan,
         };
-        Ok((sound, volume))
+        Ok((sound, reader, volume))
     }
 
     /// Hog, rate e formato, nesta ordem, dentro do `HoggedDevice`. No compartilhado, só o rate.
@@ -1701,7 +1706,7 @@ impl Engine {
         hogged: &HoggedDevice,
         delivery: &Delivery,
         from_frame: u64,
-    ) -> Result<(Arc<Playback>, Producer), String> {
+    ) -> Result<(Arc<Playback>, PlaybackReader, Producer), String> {
         let client = &delivery.client;
         let device_bytes_per_frame = client.mBytesPerFrame as usize;
         #[expect(
@@ -1715,13 +1720,13 @@ impl Engine {
             delivery.file_format.sample_rate,
             from_frame,
         );
-        let playback = Arc::new(Playback::new(
+        let (playback, mut writer, reader) = Playback::new(
             ring_bytes,
             client,
             delivery.non_interleaved,
             hogged.frames_in_flight(),
             Arc::clone(&self.status),
-        ));
+        );
 
         let tuned = match &delivery.tuning {
             None => None,
@@ -1739,33 +1744,29 @@ impl Engine {
 
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
-            let playback = Arc::clone(&playback);
             let stop = Arc::clone(&stop);
             let status = Arc::clone(&self.status);
             std::thread::spawn(move || {
                 let produced = match tuned {
-                    None => produce_direct(&mut source, &playback, &stop, device_bytes_per_frame),
+                    None => produce_direct(&mut source, &mut writer, &stop, device_bytes_per_frame),
                     Some(production) => {
-                        produce_tuned(&mut source, &playback, &stop, &status, production)
+                        produce_tuned(&mut source, &mut writer, &stop, &status, production)
                     }
                 };
                 // Parada a pedido, a leitura também fica pela metade. Aí ninguém lê o aviso: ele só vale
                 // na faixa que tocou até o fim.
-                if let Some(warning) = source.early_end(produced.err().as_deref()) {
-                    playback.early_end.get_or_init(|| warning);
-                }
-                playback.mark_producer_done();
+                writer.finish(source.early_end(produced.err().as_deref()));
             })
         };
-        Ok((playback, Producer { stop, thread }))
+        Ok((playback, reader, Producer { stop, thread }))
     }
 
     /// Deixa o buffer encher antes de abrir o fluxo, para o começo não sair picotado.
     fn wait_for_prefill(&self, playback: &Playback) {
         let prefilling = Instant::now();
-        let half = playback.ring.capacity() / 2;
+        let half = playback.ring().capacity() / 2;
         for _ in 0..200 {
-            if playback.ring.available_to_read() >= half || playback.producer_is_done() {
+            if playback.ring().available_to_read() >= half || playback.producer_is_done() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -1802,10 +1803,10 @@ impl Engine {
     fn start_callback(
         &self,
         hogged: &mut HoggedDevice,
-        playback: &Arc<Playback>,
+        reader: PlaybackReader,
     ) -> Result<(), String> {
         let starting = Instant::now();
-        let started = hogged.start(Arc::clone(playback));
+        let started = hogged.start(reader);
         self.timings.record(Phase::Start, starting);
         started
     }
@@ -1875,22 +1876,19 @@ impl Engine {
 
     /// Prepara tudo como o `play`, menos o IOProc, e devolve o que o consumidor de disco
     /// precisa. Usado pelo `--dump`.
-    pub fn start_offline(&self) -> Result<(Arc<Playback>, AudioStreamBasicDescription), String> {
+    pub fn start_offline(&self) -> Result<(PlaybackReader, AudioStreamBasicDescription), String> {
         let mut inner = self.lock();
         let target = next_state(inner.state, Command::Play).map_err(|e| e.message.to_string())?;
         let from = start_position(&inner);
-        self.start_common(&mut inner, false, from)
+        let reader = self
+            .start_and_hand(&mut inner, from, |_, reader| Ok(reader))
             .map_err(PlayFailure::into_message)?;
-        let playback = inner
-            .playback
-            .clone()
-            .ok_or_else(|| "playback não foi criado".to_string())?;
         let client = inner
             .client
             .ok_or_else(|| "formato de entrega não foi definido".to_string())?;
         inner.state = target;
         self.status.set_state(target);
-        Ok((playback, client))
+        Ok((reader, client))
     }
 
     fn stop_and_release(&self, inner: &mut EngineInner) -> Result<(), String> {
@@ -2062,7 +2060,7 @@ impl Producer {
 /// Espera o device tocar o que já recebeu, com o callback mandando silêncio. Se ele sumiu ou parou de
 /// pedir, desiste no prazo: a pausa segura o engine, e não pode travá-lo.
 fn wait_for_drain(playback: &Playback, sample_rate: f64) {
-    let limit = drain_limit(playback.frames_in_flight, sample_rate);
+    let limit = drain_limit(playback.frames_in_flight(), sample_rate);
     let started = Instant::now();
     while !playback.has_drained() && started.elapsed() < limit {
         std::thread::sleep(std::time::Duration::from_millis(1));
@@ -2105,7 +2103,7 @@ fn early_end(inner: &EngineInner) -> Option<String> {
     {
         return None;
     }
-    inner.playback.as_ref()?.early_end.get().cloned()
+    inner.playback.as_ref()?.early_end().map(str::to_string)
 }
 
 fn describe_track(source: &AudioSource, device: &OutputDevice) -> LoadedTrack {
@@ -2278,13 +2276,13 @@ fn build_tuning(
 
 /// Escreve tudo no ring, cedendo a vez enquanto o consumidor não abre espaço. Devolve `false`
 /// se a parada foi pedida no meio.
-fn write_all_to_ring(playback: &Playback, stop: &AtomicBool, bytes: &[u8]) -> bool {
+fn write_all_to_ring(writer: &mut PlaybackWriter, stop: &AtomicBool, bytes: &[u8]) -> bool {
     let mut written = 0usize;
     while written < bytes.len() {
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             return false;
         }
-        written += playback.ring.write(&bytes[written..]);
+        written += writer.write(&bytes[written..]);
         if written < bytes.len() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -2296,7 +2294,7 @@ fn write_all_to_ring(playback: &Playback, stop: &AtomicBool, bytes: &[u8]) -> bo
 /// falha no meio.
 fn produce_direct(
     source: &mut AudioSource,
-    playback: &Playback,
+    writer: &mut PlaybackWriter,
     stop: &AtomicBool,
     bytes_per_frame: usize,
 ) -> Result<(), String> {
@@ -2309,7 +2307,7 @@ fn produce_direct(
             break;
         }
         let bytes = got as usize * bytes_per_frame;
-        if !write_all_to_ring(playback, stop, &chunk[..bytes]) {
+        if !write_all_to_ring(writer, stop, &chunk[..bytes]) {
             break;
         }
     }
@@ -2320,7 +2318,7 @@ fn produce_direct(
 /// leitura, o filtro ou a volta ao formato falha no meio.
 fn produce_tuned(
     source: &mut AudioSource,
-    playback: &Playback,
+    writer: &mut PlaybackWriter,
     stop: &AtomicBool,
     status: &SharedStatus,
     mut production: TunedProduction,
@@ -2350,7 +2348,7 @@ fn produce_tuned(
         decode_float32(&raw[..count * 4], &mut samples[..count]);
 
         if !filter_and_write(
-            playback,
+            writer,
             stop,
             &mut production,
             &mut samples[..count],
@@ -2370,7 +2368,7 @@ fn produce_tuned(
         let count = frames * channels;
         production.processor.drain_tail(&mut samples[..count]);
         let bytes = production.quantizer.write(&samples[..count], &mut out)?;
-        if !write_all_to_ring(playback, stop, &out[..bytes]) {
+        if !write_all_to_ring(writer, stop, &out[..bytes]) {
             return Ok(());
         }
         drained += frames;
@@ -2388,7 +2386,7 @@ fn decode_float32(raw: &[u8], samples: &mut [f32]) {
 
 /// Devolve `false` se a parada foi pedida no meio, como `write_all_to_ring`.
 fn filter_and_write(
-    playback: &Playback,
+    writer: &mut PlaybackWriter,
     stop: &AtomicBool,
     production: &mut TunedProduction,
     samples: &mut [f32],
@@ -2396,7 +2394,7 @@ fn filter_and_write(
 ) -> Result<bool, String> {
     production.processor.process(samples)?;
     let bytes = production.quantizer.write(samples, out)?;
-    Ok(write_all_to_ring(playback, stop, &out[..bytes]))
+    Ok(write_all_to_ring(writer, stop, &out[..bytes]))
 }
 
 fn publish_clips(status: &SharedStatus, production: &TunedProduction, published: u64) -> u64 {
@@ -2886,10 +2884,11 @@ pub mod testing {
                 mBitsPerChannel: 32,
                 mReserved: 0,
             };
-            let playback = Playback::new(1 << 20, &client, false, 0, self.status());
-            playback.ring.write(&vec![0u8; WRITTEN as usize * 8]);
-            playback.ring.read(&mut vec![0u8; DELIVERED as usize * 8]);
-            inner.playback = Some(Arc::new(playback));
+            let (playback, mut writer, mut reader) =
+                Playback::new(1 << 20, &client, false, 0, self.status());
+            writer.write(&vec![0u8; WRITTEN as usize * 8]);
+            reader.read(&mut vec![0u8; DELIVERED as usize * 8]);
+            inner.playback = Some(playback);
             inner.origin_frame = ORIGIN;
             self.status.set_track_from(264_600, 44_100.0, ORIGIN);
         }
@@ -3085,7 +3084,7 @@ mod tests {
         engine.append_tracks(vec!["/tmp/a.flac".to_string(), "/tmp/b.flac".to_string()]);
         engine.set_current_index(Some(0));
         let playback = engine.lock().playback.clone().expect("playback de teste");
-        playback.early_end.get_or_init(|| "veio curta".to_string());
+        audio_hal::playback::testing::warn_of_early_end(&playback, "veio curta");
         engine
     }
 
@@ -3101,10 +3100,14 @@ mod tests {
     /// desconhecido, e quem o esperasse levaria 1 s.
     #[test]
     fn a_pausa_acaba_assim_que_o_device_toca_tudo() {
-        let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Playing);
-        let playback = engine.lock().playback.clone().expect("playback de teste");
+        let client = float_delivery_for(&AudioStreamBasicDescription {
+            mChannelsPerFrame: 2,
+            ..AudioStreamBasicDescription::default()
+        });
+        let status = Arc::new(SharedStatus::new());
+        let (playback, _writer, mut reader) = Playback::new(1 << 10, &client, false, 0, status);
         playback.begin_pause();
-        audio_hal::playback::testing::request_block(&playback, &mut [0u8; 64]);
+        audio_hal::playback::testing::request_block(&mut reader, &mut [0u8; 64]);
 
         let started = Instant::now();
         wait_for_drain(&playback, 0.0);
@@ -3689,16 +3692,7 @@ mod tests {
         // deixando `inner.hogged`/`playback`/`producer` retidos, que é o estado que expõe o
         // bug: um segundo `play()` aqui criava um `HoggedDevice` novo sobre o antigo ainda
         // vivo.
-        {
-            let inner = engine.lock();
-            inner
-                .playback
-                .as_ref()
-                .expect("deveria ter playback depois de tocar")
-                .finished
-                .store(true, std::sync::atomic::Ordering::Release);
-        }
-        engine.poll_finished();
+        engine.force_finished_for_test();
         assert_eq!(engine.state(), PlayerState::Finished);
 
         engine
@@ -3779,16 +3773,7 @@ mod tests {
 
         // Força o fim da faixa do jeito que o IOProc real marcaria — mesma técnica do teste
         // `tocar_de_novo_apos_o_fim_nao_duplica_a_posse_do_device` logo acima.
-        {
-            let inner = engine.lock();
-            inner
-                .playback
-                .as_ref()
-                .expect("deveria ter playback depois de tocar")
-                .finished
-                .store(true, std::sync::atomic::Ordering::Release);
-        }
-        engine.poll_finished();
+        engine.force_finished_for_test();
         assert_eq!(engine.state(), PlayerState::Finished);
 
         engine
@@ -3978,14 +3963,15 @@ mod tuning_tests {
             let mut source = AudioSource::open(&path).expect("abrir");
             source.set_client_format(&client).expect("formato");
             let status = Arc::new(SharedStatus::new());
-            let playback = Playback::new(1 << 20, &client, false, 0, Arc::clone(&status));
+            let (playback, mut writer, _reader) =
+                Playback::new(1 << 20, &client, false, 0, Arc::clone(&status));
             let running = AtomicBool::new(false);
 
-            let produced = produce_tuned(&mut source, &playback, &running, &status, production);
+            let produced = produce_tuned(&mut source, &mut writer, &running, &status, production);
 
             let error = produced.expect_err("deveria parar com o motivo");
             assert!(error.contains(reason), "{error}");
-            assert_eq!(playback.ring.available_to_read(), 0, "{reason}");
+            assert_eq!(playback.ring().available_to_read(), 0, "{reason}");
         }
     }
 

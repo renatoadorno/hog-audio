@@ -17,7 +17,6 @@ use audio_hal::ffi::{
     kAudioFormatFlagIsNonMixable,
 };
 use audio_hal::interrupt::{self, interrupted};
-use audio_hal::ring::aligned_read_size;
 
 const DUMP_BLOCK_FRAMES: usize = 512;
 
@@ -582,7 +581,7 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
     // O dump adquire o device e aplica o volume de verdade, igual à reprodução: omitir o relato
     // esconderia algo que de fato aconteceu no hardware.
     let started = engine.start_offline();
-    let Some(((playback, client), _)) = report_start(engine, options, started) else {
+    let Some(((mut reader, client), _)) = report_start(engine, options, started) else {
         return 1;
     };
 
@@ -601,13 +600,8 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
 
     loop {
         // Antes de ler o ring, como no `io_proc`: depois, o último bloco poderia se perder.
-        let producer_done = playback.producer_is_done();
-        let take = aligned_read_size(
-            block_bytes,
-            playback.ring.available_to_read(),
-            playback.bytes_per_frame,
-        );
-        let got = playback.ring.read(&mut block[..take]);
+        let producer_done = reader.playback().producer_is_done();
+        let got = reader.read(&mut block);
         if got > 0 {
             if let Err(error) = file.write_all(&block[..got]) {
                 eprintln!("erro: falha ao gravar o dump: {error}");
@@ -633,7 +627,7 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
 
     println!("dump     : {frames_written} frames em {path}");
     // Interrompido, o dump é parcial de qualquer jeito, e a produtora pode ter lido adiante dele.
-    let early_end = playback.early_end.get().filter(|_| !interrupted());
+    let early_end = reader.playback().early_end().filter(|_| !interrupted());
     if let Some(problem) = early_end {
         eprintln!("erro: {problem}");
     }
@@ -644,7 +638,7 @@ fn run_dump(engine: &Engine, path: &str, options: &Options) -> i32 {
     }
     // O dump interrompido sai com 0: quem o pediu ficou com o que já estava gravado.
     exit_code(Ending {
-        early_end: early_end.map(String::as_str),
+        early_end,
         ..Ending::default()
     })
 }

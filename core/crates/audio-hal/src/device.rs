@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::device_watch::{WatchState, Watched};
-use crate::playback::{Playback, io_proc};
+use crate::playback::{Playback, PlaybackReader, io_proc};
 use audio_domain::recovery::{Baseline, PhysicalFormat, SharedBaseline};
 
 mod acquisition;
@@ -348,12 +348,13 @@ impl HoggedDevice {
         self.virtual_format_locked
     }
 
-    /// Registra o callback, que passa a ler de `playback`, e abre o fluxo. Só uma vez: um segundo registro
+    /// Registra o callback, que passa a ser quem lê a música, e abre o fluxo. Só uma vez: um segundo registro
     /// soltaria o `Playback` do primeiro, com o callback dele ainda vivo. Para religar, `resume`.
-    pub fn start(&mut self, playback: Arc<Playback>) -> Result<(), String> {
+    pub fn start(&mut self, reader: PlaybackReader) -> Result<(), String> {
         if self.proc_id.is_some() {
             return Err("este device já tem um callback registrado".to_string());
         }
+        let playback = reader.into_callback();
         let context = Arc::as_ptr(&playback) as *mut std::ffi::c_void;
         let mut proc_id: AudioDeviceIOProcID = None;
         // SAFETY: `context` aponta para o `Playback` deste `Arc`, que `self.playback` guarda até o

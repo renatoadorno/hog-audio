@@ -337,17 +337,17 @@ fn quando_a_produtora_acaba_o_aviso_ja_existe() {
     for round in 0..ROUNDS {
         let rig = Rig::with(Device::headphones());
         rig.engine.load(track.path()).expect("deveria carregar");
-        let (playback, _) = rig.engine.start_offline().expect("deveria partir");
-        assert!(!playback.producer_is_done(), "acabou já");
+        let (mut reader, _) = rig.engine.start_offline().expect("deveria partir");
+        assert!(!reader.playback().producer_is_done(), "acabou já");
 
         let mut discarded = vec![0; 1 << 16];
         let started = Instant::now();
-        while !playback.producer_is_done() {
+        while !reader.playback().producer_is_done() {
             assert!(started.elapsed() < PATIENCE, "a produtora não acabou");
-            playback.ring.read(&mut discarded);
+            reader.read(&mut discarded);
         }
 
-        assert!(playback.early_end.get().is_some(), "rodada {round}");
+        assert!(reader.playback().early_end().is_some(), "rodada {round}");
     }
 }
 
