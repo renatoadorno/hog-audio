@@ -11,7 +11,7 @@ O core é um workspace, com um crate por pasta em `crates/`. As dependências v�
   a palavra noutro módulo de qualquer crate.
 - **O que o Swift enxerga:** no `audio-ffi`, em `api`. O enum do domínio é descrito de novo em `remote`, que o exporta
   pelo uniffi, e a documentação dali é a que o Swift recebe.
-- **A CLI:** no `audio-cli`, que usa o `Engine` direto, sem passar pela API.
+- **A CLI:** no `lib.rs` do `audio-cli`, que usa o `Engine` direto, sem passar pela API.
 - **Efeito no hardware ou em arquivo:** em `device` e `source`, no `audio-hal`, que só aplicam a regra.
 - **Comando do player, fila e thread:** no `audio-engine`, que proíbe `unsafe`. O que pede `unsafe` vira função segura
   no `audio-hal`, com a garantia no tipo e não num comentário.
