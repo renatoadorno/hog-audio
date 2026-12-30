@@ -98,7 +98,7 @@ pub struct Playing {
 }
 
 /// O que o player pode dizer do som. Só `judge` decide qual é.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     BitPerfect,
     Altered {
@@ -111,7 +111,7 @@ pub enum Verdict {
 }
 
 /// Por que não é bit-perfect.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Alteration {
     LossyTrack,
     Tuned,
@@ -126,7 +126,7 @@ pub enum Alteration {
 }
 
 /// Por que não dá para afirmar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Doubt {
     DeviceUnconfirmed,
     UnrecognizedOutput,

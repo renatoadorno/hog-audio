@@ -26,6 +26,7 @@ pub mod output_mode;
 pub mod playback;
 pub mod queue;
 pub mod recovery;
+mod remote;
 pub mod requested_volume;
 pub mod ring;
 pub mod source;
