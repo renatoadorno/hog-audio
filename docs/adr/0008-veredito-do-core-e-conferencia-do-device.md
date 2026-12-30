@@ -113,10 +113,12 @@ O que a negociação escolhe, a conferência aceita, num device que obedece.
 O DAC sem volume é o que o veredito mais aprova, e um toque no slider não pode impedi-lo de tocar.
 
 - **O pedido do slider que o device recusou não é guardado.** Vale o anterior.
-- **Na partida, o pedido do slider é descartado** se o device não tem volume que o player ajuste.
+- **Na partida, o pedido do slider é descartado** se o device não tem volume que o player ajuste, e a tela avisa.
+- **O device que sumiu não descarta nada.** Ele também não responde se tem volume. O pedido só é esquecido quando
+  uma faixa toca sem ele: sem isso, ela sairia mais alta quando o device voltasse.
 - **O `--volume` da CLI continua sendo garantia:** se o device não o cumpre, a faixa não toca.
-- **O que o slider pediu durante uma suspeita que não se confirmou também é descartado.** A tela volta ao volume
-  do device.
+- **O que o slider pediu durante uma suspeita também é descartado,** se o device continua com o player. A tela
+  volta ao volume dele.
 
 ### A tela
 
@@ -173,6 +175,10 @@ provaria. Num DAC externo, o que ele faz depois de receber as amostras também n
   misturável é a que mais depende disso: se um device fugir dela, a faixa é recusada à toa, e não alterada.
 - **O DAC não misturável que mantém o callback em float32** custa 250 ms por partida, e o que passa desse prazo
   para mudar pode ser recusado.
+- **O callback que assenta depois do físico num formato misturável** não é esperado. No exclusivo a faixa pode ser
+  recusada; no compartilhado, que não confere, o som sairia noutra velocidade. Nenhum device assim foi visto.
+- **Uma leitura de volume, mudo ou balanço que falha no meio da faixa** deixa a resposta em "volume ilegível" até a
+  próxima partida.
 - **O formato do callback que muda com a faixa tocando ou pausada** não é visto: o player acompanha o rate e o
   formato físico. O som sairia como ruído. Com o device tomado, nenhum outro app deveria conseguir trocá-lo.
 - **A latência é lida antes da conferência.** Se ela mudar num device que demorou a assentar, a conta do fim da

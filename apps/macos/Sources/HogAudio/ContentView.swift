@@ -376,7 +376,7 @@ private struct VolumeControl: View {
                 ), in: 0...1, onEditingChanged: model.setVolumeEditing
             )
             .disabled(!model.hasVolume)
-            .help(model.hasVolume ? "" : "Este device não tem volume")
+            .help(model.volumeHelp)
             Text(model.volumeText)
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .foregroundStyle(.secondary)

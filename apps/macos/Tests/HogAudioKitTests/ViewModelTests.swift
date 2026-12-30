@@ -96,9 +96,9 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     /// Espera o comando chegar ao portão. `false` se ele não chegou: sem prazo, um comando que nunca corre
     /// travaria o gate em vez de reprovar.
     func holdsTheCommand() async -> Bool {
-        let limite = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(10)
         while !lock.withLock({ holdingCommand }) {
-            guard ContinuousClock.now < limite else { return false }
+            guard ContinuousClock.now < deadline else { return false }
             try? await Task.sleep(for: .milliseconds(1))
         }
         return true
@@ -728,6 +728,7 @@ private func playingWithVolume(_ volume: Float?) -> (PlayerViewModel, FakePlayer
     model.refresh()
     #expect(!model.hasVolume)
     #expect(model.volumeText == "—")
+    #expect(model.volumeHelp == "O player não ajusta o volume deste device")
 
     // Na troca de faixa o core solta o device por um instante, e o slider não pode piscar.
     let gate = DispatchSemaphore(value: 0)

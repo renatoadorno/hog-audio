@@ -25,9 +25,11 @@ public final class PlayerViewModel {
     /// Separado de `display` porque muda a cada tique enquanto toca.
     public private(set) var clock: ClockState
     public var volume: Double = 0.5
-    /// `false` com um device em uso que não tem volume, como alguns DACs: não há o que o slider mova.
+    /// `false` com um device em uso cujo volume o player não lê, como o DAC que não tem nenhum: não há o que o
+    /// slider mova.
     public private(set) var hasVolume = true
     public var volumeText: String { hasVolume ? "\(Int(volume * 100))%" : "—" }
+    public var volumeHelp: String { hasVolume ? "" : "O player não ajusta o volume deste device" }
     public private(set) var muted = false
     public private(set) var errorMessage: String?
     public private(set) var queue: [QueueItem] = []

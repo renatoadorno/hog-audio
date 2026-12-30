@@ -100,7 +100,7 @@ pub fn parse_volume(text: &str) -> VolumeRequest {
         if decibels > 0.0 {
             return VolumeRequest::invalid(
                 VolumeUnit::Decibels,
-                "acima de 0 dB o volume é ganho, e o player não o pede ao device".to_string(),
+                "em decibéis, o volume vai até 0 dB: acima disso é ganho".to_string(),
             );
         }
         return VolumeRequest::ok(VolumeUnit::Decibels, decibels);

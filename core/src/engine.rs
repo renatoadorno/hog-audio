@@ -1005,7 +1005,8 @@ impl Engine {
         let Some(path) = self.status.sound_path() else {
             return;
         };
-        // O volume que o player não vê na partida ele não passa a ver no meio da faixa.
+        // O volume que o player não vê na partida ele não passa a ver no meio da faixa. O que falhou no meio
+        // também espera a próxima: o motivo pode ficar velho, mas nunca afirma demais.
         if path.volume == VolumeLevel::Unreadable {
             return;
         }
@@ -1493,7 +1494,7 @@ impl Engine {
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "o rate que o device publica é positivo e cabe de sobra num `usize`"
+            reason = "o rate, da faixa ou do device, é positivo e cabe de sobra num `usize`"
         )]
         let ring_bytes = client.mSampleRate as usize * client.mBytesPerFrame as usize * 2;
         self.status
@@ -2126,8 +2127,8 @@ fn publish_clips(status: &SharedStatus, production: &TunedProduction, published:
 
 /// O formato em que o decodificador entrega: o do callback, intercalado, no rate da faixa. Um device pode
 /// dizer 96000,000001 Hz, e com esse rate o decodificador reamostraria a faixa inteira. Se a diferença não
-/// for só ruído, o rate fica o do device, e quem julga é a conferência. A marca de não misturável fica de
-/// fora: ela só vale para falar com o HAL.
+/// for só ruído, o rate fica o do device, e no exclusivo quem julga é a conferência. A marca de não misturável
+/// fica de fora: ela só vale para falar com o HAL.
 pub(crate) fn client_format_for(
     stream: &AudioStreamBasicDescription,
     file_rate: f64,
