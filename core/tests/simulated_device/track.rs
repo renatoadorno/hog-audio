@@ -51,6 +51,14 @@ impl Spec {
             frames: rate * tenths / 10 + 37,
         }
     }
+
+    /// O mesmo com as amostras em float de 32 bits, para `Track::float_noise`.
+    pub(crate) fn float32(rate: u32, tenths: u32) -> Self {
+        Self {
+            bits: 32,
+            ..Self::stereo24(rate, tenths)
+        }
+    }
 }
 
 /// Uma faixa no disco e as amostras dela. O arquivo some junto com ela.
@@ -79,13 +87,10 @@ impl Track {
         Self::with_samples(spec, samples)
     }
 
-    /// Estéreo em float32, com o que um inteiro não guarda: picos acima de 0 dB, o zero negativo e valores
-    /// menores que o último bit de 24. O ruído vai até o dobro do fundo de escala.
-    pub(crate) fn float_noise(rate: u32, tenths: u32) -> Self {
-        let spec = Spec {
-            bits: 32,
-            ..Spec::stereo24(rate, tenths)
-        };
+    /// Em float32, com o que um inteiro não guarda: picos acima de 0 dB, o zero negativo e valores menores que
+    /// o último bit de 24. O ruído vai até o dobro do fundo de escala.
+    pub(crate) fn float_noise(spec: Spec) -> Self {
+        assert_eq!(spec.bits, 32, "o float daqui é de 32 bits");
         let count = spec.frames as usize * usize::from(spec.channels);
         let mut samples = vec![1.0, -1.0, 1.5, -8.0, -0.0, 1e-9, f32::MIN_POSITIVE, 1e-40];
         let mut state = next_number() | 1;
@@ -197,7 +202,13 @@ impl Track {
             Samples::Integer(samples) => samples,
             Samples::Float32(samples) => {
                 assert_eq!(sample, Sample::Float32, "só o float32 o guarda exato");
-                return float_bytes(samples);
+                let mut out = Vec::with_capacity(samples.len() * copies * 4);
+                for value in samples {
+                    for _ in 0..copies {
+                        out.extend(value.to_le_bytes());
+                    }
+                }
+                return out;
             }
         };
         let mut out = Vec::with_capacity(samples.len() * copies * 4);

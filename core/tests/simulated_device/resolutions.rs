@@ -13,8 +13,11 @@ fn dac_with(samples: &[Sample]) -> Device {
         .with_callback_format(CallbackFormat::SameAsPhysical)
 }
 
-fn float_arrives_whole(device: Device, track: &Track) {
+fn float_arrives_whole(device: Device, mode: OutputMode, track: &Track) {
     let rig = Rig::with(device);
+    rig.engine
+        .set_output_mode(mode)
+        .expect("parado, a troca só escolhe");
 
     rig.play(track);
     assert_eq!(hal::settings().physical, Sample::Float32);
@@ -27,26 +30,48 @@ fn float_arrives_whole(device: Device, track: &Track) {
 #[test]
 fn todo_float32_chega_ao_float32_sem_mudar_nenhum_bit() {
     for rate in [44_100, 96_000] {
-        let wav = Track::float_noise(rate, 5);
+        let wav = Track::float_noise(Spec::float32(rate, 5));
         let aiff = wav.stored_as(Container::Float32Aifc);
         let caf = wav.stored_as(Container::Float32Caf);
         for track in [&wav, &aiff, &caf] {
             eprintln!("{}", track.file_name());
-            float_arrives_whole(Device::headphones(), track);
+            float_arrives_whole(Device::headphones(), OutputMode::Exclusive, track);
         }
+    }
+}
+
+#[test]
+fn no_compartilhado_o_float32_tambem_chega_sem_mudar_nenhum_bit() {
+    for rate in [44_100, 96_000] {
+        let track = Track::float_noise(Spec::float32(rate, 5));
+        float_arrives_whole(Device::headphones(), OutputMode::Shared, &track);
+    }
+}
+
+/// Como o mono de inteiros, ele sai igual nos dois canais.
+#[test]
+fn o_float32_mono_chega_sem_mudar_nenhum_bit() {
+    let spec = Spec {
+        channels: 1,
+        ..Spec::float32(96_000, 5)
+    };
+    let track = Track::float_noise(spec);
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        float_arrives_whole(Device::headphones(), mode, &track);
     }
 }
 
 /// O inteiro de 32 bits tem a mesma largura e viria antes na escolha, mas arredonda e corta o float.
 #[test]
 fn o_dac_com_inteiro_e_float_toca_o_float32_em_float() {
-    let track = Track::float_noise(96_000, 5);
-    float_arrives_whole(dac_with(&[Sample::Int32, Sample::Float32]), &track);
+    let track = Track::float_noise(Spec::float32(96_000, 5));
+    let dac = dac_with(&[Sample::Int32, Sample::Float32]);
+    float_arrives_whole(dac, OutputMode::Exclusive, &track);
 }
 
 #[test]
 fn float32_em_dac_inteiro_e_recusado_nos_dois_modos() {
-    let track = Track::float_noise(96_000, 2);
+    let track = Track::float_noise(Spec::float32(96_000, 2));
     for sample in [Sample::Int24, Sample::Int32] {
         for mode in [OutputMode::Exclusive, OutputMode::Shared] {
             let rig = Rig::with(dac_with(&[sample]));
@@ -70,7 +95,7 @@ fn float32_em_dac_inteiro_e_recusado_nos_dois_modos() {
 
 #[test]
 fn float_de_64_bits_continua_recusado() {
-    let track = Track::float_noise(96_000, 2).stored_as(Container::Float64Wav);
+    let track = Track::float_noise(Spec::float32(96_000, 2)).stored_as(Container::Float64Wav);
     for device in [
         Device::headphones(),
         dac_with(&[Sample::Int32, Sample::Float32]),
