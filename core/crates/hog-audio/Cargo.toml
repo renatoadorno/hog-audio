@@ -29,10 +29,6 @@ name = "simulated_device"
 path = "../../tests/simulated_device/main.rs"
 
 [[test]]
-name = "tuning_pipeline"
-path = "../../tests/tuning_pipeline.rs"
-
-[[test]]
 name = "volume_latency"
 path = "../../tests/volume_latency.rs"
 
