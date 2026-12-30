@@ -1,9 +1,13 @@
-# Uma falha não esconde as outras.
+# Uma falha não esconde as outras, e um teste que trava reprova em 60 s, em vez de prender o gate. O mais lento leva
+# uns 2 s.
 [profile.default]
 fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 2 }
 
 # Os testes de hardware tomam o device de saída de verdade. Em paralelo eles disputam o mesmo
-# device e reprovam sem que haja defeito, então rodam em série.
+# device e reprovam sem que haja defeito, então rodam em série. Sem limite de tempo: encerrar um teste no meio
+# deixaria o device do usuário noutro rate.
 [profile.hardware]
 inherits = "default"
 test-threads = 1
+slow-timeout = "60s"
