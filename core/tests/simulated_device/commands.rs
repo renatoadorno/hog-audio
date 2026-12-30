@@ -254,6 +254,23 @@ fn mudar_o_volume_mexe_no_device_e_nao_nas_amostras() {
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
 }
 
+/// A CLI imprime o relatório depois da partida, com o device já noutro rate e noutro volume.
+#[test]
+fn o_relatorio_diz_o_rate_e_o_volume_que_o_device_tem_agora() {
+    let track = Track::noise(Spec::stereo24(96_000, 2));
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+    let now = || {
+        let report = rig.engine.device_report().expect("a faixa está carregada");
+        (report.nominal_rate, report.volume)
+    };
+
+    rig.engine.load(track.path()).expect("deveria carregar");
+    assert_eq!(now(), (44_100.0, 0.9));
+
+    rig.engine.play().expect("deveria tocar");
+    assert_eq!(now(), (96_000.0, 0.5), "o teto baixou a 50%");
+}
+
 /// O formato em que o DAC já está, para ele servir nos dois modos.
 fn track_44_16() -> Track {
     Track::noise(Spec {

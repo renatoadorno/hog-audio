@@ -465,11 +465,14 @@ impl Engine {
             mSampleRate: decision.sample_rate,
             ..*device.physical_formats.get(chosen)?
         };
+        // Lidos agora: a consulta da carga é de antes de a partida mexer no device.
+        let signals = self.probe.signals(device.id, device.stream_id);
+        let (volume, _) = self.probe.volume(device.id);
         Some(DeviceReport {
-            nominal_rate: device.nominal_rate,
+            nominal_rate: signals.nominal_rate.unwrap_or(device.nominal_rate),
             supported_rates: device.caps.rates.clone(),
             physical_formats: device.physical_formats.clone(),
-            volume: device.volume,
+            volume: volume.unwrap_or(-1.0),
             negotiated,
             duplicate_mono_to_stereo: decision.duplicate_mono_to_stereo,
         })
