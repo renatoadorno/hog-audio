@@ -25,7 +25,8 @@ pub struct Snapshot {
     pub queue_version: u64,
     /// O device parece perdido: a interface chama `recover` para confirmar e parar.
     pub device_suspect: bool,
-    /// Avança a cada problema novo; o texto vem de `last_problem`.
+    /// Avança a cada aviso publicado, até no repetido: o da faixa que acabou antes da hora sai de novo
+    /// depois que a próxima começa. O texto vem de `last_problem`.
     pub problem_seq: u64,
     /// O modo escolhido, que o botão mostra.
     pub output_mode: OutputMode,

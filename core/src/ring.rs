@@ -113,10 +113,10 @@ impl RingBuffer {
         let offset = r & (self.capacity - 1);
         let until_edge = n.min(self.capacity - offset);
         let (until_end, from_start) = dst[..n].split_at_mut(until_edge);
-        // SAFETY: as duas cópias cabem no buffer pelo mesmo motivo de `write`. Só o consumidor chama
-        // `read`, e esses bytes já foram publicados pelo produtor, que não os sobrescreve enquanto
-        // `read_index` não avançar. `dst` não se sobrepõe a eles, porque o ring nunca empresta a
-        // própria memória.
+        // SAFETY: as duas cópias cabem no buffer, porque a primeira para na borda e a segunda leva o
+        // resto de `n`, que não passa do que o produtor publicou, nunca mais que a capacidade. Só o
+        // consumidor chama `read`, e o produtor não sobrescreve esses bytes enquanto `read_index` não
+        // avançar. `dst` não se sobrepõe a eles, porque o ring nunca empresta a própria memória.
         unsafe {
             std::ptr::copy_nonoverlapping(
                 self.byte(offset),
