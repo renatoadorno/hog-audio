@@ -595,7 +595,7 @@ mod tests {
                     check(&path);
                     continue;
                 }
-                if path.ends_with("src/bit_perfect.rs") {
+                if path.ends_with("audio-domain/src/bit_perfect.rs") {
                     continue;
                 }
                 let source = std::fs::read_to_string(&path).expect("o arquivo do código");
@@ -614,7 +614,7 @@ mod tests {
             folders.push(entry.expect("o crate").path().join("src"));
         }
         folders.retain(|folder| folder.is_dir());
-        assert!(!folders.is_empty(), "nenhum código para conferir");
+        assert!(folders.len() > 1, "só achei este crate: {folders:?}");
         for folder in &folders {
             check(folder);
         }
