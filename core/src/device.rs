@@ -1341,6 +1341,9 @@ mod tests {
     /// Só lê: a primeira leitura nunca vale sozinha, porque a saída pode estar mudando.
     #[test]
     fn a_saida_padrao_so_vale_na_segunda_leitura_igual() {
+        // A primeira consulta de um processo abre a conversa com o Core Audio: 75 ms com o Mac parado, e
+        // mais que o prazo inteiro com ele ocupado. O player só chega aqui com ela já aberta.
+        default_output_id().expect("o Mac tem uma saída padrão");
         let inicio = Instant::now();
 
         let assentada = settled_default_output(None);
