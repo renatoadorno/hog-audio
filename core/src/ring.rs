@@ -357,13 +357,15 @@ mod tests {
     // Produtor e consumidor em threads separadas: a sequência lida tem de sair intacta e na
     // ordem, que é a única garantia da qual o IOProc depende.
     //
+    // Fora do Miri, este teste prova a conta dos índices com as duas threads correndo, e não as barreiras.
+    // Sem o `Release` de `write` ele reprova só às vezes, conforme a carga do Mac: 1 de 40 execuções numa
+    // medição, 25 de 40 noutra. Sem qualquer uma das outras três ele passou, no M4 Pro. Quem prova as
+    // quatro é o Miri, em `mise run //core:miri`.
+    //
     // As duas threads só copiam, e a conferência fica para o fim: quem lê precisa estar esperando
-    // quando o índice é publicado. Blocos pequenos dão muitas publicações, e cada tamanho aqui
-    // reprovou o ring com `Relaxed` no lugar do `Release` de `write`. Sem qualquer uma das outras três
-    // barreiras ele passou, no M4 Pro: quem as prova é o Miri, em `mise run //core:miri`.
+    // quando o índice é publicado. Blocos pequenos dão muitas publicações.
     #[test]
     fn produtor_e_consumidor_concorrentes_preservam_a_sequencia() {
-        // Com 25 rodadas, 5 de 100 execuções aprovavam o ring sem a barreira; com 60, nenhuma.
         const ROUNDS: usize = if cfg!(miri) { 1 } else { 60 };
         // O Miri interpreta cada instrução, e 1 MiB não termina em minutos. O que ele precisa ver é o
         // ring dando a volta, que é quando a produtora escreve onde o consumidor já leu.
