@@ -39,8 +39,7 @@ impl VolumeLevel {
     /// decide: no arrasto do slider, cada leitura do device conta.
     pub fn at(scalar: f32, muted: bool, balance: impl FnOnce() -> Option<f32>) -> Self {
         const CENTER: f32 = 0.5;
-        let full = scalar >= 1.0 && !muted;
-        if !full {
+        if !is_full(scalar) || muted {
             return VolumeLevel::BelowFull;
         }
         let Some(balance) = balance() else {
@@ -52,6 +51,11 @@ impl VolumeLevel {
             VolumeLevel::Unbalanced
         }
     }
+}
+
+/// 100% é exatamente 100%: em 99,8% o macOS já multiplica as amostras (ADR 0008).
+pub fn is_full(scalar: f32) -> bool {
+    scalar >= 1.0
 }
 
 /// O caminho da faixa que está no device.

@@ -14,7 +14,7 @@ use crate::tuning::design::{DEFAULT_TAPS, design};
 use crate::tuning::process::Processor;
 use crate::tuning::quantize::{OutputFormat, Quantizer};
 
-use crate::bit_perfect::{SoundPath, VolumeLevel};
+use crate::bit_perfect::{SoundPath, VolumeLevel, is_full};
 use crate::device::{
     HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_unseen_volume, has_volume_control,
     live_balance, live_signals, process_name, query_default_output_device,
@@ -908,11 +908,11 @@ impl Engine {
         let Some(scalar) = scalar else {
             return;
         };
-        if self
-            .status
-            .volume()
-            .is_some_and(|known| (known - scalar).abs() < VOLUME_TOLERANCE)
-        {
+        // Passar dos 100%, para um lado ou para o outro, sempre conta: a tela mostra o volume ao lado do
+        // veredito, que não tem tolerância.
+        if self.status.volume().is_some_and(|known| {
+            (known - scalar).abs() < VOLUME_TOLERANCE && is_full(known) == is_full(scalar)
+        }) {
             return;
         }
         // No compartilhado o volume é o do sistema: mudado por fora, a tela só acompanha.

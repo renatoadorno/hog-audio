@@ -281,6 +281,25 @@ fn o_volume_mexido_por_fora_muda_o_veredito_no_proximo_poll() {
     }
 }
 
+/// O slider mostra o volume que o core publica: em 100% com o device em 99,8%, ele negaria o motivo que a
+/// linha técnica dá.
+#[test]
+fn o_volume_que_a_tela_le_acompanha_a_passagem_pelos_100_por_cento() {
+    let rig = without_ceiling(at_full_volume(Device::headphones()));
+    rig.play(&short_track());
+    assert_eq!(next_poll(&rig), BitPerfect);
+
+    for (volume, expected) in [
+        (0.998, VOLUME_OF_HEADPHONES),
+        (1.0, BitPerfect),
+        (0.998, VOLUME_OF_HEADPHONES),
+    ] {
+        hal::turn_volume(volume, false);
+        assert_eq!(next_poll(&rig), expected);
+        assert_eq!(rig.engine.status().volume(), Some(volume));
+    }
+}
+
 /// O fone do Mac tem um balanço à parte, e em 100% ele abaixa só um dos lados.
 #[test]
 fn o_balanco_fora_do_centro_nao_se_afirma() {
