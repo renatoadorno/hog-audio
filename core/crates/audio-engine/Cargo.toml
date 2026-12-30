@@ -10,7 +10,11 @@ publish.workspace = true
 testing = ["audio-hal/testing"]
 
 [dependencies]
+audio-domain = { path = "../audio-domain" }
 audio-hal = { path = "../audio-hal" }
+
+[dev-dependencies]
+audio-hal = { path = "../audio-hal", features = ["testing"] }
 
 [lints]
 workspace = true
