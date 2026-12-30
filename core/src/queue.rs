@@ -24,6 +24,14 @@ impl TrackFailure {
         }
     }
 
+    /// Se o auto-avanço pula a faixa com esta marca.
+    pub(crate) fn is_skipped(&self) -> bool {
+        match self {
+            TrackFailure::Unplayable(_) => true,
+            TrackFailure::EndedEarly(_) => false,
+        }
+    }
+
     /// Se a marca ainda vale para a faixa que acabou de partir do frame `from_frame`. Partindo do meio, a
     /// que acabou antes da hora ainda não provou que toca inteira.
     pub(crate) fn outlives_a_start_from(&self, from_frame: u64) -> bool {
@@ -94,8 +102,9 @@ pub fn on_finished(current: Option<usize>, len: usize) -> Option<QueueAction> {
     })
 }
 
-pub fn next_playable(from: usize, failed: &[bool], len: usize) -> Option<usize> {
-    (from..len).find(|&index| !failed.get(index).copied().unwrap_or(false))
+/// `unplayable` diz, por posição da fila, qual faixa se pula.
+pub fn next_playable(from: usize, unplayable: &[bool], len: usize) -> Option<usize> {
+    (from..len).find(|&index| !unplayable.get(index).copied().unwrap_or(false))
 }
 
 pub fn after_removal(
@@ -152,11 +161,28 @@ mod tests {
     }
 
     #[test]
+    fn so_a_faixa_que_nao_toca_e_pulada() {
+        assert!(TrackFailure::Unplayable("não abre".to_string()).is_skipped());
+        assert!(!TrackFailure::EndedEarly("veio curta".to_string()).is_skipped());
+    }
+
+    #[test]
+    fn partir_do_meio_nao_prova_que_a_faixa_curta_toca_inteira() {
+        let unplayable = TrackFailure::Unplayable("não abre".to_string());
+        assert!(!unplayable.outlives_a_start_from(0));
+        assert!(!unplayable.outlives_a_start_from(1));
+
+        let short = TrackFailure::EndedEarly("veio curta".to_string());
+        assert!(!short.outlives_a_start_from(0));
+        assert!(short.outlives_a_start_from(1));
+    }
+
+    #[test]
     fn next_playable_pula_falhas_consecutivas() {
-        let failed = [false, true, true, false];
-        assert_eq!(next_playable(0, &failed, 4), Some(0));
-        assert_eq!(next_playable(1, &failed, 4), Some(3));
-        assert_eq!(next_playable(4, &failed, 4), None);
+        let unplayable = [false, true, true, false];
+        assert_eq!(next_playable(0, &unplayable, 4), Some(0));
+        assert_eq!(next_playable(1, &unplayable, 4), Some(3));
+        assert_eq!(next_playable(4, &unplayable, 4), None);
         assert_eq!(next_playable(0, &[true, true], 2), None);
         assert_eq!(next_playable(0, &[], 0), None);
     }

@@ -574,12 +574,9 @@ impl Engine {
         let Some(entry) = inner.queue.get_mut(index) else {
             return;
         };
-        match entry.failure {
-            Some(TrackFailure::Unplayable(_)) => {
-                entry.failure = None;
-                self.status.bump_queue_version();
-            }
-            Some(TrackFailure::EndedEarly(_)) | None => {}
+        if entry.failure.as_ref().is_some_and(TrackFailure::is_skipped) {
+            entry.failure = None;
+            self.status.bump_queue_version();
         }
     }
 
@@ -587,10 +584,7 @@ impl Engine {
     pub(crate) fn unplayable_tracks(&self) -> Vec<bool> {
         let mut unplayable = Vec::new();
         for entry in &self.lock().queue {
-            unplayable.push(match entry.failure {
-                Some(TrackFailure::Unplayable(_)) => true,
-                Some(TrackFailure::EndedEarly(_)) | None => false,
-            });
+            unplayable.push(entry.failure.as_ref().is_some_and(TrackFailure::is_skipped));
         }
         unplayable
     }
