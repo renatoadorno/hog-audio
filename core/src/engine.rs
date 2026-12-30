@@ -865,12 +865,12 @@ impl Engine {
     /// esquece a negociação e volta a Loaded com a faixa. A negociação sai junto porque só um
     /// Play explícito pode escolher outro device.
     fn release_lost_device(&self, inner: &mut EngineInner) {
-        // Sem adotar o volume: o que o device tem agora pode ser o de quem tomou o hog.
+        // Se só o formato mudou, o volume do device ainda é o do ouvinte. O de quem tomou o hog, `may_adopt` recusa.
         #[expect(
             clippy::let_underscore_must_use,
             reason = "o device já se perdeu, e o aviso da perda é o que chega à tela"
         )]
-        let _ = self.release_device(inner, false);
+        let _ = self.release_device(inner, true);
         inner.device = None;
         inner.decision = None;
         inner.client = None;
@@ -1793,8 +1793,8 @@ impl Engine {
         released.and(returned)
     }
 
-    /// `adopt_volume` falso quando o volume do device não deve virar o pedido da próxima faixa: o
-    /// device se perdeu, ou quem solta é a troca de modo ou o compartilhado (`release_at_position`).
+    /// `adopt_volume` falso quando o volume do device não deve virar o pedido da próxima faixa: quem
+    /// solta é a troca de modo ou o compartilhado (`release_at_position`).
     fn release_device(&self, inner: &mut EngineInner, adopt_volume: bool) -> Result<(), String> {
         self.status.set_sound_path(None);
         if let Some(hogged) = inner.hogged.as_mut() {

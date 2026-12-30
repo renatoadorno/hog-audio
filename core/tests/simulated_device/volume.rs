@@ -770,6 +770,26 @@ fn o_volume_de_quem_tomou_o_device_nao_vira_pedido() {
     }
 }
 
+/// O ouvinte baixou o volume pelo teclado, e outro app trocou o rate antes de o player olhar de novo. O player para, e
+/// a faixa não pode recomeçar nos 50% do teto.
+#[test]
+fn o_volume_baixado_por_fora_nao_se_perde_se_o_formato_mudar_junto() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+    rig.play(&track);
+    assert_eq!(hal::settings().volume, Some(0.5), "o teto");
+    hal::turn_volume(0.1, false);
+    hal::change_rate_by_other_app(48_000.0);
+    rig.engine.status().set_device_suspect(true);
+
+    assert!(rig.engine.recover().is_some(), "o formato mudou");
+    assert_eq!(rig.engine.status().volume(), Some(0.1));
+    rig.engine.play().expect("deveria recomeçar");
+
+    assert_eq!(hal::settings().volume, Some(0.1));
+    assert_eq!(rig.engine.status().volume(), Some(0.1));
+}
+
 #[test]
 fn a_troca_de_modo_nao_leva_o_volume_de_quem_tomou_o_device() {
     let track = track_44_16();
