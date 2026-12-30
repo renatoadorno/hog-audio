@@ -5,6 +5,7 @@
 //! o `io_proc`. Nada aqui toma um device nem faz som: `isolation` aborta o executável se ele puder.
 
 mod acquisition;
+mod assumed;
 mod commands;
 mod device;
 mod devices;

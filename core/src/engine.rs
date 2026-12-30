@@ -1415,8 +1415,14 @@ impl Engine {
         }
         self.timings.record(Phase::Prefill, prefilling);
 
+        // A conferência do device vem por último: nada mais o configura, e só o start falta para sair som.
+        // No compartilhado quem converte é o macOS, e a tela não promete bit-perfect (ADR 0005).
         let confirming_volume = Instant::now();
-        let outcome = match finish_apply_volume(&hogged, volume_start) {
+        let confirmed = finish_apply_volume(&hogged, volume_start).and_then(|outcome| match mode {
+            OutputMode::Exclusive => hogged.confirm_assumed(&file_format).map(|()| outcome),
+            OutputMode::Shared => Ok(outcome),
+        });
+        let outcome = match confirmed {
             Ok(outcome) => outcome,
             Err(error) => {
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);

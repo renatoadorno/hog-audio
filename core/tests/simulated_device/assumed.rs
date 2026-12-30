@@ -1,0 +1,246 @@
+//! O que o device assumiu depois de responder `noErr`. No modo exclusivo, um device que obrigaria alguém a
+//! converter a faixa é recusado antes de tocar, com o que ela pede e o que ele assumiu.
+
+use hog_audio::output_mode::OutputMode;
+use hog_audio::transitions::PlayerState;
+use hog_audio::tuning::curve::{Curve, CurvePoint};
+
+use crate::device::{CallbackFormat, Device, Fault, Format, Sample};
+use crate::failures::play_fails_and_gives_back;
+use crate::hal::{self, Write};
+use crate::mac::{Rig, assert_whole};
+use crate::track::{Spec, Track};
+
+/// Acima do teto de 50%, para a partida ter de escrever o volume.
+const LOUD: f32 = 0.9;
+
+const ASKED_96_24: &str = "ela pede 96000 Hz, inteiro de 24 bits, 2 canais";
+
+fn track_96_24() -> Track {
+    Track::noise(Spec::stereo24(96_000, 2))
+}
+
+/// O 24 bits de 96 kHz obriga este DAC a sair do rate e do formato em que está.
+fn dac() -> Device {
+    Device::dac().with_volume(Some(LOUD))
+}
+
+fn mono(sample: Sample, rate: f64) -> Format {
+    Format {
+        mChannelsPerFrame: 1,
+        mBytesPerFrame: sample.bytes(),
+        mBytesPerPacket: sample.bytes(),
+        ..sample.format(rate)
+    }
+}
+
+/// O Play de `rig` é recusado sem ligar o device. A causa traz `asked`, o que a faixa pede, e `assumed`, o
+/// que o device assumiu.
+fn play_is_refused(rig: &Rig, asked: &str, assumed: &str) {
+    let reason = format!(
+        "o device não assumiu o que a faixa pede, e tocar assim a alteraria: {asked}, e {assumed}"
+    );
+    play_fails_and_gives_back(rig, &reason);
+    assert!(
+        !hal::writes().contains(&Write::Start),
+        "o device foi ligado"
+    );
+}
+
+fn refused(device: Device, track: &Track, asked: &str, assumed: &str) {
+    let rig = Rig::with(device);
+    rig.engine.load(track.path()).expect("deveria carregar");
+    play_is_refused(&rig, asked, assumed);
+}
+
+#[test]
+fn o_device_que_continua_em_menos_bits_e_recusado() {
+    refused(
+        dac().with_faults(&[Fault::PhysicalFormatIgnored]),
+        &track_96_24(),
+        ASKED_96_24,
+        "o formato físico ficou em 96000 Hz, inteiro de 16 bits, 2 canais",
+    );
+}
+
+/// O rate já foi conferido uma vez, logo depois de escrito; o formato vem depois e o derruba.
+#[test]
+fn o_rate_que_volta_atras_depois_do_formato_e_recusado() {
+    refused(
+        dac().with_faults(&[Fault::RateFallsBack]),
+        &track_96_24(),
+        ASKED_96_24,
+        "o sample rate ficou em 44100 Hz",
+    );
+}
+
+#[test]
+fn o_device_que_corta_canais_e_recusado() {
+    refused(
+        dac().with_physical_surprise(mono(Sample::Int24, 96_000.0)),
+        &track_96_24(),
+        ASKED_96_24,
+        "o formato físico ficou em 96000 Hz, inteiro de 24 bits, 1 canal",
+    );
+}
+
+/// O contêiner de AC-3 sobre S/PDIF tem 16 bits e 2 canais, como um PCM comum.
+#[test]
+fn o_device_que_sai_do_pcm_linear_e_recusado() {
+    let spec = Spec {
+        bits: 16,
+        ..Spec::stereo24(96_000, 2)
+    };
+    let encoded = Format {
+        mFormatID: coreaudio_sys::kAudioFormat60958AC3,
+        ..Sample::Int16.format(96_000.0)
+    };
+    refused(
+        dac().with_physical_surprise(encoded),
+        &Track::noise(spec),
+        "ela pede 96000 Hz, inteiro de 16 bits, 2 canais",
+        "o formato físico não ficou em PCM linear",
+    );
+}
+
+/// O físico está certo, e mesmo assim o decodificador teria de converter para o que o callback recebe.
+#[test]
+fn o_callback_que_nao_guarda_a_faixa_e_recusado() {
+    for (format, assumed) in [
+        (
+            Sample::Int16.format(96_000.0),
+            "o formato do callback ficou em 96000 Hz, inteiro de 16 bits, 2 canais",
+        ),
+        (
+            mono(Sample::Int24, 96_000.0),
+            "o formato do callback ficou em 96000 Hz, inteiro de 24 bits, 1 canal",
+        ),
+        (
+            Sample::Int24.format(48_000.0),
+            "o formato do callback ficou em 48000 Hz, inteiro de 24 bits, 2 canais",
+        ),
+    ] {
+        let device = dac().with_surprise_format(format);
+        refused(device, &track_96_24(), ASKED_96_24, assumed);
+    }
+}
+
+/// Sem a conferência, o decodificador arredondaria o float e cortaria os picos acima de 0 dB; com o
+/// callback em float32, quem faria isso é o macOS.
+#[test]
+fn o_float32_num_device_que_continua_em_inteiro_e_recusado() {
+    for callback_format in [CallbackFormat::SameAsPhysical, CallbackFormat::Float32] {
+        let device = Device::new(
+            "DAC simulado",
+            &[44_100.0],
+            &[Sample::Int24, Sample::Float32],
+        )
+        .with_callback_format(callback_format)
+        .with_faults(&[Fault::PhysicalFormatIgnored]);
+        refused(
+            device,
+            &Track::float_noise(Spec::float32(44_100, 2)),
+            "ela pede 44100 Hz, float de 32 bits, 2 canais",
+            "o formato físico ficou em 44100 Hz, inteiro de 24 bits, 2 canais",
+        );
+    }
+}
+
+fn track_44_32() -> Track {
+    let spec = Spec {
+        bits: 32,
+        ..Spec::stereo24(44_100, 2)
+    };
+    let mut samples = vec![i32::MAX, i32::MIN];
+    for number in 2..spec.frames.cast_signed() * 2 {
+        samples.push(number.wrapping_mul(1_640_531_527));
+    }
+    Track::with_samples(spec, samples)
+}
+
+/// O float32 guarda 24 bits exatos: num formato misturável, o HAL põe os 32 do arquivo num float32.
+#[test]
+fn o_inteiro_de_32_bits_so_toca_se_o_callback_receber_os_32() {
+    let track = track_44_32();
+    let device = Device::new("DAC simulado", &[44_100.0], &[Sample::Int32]);
+    refused(
+        device.clone(),
+        &track,
+        "ela pede 44100 Hz, inteiro de 32 bits, 2 canais",
+        "o formato do callback ficou em 44100 Hz, float de 32 bits, 2 canais",
+    );
+
+    let rig = Rig::with(device.with_callback_format(CallbackFormat::SameAsPhysical));
+    rig.play(&track);
+    rig.listen_to_end();
+    assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Int32));
+}
+
+#[test]
+fn no_modo_afinado_a_conferencia_e_a_mesma() {
+    let flat = [20.0, 20_000.0].map(|hz| CurvePoint { hz, db: 0.0 });
+    let curve = Curve::from_points(flat.to_vec()).expect("a curva é válida");
+    let track = track_96_24();
+    let rig = Rig::with(dac().with_faults(&[Fault::PhysicalFormatIgnored]));
+    rig.engine.set_tuning(Some(curve));
+    rig.engine.load(track.path()).expect("deveria carregar");
+
+    play_is_refused(
+        &rig,
+        ASKED_96_24,
+        "o formato físico ficou em 96000 Hz, inteiro de 16 bits, 2 canais",
+    );
+}
+
+/// No compartilhado quem converte é o macOS, e a tela não promete bit-perfect (ADR 0005).
+#[test]
+fn no_compartilhado_o_callback_com_menos_bits_continua_tocando() {
+    let track = track_96_24();
+    let device = Device::headphones().with_surprise_format(Sample::Int16.format(96_000.0));
+    let rig = Rig::with(device);
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("parado, a troca só escolhe");
+
+    rig.play(&track);
+    rig.listen_to_end();
+
+    assert_eq!(rig.engine.state(), PlayerState::Finished);
+}
+
+/// O device passou do prazo da aquisição, mas chegou ao formato antes do som. O que vale é a última
+/// leitura: com a da aquisição, o player veria uma mudança por fora e pararia a faixa.
+#[test]
+fn o_formato_que_assenta_depois_da_aquisicao_toca_a_faixa_inteira() {
+    let track = track_96_24();
+    let rig = Rig::with(dac().with_faults(&[Fault::PhysicalFormatSettlesOnVolume]));
+
+    rig.play(&track);
+    assert_eq!(hal::settings().physical, Sample::Int24);
+    rig.engine.poll_finished();
+    assert!(
+        !rig.engine.status().device_suspect(),
+        "o player viu no próprio formato uma mudança por fora"
+    );
+    rig.listen_to_end();
+
+    assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+}
+
+/// O decodificador já entrega no formato antigo. O novo também guarda a faixa, mas lido com o tamanho de
+/// amostra do outro vira ruído em volume total.
+#[test]
+fn o_callback_que_muda_de_formato_durante_a_partida_e_recusado() {
+    let track = track_96_24();
+    let device = dac()
+        .with_callback_format(CallbackFormat::SameAsPhysical)
+        .with_faults(&[Fault::PhysicalFormatSettlesOnVolume]);
+    let rig = Rig::with(device);
+    rig.engine.load(track.path()).expect("deveria carregar");
+
+    play_fails_and_gives_back(
+        &rig,
+        "o device mudou o formato do callback durante a partida",
+    );
+    assert!(!hal::writes().contains(&Write::Start));
+}

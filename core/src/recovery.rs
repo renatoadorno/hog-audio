@@ -41,8 +41,9 @@ impl PhysicalFormat {
     }
 }
 
-/// O device no fim da aquisição, lido do HAL. O veredito compara com isto, nunca com o
-/// formato pedido: o device pode ter ajustado o pedido, e isso não é problema.
+/// O device no fim da partida, lido do HAL. O veredito compara com isto, nunca com o formato
+/// pedido: o device pode ter ajustado o pedido, e quem recusa o ajuste que altera a faixa é a
+/// conferência da partida (`check_assumed`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Baseline {
     pub pid: i32,

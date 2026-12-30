@@ -46,7 +46,7 @@ fn start_fails(mode: OutputMode, device: Device, prepare: impl Fn(&Engine), reas
     play_fails_and_gives_back(&rig, reason);
 }
 
-fn play_fails_and_gives_back(rig: &Rig, reason: &str) {
+pub(crate) fn play_fails_and_gives_back(rig: &Rig, reason: &str) {
     let before = hal::settings();
 
     let error = rig.engine.play().expect_err("a partida deveria falhar");

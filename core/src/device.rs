@@ -11,7 +11,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::device_watch::{WatchState, Watched};
-use crate::format::{DeviceCaps, FormatFamily, PhysicalFormatDesc, SampleRateRange, SampleType};
+use crate::format::{
+    Assumed, DeviceCaps, FileFormat, FormatFamily, PcmFormat, PhysicalFormatDesc, SampleRateRange,
+    SampleType, check_assumed,
+};
 use crate::recovery::{Baseline, LiveSignals, PhysicalFormat, SharedBaseline};
 
 const SCOPE_GLOBAL: u32 = kAudioObjectPropertyScopeGlobal;
@@ -408,6 +411,14 @@ fn format_family(format: &AudioStreamBasicDescription) -> FormatFamily {
     }
 }
 
+/// `None` se o formato não é PCM linear.
+fn pcm_format(format: &AudioStreamBasicDescription) -> Option<PcmFormat> {
+    (format.mFormatID == kAudioFormatLinearPCM).then(|| PcmFormat {
+        sample_rate: format.mSampleRate,
+        family: format_family(format),
+    })
+}
+
 /// Quem tem o hog do device agora: −1 é ninguém; `None`, leitura que falhou.
 pub fn hog_owner(device: AudioObjectID) -> Option<pid_t> {
     get_property::<pid_t>(
@@ -722,7 +733,7 @@ impl HoggedDevice {
         // formato de entrega e a linha de base só são lidos depois de ele assentar; lidos antes,
         // a base guardaria o formato velho e a notificação seguinte pararia a faixa como se
         // alguém tivesse mexido no device. Sem falhar no teto: um device que ajustou o pedido
-        // nunca assenta nele, e aí vale o que ele relata.
+        // nunca assenta nele, e quem julga o que ele assumiu é `confirm_assumed`.
         let requested = PhysicalFormat::from_asbd(&target);
         wait_until(
             || match get_property::<AudioStreamBasicDescription>(self.stream_id, &physical_address)
@@ -749,21 +760,53 @@ impl HoggedDevice {
             "não consegui ler o formato que o device vai entregar ao callback".to_string()
         })?;
 
-        // A linha de base é o que o device assumiu, não o que pedimos: é contra ela que uma
-        // mudança por fora é julgada depois.
+        self.read_baseline()?;
+        Ok(())
+    }
+
+    /// Lê o rate e o formato físico em que o device ficou, e os guarda como linha de base: é o que ele
+    /// assumiu, não o que pedimos, e é contra isso que uma mudança por fora é julgada depois.
+    fn read_baseline(&mut self) -> Result<(f64, AudioStreamBasicDescription), String> {
+        let rate = property_address(kAudioDevicePropertyNominalSampleRate, SCOPE_GLOBAL);
+        let physical = property_address(kAudioStreamPropertyPhysicalFormat, SCOPE_GLOBAL);
         let (Ok(nominal_rate), Ok(physical)) = (
-            get_property::<f64>(self.device_id, &rate_address),
-            get_property::<AudioStreamBasicDescription>(self.stream_id, &physical_address),
+            get_property::<f64>(self.device_id, &rate),
+            get_property::<AudioStreamBasicDescription>(self.stream_id, &physical),
         ) else {
             return Err(
                 "não consegui ler o estado final do device depois de configurá-lo".to_string(),
             );
         };
         self.baseline = Some(Baseline {
-            pid: me,
+            pid: std::process::id().cast_signed(),
             nominal_rate,
             physical: PhysicalFormat::from_asbd(&physical),
         });
+        Ok((nominal_rate, physical))
+    }
+
+    /// A última conferência do modo exclusivo, com o volume já no lugar e antes de `start`: o device recebe
+    /// a faixa sem conversão, e o callback ainda pede o formato em que o som foi preparado. O `noErr` das
+    /// escritas não garante nenhum dos dois, e um device lento pode mudar depois da aquisição.
+    pub fn confirm_assumed(&mut self, file: &FileFormat) -> Result<(), String> {
+        let (nominal_rate, physical) = self.read_baseline()?;
+        let callback = property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL);
+        let callback = get_property::<AudioStreamBasicDescription>(self.stream_id, &callback)
+            .map_err(|_| "não consegui reler o formato do callback antes de tocar".to_string())?;
+        let assumed = Assumed {
+            nominal_rate,
+            physical: pcm_format(&physical),
+            callback: pcm_format(&callback),
+        };
+        check_assumed(file, &assumed)?;
+        let delivered = PhysicalFormat::from_asbd(&self.stream_format);
+        if !PhysicalFormat::from_asbd(&callback).same_as(&delivered) {
+            return Err(
+                "o device mudou o formato do callback durante a partida, e o som já preparado \
+                 sairia como ruído; tente de novo"
+                    .to_string(),
+            );
+        }
         Ok(())
     }
 

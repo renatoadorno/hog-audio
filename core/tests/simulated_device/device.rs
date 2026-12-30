@@ -121,6 +121,12 @@ pub(crate) enum Fault {
     SettlesLate,
     PhysicalFormatRefused,
     PhysicalFormatUnreadable,
+    /// `noErr`, e o formato físico continua o mesmo.
+    PhysicalFormatIgnored,
+    /// `noErr`, e o formato físico só muda quando o volume é escrito, com a aquisição já terminada.
+    PhysicalFormatSettlesOnVolume,
+    /// O rate pega, e volta ao de antes do player quando o formato físico é escrito.
+    RateFallsBack,
     /// O formato físico de antes do player não é aceito de volta.
     OriginalFormatRefused,
     CallbackFormatUnreadable,
@@ -182,6 +188,8 @@ pub(crate) struct Device {
     largest_block: Option<u32>,
     /// O formato que o device passa a anunciar ao callback depois da primeira escrita.
     surprise: Option<Format>,
+    /// O mesmo, no formato físico.
+    physical_surprise: Option<Format>,
     faults: Vec<Fault>,
     /// O hog é de outro processo.
     pub(crate) other_app: bool,
@@ -213,6 +221,7 @@ impl Device {
             latency: DEVICE_LATENCY,
             largest_block: None,
             surprise: None,
+            physical_surprise: None,
             faults: Vec::new(),
             other_app: false,
             written: false,
@@ -239,6 +248,11 @@ impl Device {
 
     pub(crate) fn with_surprise_format(mut self, format: Format) -> Self {
         self.surprise = Some(format);
+        self
+    }
+
+    pub(crate) fn with_physical_surprise(mut self, format: Format) -> Self {
+        self.physical_surprise = Some(format);
         self
     }
 
@@ -355,7 +369,8 @@ impl Device {
             kAudioStreamPropertyPhysicalFormat => {
                 self.settle_a_little();
                 let Settings { rate, physical, .. } = self.settings;
-                Ok(format_bytes(&physical.format(rate)))
+                let surprise = self.physical_surprise.filter(|_| self.written);
+                Ok(format_bytes(&surprise.unwrap_or(physical.format(rate))))
             }
             kAudioStreamPropertyVirtualFormat => Ok(format_bytes(&self.format_for_callback())),
             kAudioStreamPropertyLatency => Ok(STREAM_LATENCY.to_ne_bytes().to_vec()),
@@ -501,7 +516,23 @@ impl Device {
         accept(!(original && self.has(Fault::OriginalFormatRefused)))?;
         accept(self.samples.contains(&sample))?;
         accept(same_rate(format.mSampleRate, self.settings.rate))?;
-        self.adopt(self.settings.rate, sample);
+        if self.has(Fault::PhysicalFormatIgnored) {
+            return Ok(());
+        }
+        if self.has(Fault::PhysicalFormatSettlesOnVolume) {
+            self.upcoming = Some(Upcoming {
+                rate: self.settings.rate,
+                physical: sample,
+                reads_left: u32::MAX,
+            });
+            return Ok(());
+        }
+        let rate = if self.has(Fault::RateFallsBack) {
+            self.rates[0]
+        } else {
+            self.settings.rate
+        };
+        self.adopt(rate, sample);
         Ok(())
     }
 
@@ -532,6 +563,10 @@ impl Device {
     }
 
     fn write_volume(&mut self, scalar: f32) -> Result<(), OSStatus> {
+        if self.has(Fault::PhysicalFormatSettlesOnVolume) {
+            self.settings = self.settled();
+            self.upcoming = None;
+        }
         if self.has(Fault::GoneOnVolume) {
             self.alive = false;
             return Err(BAD_OBJECT);

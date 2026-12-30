@@ -155,18 +155,26 @@ const FLOAT32_BITS: u32 = 32;
 
 // O float32, do decodificador na faixa com perda (ADR 0004) ou do próprio arquivo, só chega intacto a um
 // formato físico float32: num inteiro o app arredondaria, e cortaria os picos acima de 0 dB.
-fn preserves_every_bit(fmt: &PhysicalFormatDesc, resolution: Resolution) -> bool {
-    let source = match resolution {
-        Resolution::Lossless { sample_type, bits } => (sample_type, bits),
-        Resolution::Lossy { bitrate_kbps: _ } => (SampleType::Float, FLOAT32_BITS),
-    };
-    match (source, fmt.sample_type) {
+fn preserves_every_bit(
+    sample_type: SampleType,
+    bits_per_channel: u32,
+    resolution: Resolution,
+) -> bool {
+    match (delivered_sample(resolution), sample_type) {
         ((SampleType::Integer, bits), SampleType::Float) => bits <= FLOAT_EXACT_BITS,
-        ((SampleType::Integer, bits), SampleType::Integer) => fmt.bits_per_channel >= bits,
+        ((SampleType::Integer, bits), SampleType::Integer) => bits_per_channel >= bits,
         ((SampleType::Float, bits), SampleType::Float) => {
-            bits == FLOAT32_BITS && fmt.bits_per_channel == FLOAT32_BITS
+            bits == FLOAT32_BITS && bits_per_channel == FLOAT32_BITS
         }
         ((SampleType::Float, _), SampleType::Integer) => false,
+    }
+}
+
+/// O que o decodificador entrega de cada faixa: o tipo da amostra e os bits dela.
+fn delivered_sample(resolution: Resolution) -> (SampleType, u32) {
+    match resolution {
+        Resolution::Lossless { sample_type, bits } => (sample_type, bits),
+        Resolution::Lossy { bitrate_kbps: _ } => (SampleType::Float, FLOAT32_BITS),
     }
 }
 
@@ -225,7 +233,7 @@ pub fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
         if !format_covers_rate(fmt, file.sample_rate) {
             continue;
         }
-        if !preserves_every_bit(fmt, file.resolution) {
+        if !preserves_every_bit(fmt.sample_type, fmt.bits_per_channel, file.resolution) {
             continue;
         }
         best = match best {
@@ -302,6 +310,93 @@ pub fn shared_caps(caps: &DeviceCaps, current: FormatFamily) -> DeviceCaps {
             .collect(),
         output_channels: caps.output_channels,
     }
+}
+
+/// Um formato em PCM linear, sem o layout dos bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct PcmFormat {
+    pub sample_rate: f64,
+    pub family: FormatFamily,
+}
+
+impl std::fmt::Display for PcmFormat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            sample_rate,
+            family:
+                FormatFamily {
+                    sample_type,
+                    bits_per_channel,
+                    channels,
+                },
+        } = *self;
+        let sample = match sample_type {
+            SampleType::Integer => "inteiro",
+            SampleType::Float => "float",
+        };
+        let plural = if channels == 1 { "canal" } else { "canais" };
+        let rate = rate_text(sample_rate);
+        write!(
+            f,
+            "{rate} Hz, {sample} de {bits_per_channel} bits, {channels} {plural}"
+        )
+    }
+}
+
+/// O que o device assumiu depois de configurado. `None` é um formato que não é PCM linear.
+#[derive(Clone, Copy, Debug)]
+pub struct Assumed {
+    pub nominal_rate: f64,
+    pub physical: Option<PcmFormat>,
+    pub callback: Option<PcmFormat>,
+}
+
+/// Confere se o device, como ficou, recebe a faixa sem ninguém converter uma amostra: nem o decodificador, para
+/// o formato do callback, nem o macOS, dali para o físico. `Err` traz o que a faixa pede e o que o device assumiu.
+pub fn check_assumed(file: &FileFormat, assumed: &Assumed) -> Result<(), String> {
+    let Assumed {
+        nominal_rate,
+        physical,
+        callback,
+    } = *assumed;
+    let (sample_type, bits_per_channel) = delivered_sample(file.resolution);
+    let asked = PcmFormat {
+        sample_rate: file.sample_rate,
+        family: FormatFamily {
+            sample_type,
+            bits_per_channel,
+            channels: file.channels,
+        },
+    };
+    let refusal = |what: String| {
+        Err(format!(
+            "o device não assumiu o que a faixa pede, e tocar assim a alteraria: ela pede {asked}, e {what}"
+        ))
+    };
+    if !same_rate(nominal_rate, file.sample_rate) {
+        let rate = rate_text(nominal_rate);
+        return refusal(format!("o sample rate ficou em {rate} Hz"));
+    }
+    for (name, format) in [
+        ("o formato físico", physical),
+        ("o formato do callback", callback),
+    ] {
+        let Some(format) = format else {
+            return refusal(format!("{name} não ficou em PCM linear"));
+        };
+        let FormatFamily {
+            sample_type,
+            bits_per_channel,
+            channels,
+        } = format.family;
+        let preserved = same_rate(format.sample_rate, file.sample_rate)
+            && preserves_every_bit(sample_type, bits_per_channel, file.resolution)
+            && channels >= file.channels;
+        if !preserved {
+            return refusal(format!("{name} ficou em {format}"));
+        }
+    }
+    Ok(())
 }
 
 /// Confere se um formato intercalado é internamente consistente antes de alimentar o device.
@@ -879,5 +974,89 @@ mod tests {
         assert!(!validate_interleaved_format(16, 4, 0).ok);
         assert!(!validate_interleaved_format(0, 4, 2).ok);
         assert!(!validate_interleaved_format(16, 0, 2).ok);
+    }
+
+    fn pcm(sample_type: SampleType, bits_per_channel: u32, channels: u32) -> PcmFormat {
+        PcmFormat {
+            sample_rate: 96000.0,
+            family: FormatFamily {
+                sample_type,
+                bits_per_channel,
+                channels,
+            },
+        }
+    }
+
+    /// Um device em 96 kHz com estes formatos.
+    fn assumed(physical: PcmFormat, callback: PcmFormat) -> Assumed {
+        Assumed {
+            nominal_rate: 96000.0,
+            physical: Some(physical),
+            callback: Some(callback),
+        }
+    }
+
+    #[test]
+    fn o_device_que_guarda_a_faixa_com_folga_e_aceito() {
+        let float32 = pcm(SampleType::Float, 32, 2);
+        for (track, device) in [
+            (
+                file(96000.0, 24, 2),
+                assumed(pcm(SampleType::Integer, 24, 2), float32),
+            ),
+            (
+                file(96000.0, 16, 1),
+                assumed(pcm(SampleType::Integer, 24, 2), float32),
+            ),
+            (
+                file(96000.0, 24, 2),
+                assumed(
+                    pcm(SampleType::Integer, 32, 8),
+                    pcm(SampleType::Integer, 32, 8),
+                ),
+            ),
+            (lossy(96000.0), assumed(float32, float32)),
+        ] {
+            assert_eq!(
+                check_assumed(&track, &device),
+                Ok(()),
+                "{track:?} {device:?}"
+            );
+        }
+    }
+
+    /// O HAL devolve o rate com ruído nas casas decimais, que não é resample.
+    #[test]
+    fn a_conferencia_tolera_o_ruido_do_rate_e_so_ele() {
+        let format = pcm(SampleType::Integer, 24, 2);
+        let device = |rate: f64| Assumed {
+            nominal_rate: rate,
+            ..assumed(format, format)
+        };
+
+        assert_eq!(
+            check_assumed(&file(96000.0, 24, 2), &device(96000.2)),
+            Ok(())
+        );
+        assert!(check_assumed(&file(96000.0, 24, 2), &device(95999.0)).is_err());
+    }
+
+    /// Na faixa com perda, qualquer inteiro arredonda o que o decodificador produziu (ADR 0004).
+    #[test]
+    fn a_faixa_com_perda_so_aceita_float32_no_fisico_e_no_callback() {
+        let float32 = pcm(SampleType::Float, 32, 2);
+        let int32 = pcm(SampleType::Integer, 32, 2);
+        for device in [assumed(int32, float32), assumed(float32, int32)] {
+            let reason = check_assumed(&lossy(96000.0), &device).expect_err("o inteiro arredonda");
+
+            assert!(
+                reason.contains("ela pede 96000 Hz, float de 32 bits, 2 canais"),
+                "{reason}"
+            );
+            assert!(
+                reason.contains("ficou em 96000 Hz, inteiro de 32 bits, 2 canais"),
+                "{reason}"
+            );
+        }
     }
 }
