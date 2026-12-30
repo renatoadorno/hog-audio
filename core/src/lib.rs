@@ -15,6 +15,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod api;
+pub mod bit_perfect;
 pub mod device;
 pub mod device_watch;
 pub mod engine;
