@@ -235,10 +235,15 @@ impl RequestedVolume {
 
     /// Por que o pedido não serve a `device`.
     fn unfit_for(&self, device: &OutputDevice, access: VolumeAccess) -> Option<Unfit> {
-        if self.source != VolumeSource::CommandLine && access == VolumeAccess::Fixed {
-            return Some(Unfit::NotAdjustable);
+        let asked_here = request_applies(self.uid.as_deref(), &device.uid);
+        let nothing_to_adjust =
+            self.source != VolumeSource::CommandLine && access == VolumeAccess::Fixed;
+        match (asked_here, nothing_to_adjust) {
+            (true, false) => None,
+            (true, true) => Some(Unfit::NotAdjustable),
+            (false, false) => Some(Unfit::AskedElsewhere),
+            (false, true) => Some(Unfit::WaitsForItsDevice),
         }
-        (!request_applies(self.uid.as_deref(), &device.uid)).then_some(Unfit::AskedElsewhere)
     }
 }
 
@@ -248,6 +253,8 @@ enum Unfit {
     NotAdjustable,
     /// 80% num fone pode ser alto demais numa caixa.
     AskedElsewhere,
+    /// O pedido é de outro device, e este não tem volume que tome o lugar dele: continua guardado.
+    WaitsForItsDevice,
 }
 
 /// O que o player consegue fazer com o volume do device durante a partida.
@@ -1511,7 +1518,11 @@ impl Engine {
         }
         // No compartilhado, o pedido explícito vale uma vez: aplicado, está consumido. O que não serve a este
         // device só é esquecido se a faixa tocar: numa partida que falha, o ouvinte não perde o que pediu.
-        let forgets_request = unfit.is_some() || mode == OutputMode::Shared;
+        let forgets_request = match unfit {
+            Some(Unfit::NotAdjustable | Unfit::AskedElsewhere) => true,
+            Some(Unfit::WaitsForItsDevice) => false,
+            None => mode == OutputMode::Shared,
+        };
         let asked = inner
             .volume
             .as_ref()
@@ -1522,7 +1533,7 @@ impl Engine {
                 device.name
             )),
             // No compartilhado não há teto: o volume fica o do sistema.
-            (Unfit::AskedElsewhere, OutputMode::Shared) => None,
+            (Unfit::AskedElsewhere, OutputMode::Shared) | (Unfit::WaitsForItsDevice, _) => None,
             (Unfit::AskedElsewhere, OutputMode::Exclusive) => Some(format!(
                 "a saída agora é {}: o volume pedido era para outro device e voltou ao teto de {:.0}%",
                 device.name,
