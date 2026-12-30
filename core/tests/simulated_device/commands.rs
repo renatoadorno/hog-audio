@@ -14,7 +14,7 @@ use crate::device::{CallbackFormat, Device, Fault, Sample};
 use crate::hal;
 use crate::mac::{
     BLOCK, Pace, Rig, SimulatedMac, assert_only_silence_after, assert_same, assert_whole,
-    wait_for_full_ring, without_silence,
+    request_late, wait_for_full_ring, without_silence,
 };
 use crate::track::{Container, Spec, Track};
 
@@ -79,6 +79,30 @@ fn pausar_no_fim_da_faixa_nao_perde_o_ultimo_trecho() {
     rig.listen_to_end();
 
     assert_same(&without_silence(&rig.mac.heard(), Sample::Float32), &music);
+}
+
+/// Um callback atrasado ainda corre com o player pausado. Se levasse música, ela faltaria ao retomar.
+#[test]
+fn o_callback_atrasado_na_pausa_nao_leva_musica() {
+    let track = Track::noise(Spec::stereo24(96_000, 5));
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let rig = Rig::with(Device::headphones());
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.mac.listen(20);
+        rig.pause();
+
+        request_late();
+        rig.engine.play().expect("deveria retomar");
+        rig.listen_to_end();
+
+        assert_same(
+            &without_silence(&rig.mac.heard(), Sample::Float32),
+            &track.in_stereo(Sample::Float32),
+        );
+    }
 }
 
 /// Os outros testes de pausa giram o device muito mais depressa do que o som, e um prazo curto demais

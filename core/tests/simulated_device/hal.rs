@@ -171,8 +171,8 @@ pub(crate) fn registered_callbacks() -> usize {
     inspect(|world| world.callbacks.len())
 }
 
-/// O callback em andamento e o que o device dele diz agora.
-pub(crate) struct Running {
+/// Um callback registrado e o que o device dele diz agora.
+pub(crate) struct Registration {
     pub(crate) callback: Callback,
     pub(crate) format: Format,
     /// Os frames que o device guarda sem ter tocado.
@@ -180,17 +180,26 @@ pub(crate) struct Running {
 }
 
 /// `None` com tudo parado.
-pub(crate) fn running_callback() -> Option<Running> {
+pub(crate) fn running_callback() -> Option<Registration> {
+    find_callback(true)
+}
+
+/// O callback que a pausa deixa registrado, com o device parado.
+pub(crate) fn stopped_callback() -> Option<Registration> {
+    find_callback(false)
+}
+
+fn find_callback(running: bool) -> Option<Registration> {
     inspect(|world| {
         let mut found = None;
         for callback in &world.callbacks {
-            if !callback.running {
+            if callback.running != running {
                 continue;
             }
-            assert!(found.is_none(), "dois callbacks tocando ao mesmo tempo");
+            assert!(found.is_none(), "dois callbacks ao mesmo tempo");
             for device in &world.devices {
                 if device.id == callback.device {
-                    found = Some(Running {
+                    found = Some(Registration {
                         callback: *callback,
                         format: device.format_for_callback(),
                         in_flight: device.in_flight(),

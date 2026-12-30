@@ -18,7 +18,7 @@ use hog_audio::transitions::PlayerState;
 
 pub(crate) use crate::device::BLOCK;
 use crate::device::{Device, Format, IN_FLIGHT, Sample};
-use crate::hal::{self, Callback, Running};
+use crate::hal::{self, Callback, Registration};
 use crate::isolation::was_checked;
 use crate::track::Track;
 
@@ -127,7 +127,7 @@ impl SimulatedMac {
         let Some(running) = hal::running_callback() else {
             return false;
         };
-        let Running {
+        let Registration {
             callback,
             format,
             in_flight,
@@ -215,11 +215,18 @@ fn wait_for_music(callback: &Callback, frames: u32) {
     });
 }
 
-/// O pedido de um device que já vai parar. O que ele leva ninguém ouve, e por isso não entra no som: se
-/// for música, ela falta no que sair depois.
-pub(crate) fn request_in_vain(running: &Running) {
-    wait_for_music(&running.callback, BLOCK);
-    call_io_proc(&running.callback, &running.format, BLOCK);
+/// O pedido de um device que já vai parar, ou que já parou. O que ele leva ninguém ouve, e por isso não
+/// entra no som: se for música, ela falta no que sair depois.
+pub(crate) fn request_in_vain(registration: &Registration) {
+    wait_for_music(&registration.callback, BLOCK);
+    call_io_proc(&registration.callback, &registration.format, BLOCK);
+}
+
+/// Um pedido que chega depois da parada. O cabeçalho da Apple não promete que nenhum chegue.
+pub(crate) fn request_late() {
+    let _cycle = hal::cycle();
+    let stopped = hal::stopped_callback().expect("nenhum callback registrado está parado");
+    request_in_vain(&stopped);
 }
 
 /// Espera a produtora parar no último byte que cabe no ring. Devolve quantos cabem.
