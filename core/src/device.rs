@@ -901,24 +901,31 @@ impl HoggedDevice {
         )]
         let frames_in = |seconds: f64| (self.stream_format.mSampleRate * seconds) as u64;
 
+        let read = |object, selector, scope| {
+            get_property::<u32>(object, &property_address(selector, scope)).map(u64::from)
+        };
+
+        let (device, stream) = (self.device_id, self.stream_id);
+        let block = read(device, kAudioDevicePropertyBufferFrameSize, SCOPE_GLOBAL);
+        // No device de bloco variável, o tamanho acima é o do menor bloco, e este, o do maior
+        // (`AudioHardware.h`). Os outros não o publicam, e isso não é falha de leitura.
+        let largest_block = read(
+            device,
+            kAudioDevicePropertyUsesVariableBufferFrameSizes,
+            SCOPE_GLOBAL,
+        )
+        .unwrap_or(0);
+
         let mut known = 0;
         let mut supposed = 0;
-        for (object, selector, scope) in [
-            (
-                self.device_id,
-                kAudioDevicePropertyBufferFrameSize,
-                SCOPE_GLOBAL,
-            ),
-            (
-                self.device_id,
-                kAudioDevicePropertySafetyOffset,
-                SCOPE_OUTPUT,
-            ),
-            (self.device_id, kAudioDevicePropertyLatency, SCOPE_OUTPUT),
-            (self.stream_id, kAudioStreamPropertyLatency, SCOPE_GLOBAL),
+        for frames in [
+            block.map(|block| block.max(largest_block)),
+            read(device, kAudioDevicePropertySafetyOffset, SCOPE_OUTPUT),
+            read(device, kAudioDevicePropertyLatency, SCOPE_OUTPUT),
+            read(stream, kAudioStreamPropertyLatency, SCOPE_GLOBAL),
         ] {
-            match get_property::<u32>(object, &property_address(selector, scope)) {
-                Ok(frames) => known += u64::from(frames),
+            match frames {
+                Ok(frames) => known += frames,
                 Err(_) => supposed = frames_in(UNKNOWN_SECONDS),
             }
         }

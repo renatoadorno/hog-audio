@@ -135,6 +135,19 @@ fn device_que_guarda_dois_segundos_toca_tudo_antes_de_parar() {
     assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
 }
 
+/// Nesse device, o tamanho de bloco de sempre é o menor. O que ele pode guardar sem tocar é o maior.
+#[test]
+fn no_device_de_bloco_variavel_o_fim_conta_o_maior_bloco() {
+    let track = Track::noise(Spec::stereo24(96_000, 3));
+    let rig = Rig::with(Device::headphones().with_largest_block(BLOCK * 2));
+
+    rig.play(&track);
+    rig.listen_to_end();
+
+    let music = track.in_stereo(Sample::Float32);
+    assert_same(&without_silence(&rig.mac.played(), Sample::Float32), &music);
+}
+
 /// Um dado que falta não apaga o que o device já disse: a folga fixa é menor do que o meio segundo que
 /// ele declara guardar.
 #[test]

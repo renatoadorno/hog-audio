@@ -174,6 +174,8 @@ pub(crate) struct Device {
     samples: Vec<Sample>,
     callback_format: CallbackFormat,
     latency: u32,
+    /// Só no device de bloco variável. `BLOCK` passa a ser o menor.
+    largest_block: Option<u32>,
     /// O formato que o device passa a anunciar ao callback depois da primeira escrita.
     surprise: Option<Format>,
     faults: Vec<Fault>,
@@ -205,6 +207,7 @@ impl Device {
             samples: samples.to_vec(),
             callback_format: CallbackFormat::Float32,
             latency: DEVICE_LATENCY,
+            largest_block: None,
             surprise: None,
             faults: Vec::new(),
             other_app: false,
@@ -241,6 +244,11 @@ impl Device {
         self
     }
 
+    pub(crate) fn with_largest_block(mut self, frames: u32) -> Self {
+        self.largest_block = Some(frames);
+        self
+    }
+
     pub(crate) fn with_volume(mut self, volume: Option<f32>) -> Self {
         self.settings.volume = volume;
         self
@@ -262,7 +270,7 @@ impl Device {
         } else {
             SAFETY_OFFSET
         };
-        BLOCK + safety_offset + self.latency + STREAM_LATENCY
+        self.largest_block.unwrap_or(BLOCK) + safety_offset + self.latency + STREAM_LATENCY
     }
 
     pub(crate) fn is_taken(&self) -> bool {
@@ -387,6 +395,10 @@ impl Device {
                 Ok(self.settings.rate.to_ne_bytes().to_vec())
             }
             kAudioDevicePropertyBufferFrameSize => Ok(BLOCK.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyUsesVariableBufferFrameSizes => {
+                let largest = self.largest_block.ok_or(UNKNOWN_PROPERTY)?;
+                Ok(largest.to_ne_bytes().to_vec())
+            }
             kAudioDevicePropertySafetyOffset if self.has(Fault::NoSafetyOffset) => {
                 Err(UNKNOWN_PROPERTY)
             }
