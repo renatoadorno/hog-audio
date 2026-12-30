@@ -81,9 +81,10 @@ pub unsafe extern "C" fn io_proc(
     //    `mDataByteSize` bytes enquanto a chamada durar. O cabeçalho (`AudioHardware.h`) prevê
     //    `mData` nulo em stream desligado, e o player não desliga nenhum: isso se faz escrevendo
     //    `kAudioDevicePropertyIOProcStreamUsage`, que ele não usa. `mBuffers` é array de
-    //    tamanho variável: `mNumberBuffers` elementos contíguos seguem o primeiro. O ramo não
-    //    intercalado conta com todos do mesmo tamanho, que é como esse formato se define, e
-    //    não confere.
+    //    tamanho variável: são `mNumberBuffers` elementos contíguos, e o tipo só declara o
+    //    primeiro. Por isso `buffers` sai de `output_data` sem passar por uma referência ao
+    //    array, que só daria acesso a esse primeiro. O ramo não intercalado conta com todos do
+    //    mesmo tamanho, que é como esse formato se define, e não confere.
     // 3. `scratch` só é tocado aqui, e o Core Audio chama o IOProc numa thread por vez (ver o
     //    `unsafe impl Sync for Playback` acima).
     unsafe {
@@ -93,7 +94,7 @@ pub unsafe extern "C" fn io_proc(
         }
 
         let buffer_count = (*output_data).mNumberBuffers as usize;
-        let buffers = (*output_data).mBuffers.as_mut_ptr();
+        let buffers = (&raw mut (*output_data).mBuffers).cast::<AudioBuffer>();
 
         if p.pausing.load(Ordering::Acquire) {
             for i in 0..buffer_count {
