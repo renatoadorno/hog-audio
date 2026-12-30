@@ -80,3 +80,8 @@ _Avoid_: badge, selo hog
 **Selo de qualidade**:
 O texto curto com a resolução da faixa: "24/96" na faixa sem perda, "AAC 339" na faixa com perda.
 _Avoid_: badge, tag de formato
+
+**Marca de problema**:
+O triângulo na linha da fila que diz que a faixa não toca ou que acabou antes da hora. O motivo
+aparece com o ponteiro sobre a linha.
+_Avoid_: erro, falha, alerta

@@ -52,6 +52,9 @@
   ([ADR 0004](docs/adr/0004-arquivo-com-perda-sem-perda-do-app.md)).
 - **Mantém uma fila.** Cada faixa mostra capa, título, artista, álbum, duração e um selo de
   qualidade ("24/96", "16/44.1", "AAC 256"). Quando uma faixa termina, a seguinte começa.
+- **Avisa quando a faixa acaba antes da hora.** Se o arquivo está danificado e o som para antes do que
+  devia, a tela avisa, a faixa fica marcada na fila e a seguinte começa
+  ([ADR 0007](docs/adr/0007-faixa-que-acaba-antes-da-hora-e-ultimo-trecho.md)).
 - **Devolve o dispositivo como estava.** No exclusivo, ao terminar, restaura a taxa, o formato e o
   volume e libera o modo exclusivo, inclusive quando é interrompido com Ctrl+C. No compartilhado,
   devolve a taxa.
@@ -73,16 +76,19 @@ DAC enquanto toca, para que nenhum outro app interfira no som que chega a ele.
 
 ## Formatos
 
-- **Bit-perfect:** FLAC, ALAC, WAV, AIFF e CAF de até 24 bits, em qualquer taxa que o dispositivo
-  aceite.
+- **Bit-perfect, em qualquer taxa que o dispositivo aceite:**
+  - FLAC, ALAC, WAV, AIFF e CAF de até 24 bits;
+  - WAV, AIFF e CAF float de 32 bits, quando o dispositivo aceita float32, como fazem as saídas
+    internas do Mac.
 - **Com perda, só a da compressão:** AAC-LC e MP3, quando o dispositivo aceita float32 na taxa
   do arquivo, como fazem as saídas internas do Mac.
 - **Recusados, com o motivo na tela:**
   - taxa que o dispositivo não suporta, como um FLAC de 192 kHz ou um MP3 de 22,05 kHz na saída
     de fone do Mac;
-  - HE-AAC, Opus e os outros codecs com perda;
-  - arquivo inteiro de 32 bits ou float de 64 bits num dispositivo float32, que não os reproduz
-    sem perda;
+  - HE-AAC, Opus, µ-law, A-law e os outros codecs com perda;
+  - arquivo inteiro de 32 bits num dispositivo float32 e arquivo float de 32 bits num dispositivo
+    inteiro, que não os reproduzem sem perda;
+  - arquivo float de 64 bits, em qualquer dispositivo;
   - arquivo com mais canais do que o dispositivo.
 
 ## Instalar
@@ -290,9 +296,9 @@ uma distorção leve: é ruído branco em volume total. Três barreiras impedem 
 
 As saídas internas dos Macs com Apple Silicon só aceitam float32. Isso não compromete a
 integridade: o float32 tem 24 bits de mantissa, então todo inteiro de até 24 bits é representado
-exatamente, e a conversão de ida e volta devolve o mesmo valor. Arquivos acima de 24 bits são
-recusados num dispositivo float32. No AAC e no MP3, o decodificador já entrega float32, que vai ao
-dispositivo sem conversão.
+exatamente, e a conversão de ida e volta devolve o mesmo valor. Acima de 24 bits, o arquivo de
+amostras inteiras é recusado num dispositivo float32. O arquivo float de 32 bits e o que o
+decodificador entrega no AAC e no MP3 já são float32, e vão ao dispositivo sem conversão.
 
 ## Se o processo morrer
 
@@ -312,8 +318,8 @@ mesmo com `kill -9`. O Mac nunca fica mudo:
 - **Fila básica:** sem avançar dentro da faixa, modo aleatório, repetição ou reordenação.
 - **Troca de saída no exclusivo:** plugar o fone no meio da faixa não leva o som para ele; tirar o
   fone interrompe a reprodução e mostra um aviso. O modo compartilhado segue a saída padrão.
-- **WAV, AIFF e CAF float de 32 bits** são recusados por engano num dispositivo float32 (veja o
-  [ROADMAP](docs/ROADMAP.md)).
+- **WAV e CAF cortados** tocam o que restou deles sem aviso: o macOS ajusta a duração declarada ao
+  arquivo encurtado.
 - **Fone de alta impedância:** a saída que ajusta a tensão para esses fones existe no MacBook Pro
   14"/16" (2021) em diante, no MacBook Air M2 e no Mac Studio. O MacBook Air M1 não a tem.
 

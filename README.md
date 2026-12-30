@@ -54,6 +54,9 @@
   ([ADR 0004](docs/adr/0004-arquivo-com-perda-sem-perda-do-app.md), in Portuguese).
 - **Keeps a queue.** Each track shows its cover, title, artist, album, duration and a quality
   badge ("24/96", "16/44.1", "AAC 256"). When a track ends, the next one starts.
+- **Says when a track ends early.** If the file is damaged and the sound stops before it should, the
+  screen warns you, the track is marked in the queue and the next one starts
+  ([ADR 0007](docs/adr/0007-faixa-que-acaba-antes-da-hora-e-ultimo-trecho.md), in Portuguese).
 - **Gives the device back as it found it.** In exclusive mode, when it finishes, it restores the
   sample rate, format and volume and releases exclusive mode, even when interrupted with Ctrl+C.
   In shared mode, it restores the sample rate.
@@ -75,16 +78,19 @@ does with the DAC while it plays, so no other app can interfere with the sound t
 
 ## Formats
 
-- **Bit-perfect:** FLAC, ALAC, WAV, AIFF and CAF up to 24 bits, at any sample rate the device
-  accepts.
+- **Bit-perfect, at any sample rate the device accepts:**
+  - FLAC, ALAC, WAV, AIFF and CAF up to 24 bits;
+  - 32-bit float WAV, AIFF and CAF, when the device accepts float32, as the Mac's built-in outputs
+    do.
 - **Lossy, with only the compression loss:** AAC-LC and MP3, when the device accepts float32 at
   the file's sample rate, as the Mac's built-in outputs do.
 - **Refused, with the reason shown on screen:**
   - a sample rate the device does not support, such as a 192 kHz FLAC or a 22.05 kHz MP3 on the
     Mac's headphone output;
-  - HE-AAC, Opus and other lossy codecs;
-  - 32-bit integer or 64-bit float files on a float32 device, which cannot play them without
-    loss;
+  - HE-AAC, Opus, µ-law, A-law and other lossy codecs;
+  - 32-bit integer files on a float32 device and 32-bit float files on an integer device, which
+    cannot play them without loss;
+  - 64-bit float files, on any device;
   - files with more channels than the device.
 
 ## Install
@@ -297,8 +303,9 @@ distortion: it is white noise at full volume. Three safeguards prevent it:
 
 The built-in outputs of Apple Silicon Macs only accept float32. That does not compromise
 integrity: float32 has a 24-bit mantissa, so every integer up to 24 bits is represented exactly,
-and the round trip returns the same value. Files above 24 bits are refused on a float32 device.
-For AAC and MP3, the decoder already delivers float32, which goes to the device unconverted.
+and the round trip returns the same value. Integer files above 24 bits are refused on a float32
+device. A 32-bit float file, and what the decoder delivers for AAC and MP3, are already float32 and
+go to the device unconverted.
 
 ## If the process dies
 
@@ -318,8 +325,8 @@ with `kill -9`. The Mac never goes silent:
 - **Output changes in exclusive mode:** plugging in headphones mid-track does not move the sound
   to them; unplugging them stops playback and shows a warning. Shared mode follows the default
   output.
-- **32-bit float WAV, AIFF and CAF** files are wrongly refused on a float32 device (see the
-  [ROADMAP](docs/ROADMAP.md), in Portuguese).
+- **Truncated WAV and CAF files** play what is left of them without a warning: macOS adjusts the
+  declared duration to the shortened file.
 - **High-impedance headphones:** the output that raises the voltage for them exists on the
   MacBook Pro 14"/16" (2021) and later, the MacBook Air M2 and the Mac Studio. The MacBook Air M1
   does not have it.

@@ -11,6 +11,14 @@
 
 O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão do usuário.
 
+## Arquivo
+
+- **A partida reabre o arquivo e negocia de novo.** Ele pode ter sido trocado no disco desde a carga. O
+  formato do que toca é o de `loaded_track()`, e não o que a carga devolveu.
+- **`total_frames` 0 é duração não declarada,** e não faixa vazia. Para saber se uma posição cabe na faixa,
+  use `fits_in_track`.
+- **Os format flags e o `mBitsPerChannel` mudam de sentido com o codec.** Só `classify` os lê.
+
 ## Device
 
 - **A ordem da aquisição é hog → rate → formato → volume.** O `mise run verify` compara bytes e
