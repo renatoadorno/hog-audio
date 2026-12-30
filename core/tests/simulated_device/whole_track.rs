@@ -1,9 +1,12 @@
 //! A faixa sem perda chega ao device byte a byte, do primeiro ao último frame.
 
+use std::time::Duration;
+
 use crate::device::{CallbackFormat, Device, Fault, Sample};
 use crate::hal;
 use crate::mac::{
-    BLOCK, Pace, Rig, assert_only_silence_after, assert_same, assert_whole, wait_for_full_ring,
+    BLOCK, Pace, Rig, assert_only_silence_after, assert_same, assert_whole, producer_is_done,
+    wait_for_full_ring,
 };
 use crate::track::{Container, Spec, Track};
 
@@ -72,6 +75,26 @@ fn faixa_maior_que_o_ring_chega_inteira() {
         assert_whole(&rig.mac.heard(), &music);
         assert_eq!(rig.engine.status().underruns(), 0);
     }
+}
+
+/// Com o ring cheio, o último bloco ainda está na mão da produtora: avisar o fim agora o perderia. A
+/// espera dá a ela tempo de avisar cedo demais.
+#[test]
+fn a_produtora_nao_avisa_o_fim_com_musica_por_gravar() {
+    const RING_BYTES: u32 = 1 << 20;
+    const LONG_ENOUGH_TO_FAIL: Duration = Duration::from_millis(20);
+    let spec = Spec {
+        frames: RING_BYTES / 8 + 1_000,
+        ..Spec::stereo24(44_100, 0)
+    };
+    let track = Track::noise(spec);
+    let rig = Rig::with(Device::headphones());
+
+    rig.play(&track);
+    assert_eq!(wait_for_full_ring(), RING_BYTES as usize);
+    std::thread::sleep(LONG_ENOUGH_TO_FAIL);
+
+    assert!(!producer_is_done());
 }
 
 /// O último bloco sai cheio, e o fim só aparece no pedido seguinte.

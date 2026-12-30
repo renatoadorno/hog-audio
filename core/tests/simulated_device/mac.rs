@@ -221,6 +221,13 @@ pub(crate) fn wait_for_full_ring() -> usize {
     ring.capacity()
 }
 
+pub(crate) fn producer_is_done() -> bool {
+    let running = hal::running_callback().expect("o device está parado");
+    playback_of(&running.callback)
+        .producer_done
+        .load(Ordering::Acquire)
+}
+
 /// Quantos ainda seguram a reprodução: a thread da produtora e o `Playback` que o callback lê. Cada um
 /// guarda uma referência ao status do engine, e a conta desconta a do próprio engine e a daqui.
 pub(crate) fn playback_leftovers(engine: &Engine) -> usize {
