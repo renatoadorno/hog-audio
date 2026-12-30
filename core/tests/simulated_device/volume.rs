@@ -87,19 +87,60 @@ fn o_volume_pedido_sobrevive_ao_device_que_sumiu_antes_do_play() {
     assert_eq!(hal::settings().volume, Some(0.1));
 }
 
+/// Entre o device sumir e o player ver, o slider ainda mexe. O que ele pediu ali vale na volta, e por isso tem de
+/// aparecer: com a tela de volta aos 30%, a faixa partiria em 90% sem ninguém esperar.
 #[test]
-fn o_volume_pedido_no_instante_em_que_o_device_some_vale_na_volta() {
+fn o_volume_pedido_no_instante_em_que_o_device_some_aparece_e_vale_na_volta() {
     let track = track_44_16();
-    let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
-    rig.play(&track);
-    hal::unplug();
-    rig.engine.set_volume(0.1).expect_err("o device sumiu");
-    assert!(rig.engine.recover().is_some());
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        for requested in [0.1, 0.9] {
+            let rig = Rig::with(Device::headphones().with_volume(Some(0.3)));
+            rig.engine
+                .set_output_mode(mode)
+                .expect("parado, a troca só escolhe");
+            rig.play(&track);
+            hal::unplug();
+            rig.engine
+                .set_volume(requested)
+                .expect_err("o device sumiu");
+            let shown = rig.engine.status().volume();
+            assert!(rig.engine.recover().is_some());
+            assert_eq!(rig.engine.status().volume(), shown, "a perda não o muda");
 
-    hal::plug_back();
-    rig.play(&track);
+            hal::plug_back();
+            rig.play(&track);
 
-    assert_eq!(hal::settings().volume, Some(0.1));
+            assert_eq!(hal::settings().volume, shown, "{mode:?}: não é o da tela");
+            assert_eq!(shown, Some(requested));
+        }
+    }
+}
+
+/// O device deixou de responder por um instante e continua do player. Ninguém o ouviu subir, e a faixa seguinte não
+/// pode partir acima do que a tela mostra.
+#[test]
+fn o_volume_pedido_ao_device_que_so_piscou_nao_sobe_escondido_na_proxima_faixa() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.3)));
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        hal::while_not_answering(|| {
+            rig.engine
+                .set_volume(0.9)
+                .expect_err("o device não responde");
+        });
+        rig.engine.status().set_device_suspect(true);
+        assert_eq!(rig.engine.recover(), None, "o device continua do player");
+        let shown = rig.engine.status().volume();
+
+        rig.play(&track);
+
+        assert_eq!(hal::settings().volume, shown, "{mode:?}");
+        assert_eq!(shown, Some(0.3), "a tela volta ao volume do device");
+    }
 }
 
 /// Aqui a suspeita se confirma, e o device continua com o player. O pedido feito durante ela não chegou a ele.

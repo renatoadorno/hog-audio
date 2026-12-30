@@ -1147,9 +1147,11 @@ impl Engine {
                 // isto a cada quadro do arrasto — ver `HoggedDevice::write_volume_now`.
                 if let Err(error) = hogged.set_volume_interactive(scalar) {
                     // Guardado, o pedido que este device não cumpre recusaria toda partida seguinte. O do
-                    // device que sumiu continua valendo, para quando ele voltar.
+                    // device que sumiu continua valendo, para quando ele voltar, e por isso aparece na tela.
                     if is_alive(hogged.device_id()) {
                         inner.volume = previous;
+                    } else {
+                        self.status.set_volume(scalar);
                     }
                     return Err(error);
                 }
