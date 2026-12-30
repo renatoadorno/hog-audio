@@ -1844,6 +1844,7 @@ fn volume_level(device: AudioObjectID, scalar: Option<f32>, muted: Option<bool>)
         VolumeLevel::Full => VolumeLevel::NoControl,
         lowered @ (VolumeLevel::NoControl
         | VolumeLevel::Unreadable
+        | VolumeLevel::Muted
         | VolumeLevel::BelowFull
         | VolumeLevel::FullWithGain
         | VolumeLevel::Unbalanced) => lowered,

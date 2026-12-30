@@ -18,12 +18,11 @@ private func snap(
     _ verdict: Verdict?,
     state: PlayerState = .playing,
     mode: OutputMode = .exclusive,
-    muted: Bool = false,
     underruns: UInt64 = 0
 ) -> Snapshot {
     Snapshot(
         state: state, elapsedSeconds: 1, totalSeconds: 208.7,
-        underruns: underruns, volumeScalar: 0.3, muted: muted,
+        underruns: underruns, volumeScalar: 0.3, muted: false,
         currentIndex: 0, queueLen: 1, queueVersion: 0,
         deviceSuspect: false, problemSeq: 0, outputMode: mode,
         hogHeld: mode == .exclusive && state != .loaded, verdict: verdict)
@@ -62,6 +61,7 @@ private let reasons = [
         .altered(cause: .endedEarly), "faixa incompleta",
         "A faixa acabou antes da hora, e faltou música."
     ),
+    Reason(.altered(cause: .headphonesMuted), "mudo", "O fone está no mudo."),
     Reason(
         .altered(cause: .headphonesVolume), "volume < 100%",
         "Abaixo de 100%, o macOS aplica o volume do fone nas amostras."
@@ -81,6 +81,10 @@ private let reasons = [
     Reason(
         .unknown(doubt: .unreadableVolume), "volume ilegível",
         "O player não consegue acompanhar o volume deste device."
+    ),
+    Reason(
+        .unknown(doubt: .externalMuted), "mudo",
+        "O device está no mudo, e o player não sabe onde ele o aplica."
     ),
     Reason(
         .unknown(doubt: .externalVolume), "volume do DAC < 100%",
@@ -150,17 +154,15 @@ private let reasons = [
         caixas.technicalLine == "96 kHz · 24 bit · flac · hog ativo · caixas do Mac · 3 underruns")
 }
 
-/// O core conta o mudo como volume abaixo de 100%, e o slider pode estar em 100%.
+/// Com o device no mudo, o slider pode estar em 100%: falar do volume confundiria o ouvinte.
 @Test func noMudoOMotivoEOMudoENaoOVolume() {
     for verdict in [
-        Verdict.altered(cause: .headphonesVolume), .unknown(doubt: .externalVolume),
+        Verdict.altered(cause: .headphonesMuted), .unknown(doubt: .externalMuted),
     ] {
-        let d = display(snap(verdict, muted: true))
+        let d = display(snap(verdict))
         #expect(d.technicalLine.hasSuffix("hog ativo · mudo"), "\(verdict)")
-        #expect(d.outputModeHelp.contains("O device está no mudo."), "\(verdict)")
         #expect(!d.outputModeHelp.contains("100%"), "\(verdict)")
     }
-    #expect(display(snap(.altered(cause: .speakers), muted: true)).technicalLine.contains("caixas"))
 }
 
 @Test func semVereditoATelaNaoAfirmaNemExplica() {
@@ -177,11 +179,9 @@ private let reasons = [
         reasons.map(\.verdict) + [.altered(cause: .sharedMode), .altered(cause: .underrun), nil]
     for verdict in others {
         for mode in [OutputMode.exclusive, .shared] {
-            for muted in [false, true] {
-                let d = display(snap(verdict, mode: mode, muted: muted))
-                for text in [d.technicalLine, d.outputModeHelp, d.outputModeLabel] {
-                    #expect(!text.contains("bit-perfect"), "\(text)")
-                }
+            let d = display(snap(verdict, mode: mode))
+            for text in [d.technicalLine, d.outputModeHelp, d.outputModeLabel] {
+                #expect(!text.contains("bit-perfect"), "\(text)")
             }
         }
     }

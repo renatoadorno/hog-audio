@@ -249,9 +249,9 @@ fn o_volume_que_o_player_nao_ve_ou_nao_acompanha_nao_se_afirma() {
     }
 }
 
-/// Sem avisos, o ouvinte emudece ou desequilibra o DAC no próprio aparelho, e a tela não teria como saber.
+/// Sem ler o balanço, ou sem avisos do que o ouvinte muda no próprio aparelho, a tela não teria como saber.
 #[test]
-fn sem_avisos_o_mudo_e_o_balanco_contam_como_o_volume() {
+fn o_mudo_e_o_balanco_que_o_player_nao_acompanha_contam_como_o_volume() {
     let track = short_track();
     let only_mute = || Device::dac().with_volume(None).with_mute_control();
     let only_balance = || Device::dac().with_volume(None).with_balance(0.5);
@@ -259,6 +259,10 @@ fn sem_avisos_o_mudo_e_o_balanco_contam_como_o_volume() {
     for (device, expected) in [
         (only_mute(), BitPerfect),
         (only_balance(), BitPerfect),
+        (
+            only_balance().with_faults(&[Fault::BalanceUnreadable]),
+            HIDDEN_VOLUME,
+        ),
         (only_mute().with_faults(&silent), HIDDEN_VOLUME),
         (only_balance().with_faults(&silent), HIDDEN_VOLUME),
     ] {
@@ -296,16 +300,24 @@ fn o_mudo_que_deixa_de_responder_no_meio_da_faixa_nao_se_afirma() {
 fn o_dac_mudo_nao_se_afirma_nem_sem_ter_volume() {
     let rig = without_ceiling(Device::dac().with_volume(None).muted());
     rig.play(&short_track());
-    assert_eq!(next_poll(&rig), unknown(Doubt::ExternalVolume));
+    assert_eq!(next_poll(&rig), unknown(Doubt::ExternalMuted));
 }
 
 /// 99,8% é tão perto que o engine nem conta como mudança de volume, e já altera as amostras.
 #[test]
 fn o_volume_mexido_por_fora_muda_o_veredito_no_proximo_poll() {
     let track = short_track();
-    for (device, below) in [
-        (Device::headphones(), VOLUME_OF_HEADPHONES),
-        (Device::dac(), unknown(Doubt::ExternalVolume)),
+    for (device, below, silenced) in [
+        (
+            Device::headphones(),
+            VOLUME_OF_HEADPHONES,
+            altered(Alteration::HeadphonesMuted),
+        ),
+        (
+            Device::dac(),
+            unknown(Doubt::ExternalVolume),
+            unknown(Doubt::ExternalMuted),
+        ),
     ] {
         let rig = without_ceiling(at_full_volume(device));
         rig.play(&track);
@@ -314,9 +326,10 @@ fn o_volume_mexido_por_fora_muda_o_veredito_no_proximo_poll() {
         for (volume, muted, expected) in [
             (0.998, false, below),
             (1.0, false, BitPerfect),
-            (1.0, true, below),
+            (1.0, true, silenced),
             (1.0, false, BitPerfect),
             (0.3, false, below),
+            (0.3, true, silenced),
         ] {
             hal::turn_volume(volume, muted);
             assert_eq!(next_poll(&rig), expected, "{volume} {muted}");

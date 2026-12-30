@@ -219,6 +219,7 @@ pub(crate) enum Fault {
     /// Só cada canal tem mudo: o do device inteiro não existe.
     MutePerChannel,
     MuteUnreadable,
+    BalanceUnreadable,
     DecibelsUnreadable,
     /// Em 100% o device amplifica: são +6 dB.
     GainAtFull,
@@ -513,6 +514,7 @@ impl Device {
     pub(crate) fn publishes(&mut self, object: AudioObjectID, selector: u32) -> bool {
         selector == kAudioDevicePropertyVolumeScalar && self.has(Fault::VolumeUnreadable)
             || selector == kAudioDevicePropertyMute && self.has(Fault::MuteUnreadable)
+            || selector == kAudioDevicePropertyStereoPan && self.has(Fault::BalanceUnreadable)
             || selector == kAudioDevicePropertyUsesVariableBufferFrameSizes
                 && self.has(Fault::LargestBlockUnreadable)
             || self.read(object, selector).is_ok()
@@ -651,6 +653,7 @@ impl Device {
                 };
                 volume.map(|scalar| full - 63.5 * (1.0 - scalar))
             }
+            kAudioDevicePropertyStereoPan if self.has(Fault::BalanceUnreadable) => None,
             kAudioDevicePropertyStereoPan => self.balance,
             kAudioDevicePropertyMute => {
                 let readable = !self.has(Fault::MuteUnreadable);

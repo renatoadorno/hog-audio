@@ -27,7 +27,8 @@ pub enum VolumeLevel {
     NoControl,
     /// Ele tem, e o player não consegue ler ou acompanhar.
     Unreadable,
-    /// Abaixo de 100%, ou mudo.
+    /// Mudo, com o volume em qualquer ponto.
+    Muted,
     BelowFull,
     /// Em 100%, que neste device não são 0 dB.
     FullWithGain,
@@ -47,7 +48,10 @@ impl VolumeLevel {
         balance: impl FnOnce() -> Option<f32>,
     ) -> Self {
         const CENTER: f32 = 0.5;
-        if !is_full(scalar) || muted {
+        if muted {
+            return VolumeLevel::Muted;
+        }
+        if !is_full(scalar) {
             return VolumeLevel::BelowFull;
         }
         if decibels().is_some_and(|decibels| decibels.abs() > 0.0) {
@@ -56,7 +60,9 @@ impl VolumeLevel {
         let Some(balance) = balance() else {
             return VolumeLevel::Full;
         };
-        if (balance - CENTER).abs() <= f32::EPSILON {
+        if balance.is_nan() {
+            VolumeLevel::Unreadable
+        } else if (balance - CENTER).abs() <= f32::EPSILON {
             VolumeLevel::Full
         } else {
             VolumeLevel::Unbalanced
@@ -115,6 +121,7 @@ pub enum Alteration {
     AirPlay,
     EndedEarly,
     Underrun,
+    HeadphonesMuted,
     HeadphonesVolume,
 }
 
@@ -125,6 +132,7 @@ pub enum Doubt {
     UnrecognizedOutput,
     MoreThanTwoChannels,
     UnreadableVolume,
+    ExternalMuted,
     ExternalVolume,
     GainAtFullVolume,
     Balance,
@@ -155,6 +163,7 @@ impl std::fmt::Display for Alteration {
             Alteration::AirPlay => "o AirPlay converte o som",
             Alteration::EndedEarly => "a faixa acabou antes da hora, e faltou música",
             Alteration::Underrun => "a música atrasou, e saiu silêncio no lugar",
+            Alteration::HeadphonesMuted => "o fone está no mudo",
             Alteration::HeadphonesVolume => {
                 "abaixo de 100%, o macOS aplica o volume do fone nas amostras"
             }
@@ -169,6 +178,7 @@ impl std::fmt::Display for Doubt {
             Doubt::UnrecognizedOutput => "o player não conhece este tipo de saída",
             Doubt::MoreThanTwoChannels => "o device está num formato de mais de 2 canais",
             Doubt::UnreadableVolume => "o player não consegue acompanhar o volume deste device",
+            Doubt::ExternalMuted => "o device está no mudo, e o player não sabe onde ele o aplica",
             Doubt::ExternalVolume => {
                 "o volume está abaixo de 100%, e o player não sabe onde o device o aplica"
             }
@@ -230,8 +240,18 @@ fn alteration(path: &SoundPath, playing: Playing) -> Option<Alteration> {
     if underruns > 0 {
         return Some(Alteration::Underrun);
     }
-    (output == Output::Headphones && volume == VolumeLevel::BelowFull)
-        .then_some(Alteration::HeadphonesVolume)
+    if output != Output::Headphones {
+        return None;
+    }
+    match volume {
+        VolumeLevel::Muted => Some(Alteration::HeadphonesMuted),
+        VolumeLevel::BelowFull => Some(Alteration::HeadphonesVolume),
+        VolumeLevel::NoControl
+        | VolumeLevel::Unreadable
+        | VolumeLevel::FullWithGain
+        | VolumeLevel::Unbalanced
+        | VolumeLevel::Full => None,
+    }
 }
 
 fn doubt(path: &SoundPath, playing: Playing) -> Option<Doubt> {
@@ -259,6 +279,7 @@ fn doubt(path: &SoundPath, playing: Playing) -> Option<Doubt> {
     }
     match volume {
         VolumeLevel::Full => None,
+        VolumeLevel::Muted => Some(Doubt::ExternalMuted),
         VolumeLevel::BelowFull => Some(Doubt::ExternalVolume),
         VolumeLevel::FullWithGain => Some(Doubt::GainAtFullVolume),
         VolumeLevel::Unbalanced => Some(Doubt::Balance),
@@ -369,6 +390,23 @@ mod tests {
             ),
         ] {
             assert_eq!(judge(&path, HEALTHY), altered(cause), "{path:?}");
+        }
+    }
+
+    /// Com o mudo ligado, o slider pode estar em 100%: dizer "abaixo de 100%" confundiria o ouvinte.
+    #[test]
+    fn o_mudo_tem_o_seu_motivo() {
+        for scalar in [1.0, 0.3] {
+            let volume = VolumeLevel::at(scalar, true, || None, || None);
+            for (path, verdict) in [
+                (HEADPHONES, altered(Alteration::HeadphonesMuted)),
+                (DAC, unknown(Doubt::ExternalMuted)),
+            ] {
+                let verdict_now = judge(&SoundPath { volume, ..path }, HEALTHY);
+                assert_eq!(verdict_now, verdict);
+                let text = verdict_now.to_string();
+                assert!(text.contains("mudo") && !text.contains("100%"), "{text}");
+            }
         }
     }
 
@@ -495,14 +533,24 @@ mod tests {
                 VolumeLevel::Full
             );
         }
-        for balance in [0.0, 0.49, 1.0, f32::NAN] {
+        for balance in [0.0, 0.49, 1.0] {
             assert_eq!(
                 VolumeLevel::at(1.0, false, zero, || Some(balance)),
                 VolumeLevel::Unbalanced,
                 "{balance}"
             );
         }
-        for (scalar, muted) in [(1.0, true), (0.999, false), (0.0, false), (f32::NAN, false)] {
+        assert_eq!(
+            VolumeLevel::at(1.0, false, zero, || Some(f32::NAN)),
+            VolumeLevel::Unreadable,
+            "o balanço que não se lê não está fora do centro"
+        );
+        for (scalar, muted, expected) in [
+            (1.0, true, VolumeLevel::Muted),
+            (0.999, false, VolumeLevel::BelowFull),
+            (0.0, false, VolumeLevel::BelowFull),
+            (f32::NAN, false, VolumeLevel::BelowFull),
+        ] {
             assert_eq!(
                 VolumeLevel::at(
                     scalar,
@@ -510,7 +558,7 @@ mod tests {
                     || unreachable!("os decibéis não decidem aqui"),
                     || unreachable!("o balanço não decide aqui")
                 ),
-                VolumeLevel::BelowFull,
+                expected,
                 "{scalar} {muted}"
             );
         }

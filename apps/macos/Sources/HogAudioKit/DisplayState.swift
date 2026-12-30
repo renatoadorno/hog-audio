@@ -56,7 +56,7 @@ public func displayState(
             )
         ]
         if let modeSeal = seal(snapshot: snapshot) { parts.append(modeSeal) }
-        if let verdict = verdictLabel(snapshot: snapshot) { parts.append(verdict) }
+        if let verdict = verdictLabel(snapshot.verdict) { parts.append(verdict) }
         if snapshot.underruns > 0 { parts.append("\(snapshot.underruns) underruns") }
         technicalLine = parts.joined(separator: " · ")
     }
@@ -91,7 +91,7 @@ private func outputModeHelp(snapshot: Snapshot) -> String {
         isShared
         ? "Clique para voltar ao exclusivo."
         : "Clique para o compartilhado, em que os outros apps tocam junto."
-    return [mode, verdictSentence(snapshot: snapshot), click]
+    return [mode, verdictSentence(snapshot.verdict), click]
         .compactMap(\.self).joined(separator: " ")
 }
 
