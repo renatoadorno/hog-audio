@@ -94,7 +94,7 @@ impl Engine {
         let live = inner
             .hogged
             .as_ref()
-            .filter(|_| self.volume_is_ours(inner))
+            .filter(|hogged| self.may_adopt_volume(inner, hogged.device_id()))
             .and_then(HoggedDevice::read_volume)
             .map(|(scalar, _)| scalar);
         let Some(scalar) = live.or_else(|| self.status.volume()) else {

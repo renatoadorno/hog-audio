@@ -417,6 +417,68 @@ fn a_troca_de_modo_nao_leva_o_volume_de_quem_tomou_o_device() {
     assert_eq!(shown, Some(0.3));
 }
 
+/// Sob suspeita, o pedido do slider não chega ao device. Se a próxima partida vier antes da conferência, ela tem de
+/// usar os 10% que a tela mostra, e não os 45% que o device ainda tem.
+#[test]
+fn a_partida_antes_da_conferencia_usa_o_volume_pedido_sob_suspeita() {
+    let track = track_44_16();
+    let pause_with_another_rate: fn(&Rig) = |rig| {
+        rig.pause();
+        hal::change_rate_by_other_app(48_000.0);
+    };
+    for (case, before, loads_another) in [
+        ("Play com o rate trocado", pause_with_another_rate, false),
+        ("Play no fim da faixa", Rig::listen_to_end, false),
+        ("outra faixa", Rig::pause, true),
+    ] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+        rig.play(&track);
+        before(&rig);
+        rig.engine.status().set_device_suspect(true);
+        rig.engine.set_volume(0.1).expect("deveria guardar");
+
+        if loads_another {
+            rig.engine.load(track.path()).expect("deveria carregar");
+        }
+        rig.engine.play().expect("deveria tocar");
+
+        assert_eq!(hal::settings().volume, Some(0.1), "{case}");
+        assert_eq!(rig.engine.status().volume(), Some(0.1), "{case}");
+    }
+}
+
+/// O device pode ter mudado por fora no mesmo instante, e ninguém sabe qual dos dois volumes é o último. Vale o mais
+/// baixo.
+#[test]
+fn sob_suspeita_a_partida_usa_o_mais_baixo_entre_o_slider_e_o_device() {
+    let track = track_44_16();
+    let switch_mode: fn(&Rig) = |rig| {
+        rig.engine
+            .set_output_mode(OutputMode::Shared)
+            .expect("deveria trocar de modo");
+    };
+    let start_over: fn(&Rig) = |rig| {
+        rig.listen_to_end();
+        rig.engine.play().expect("deveria tocar");
+    };
+    for (command, start) in [("troca", switch_mode), ("Play", start_over)] {
+        for (slider, device) in [(0.1, 0.45), (0.8, 0.45), (0.45, 0.1)] {
+            let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+            rig.play(&track);
+            rig.engine.status().set_device_suspect(true);
+            rig.engine.set_volume(slider).expect("deveria guardar");
+            hal::turn_volume(device, false);
+
+            start(&rig);
+
+            let case = format!("{command}: slider em {slider}, device em {device}");
+            let lowest = Some(slider.min(device));
+            assert_eq!(hal::settings().volume, lowest, "{case}");
+            assert_eq!(rig.engine.status().volume(), lowest, "{case}");
+        }
+    }
+}
+
 /// O device que anda de 10 em 10% responde erro aos 87% e vai a 90%. A tela mostra onde ele ficou, com ou sem os
 /// avisos dele, e a faixa seguinte parte dali.
 #[test]

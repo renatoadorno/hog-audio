@@ -1041,13 +1041,20 @@ impl Engine {
         self.adopt_live_volume(inner, device);
     }
 
-    /// O volume que o device tem agora é o do ouvinte. Com outro app no device, ele é do outro app: adotado, a
-    /// faixa seguinte partiria nele sem teto.
-    fn volume_is_ours(&self, inner: &EngineInner) -> bool {
+    /// O volume que o device tem agora pode virar o pedido da próxima partida. Com outro app no device, não: o
+    /// volume é dele, e a faixa partiria nele sem teto. Sob suspeita, só se for mais baixo que o da tela: o que o
+    /// slider pediu ainda não chegou ao device, e não se sabe qual dos dois é o último.
+    fn may_adopt_volume(&self, inner: &EngineInner, device: AudioObjectID) -> bool {
         match self.live_problem(inner) {
-            None | Some(Problem::FormatChanged | Problem::RateChanged) => true,
-            Some(Problem::Disconnected | Problem::HogLost { .. }) => false,
+            None | Some(Problem::FormatChanged | Problem::RateChanged) => {}
+            Some(Problem::Disconnected | Problem::HogLost { .. }) => return false,
         }
+        if !self.status.device_suspect() {
+            return true;
+        }
+        let (live, _) = self.probe.volume(device);
+        let shown = self.status.volume();
+        live.is_some_and(|live| shown.is_none_or(|shown| live < shown))
     }
 
     /// Volume e mudo lidos agora. Um volume diferente do que o engine aplicou por último foi
@@ -1816,8 +1823,8 @@ impl Engine {
             .hogged
             .as_ref()
             .filter(|hogged| adopt_volume && hogged.baseline().is_some())
-            .filter(|_| self.volume_is_ours(inner))
-            .map(HoggedDevice::device_id);
+            .map(HoggedDevice::device_id)
+            .filter(|&device| self.may_adopt_volume(inner, device));
         if let Some(device) = acquired {
             self.adopt_live_volume(inner, device);
         }
