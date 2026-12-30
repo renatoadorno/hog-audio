@@ -22,7 +22,9 @@ const FLOAT_FRAME: usize = 8;
 
 #[test]
 fn pausar_e_retomar_nao_perde_nem_repete_nada() {
-    let track = Track::noise(Spec::stereo24(96_000, 40));
+    // 12 s, bem mais do que o teste ouve: enquanto a thread da pausa espera um núcleo, o device continua
+    // pedindo música, e tem de sobrar o bastante para encher o ring antes da última pausa.
+    let track = Track::noise(Spec::stereo24(96_000, 120));
     for mode in [OutputMode::Exclusive, OutputMode::Shared] {
         let rig = Rig::with(Device::headphones());
         rig.engine
