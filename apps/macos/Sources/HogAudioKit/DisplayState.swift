@@ -24,7 +24,7 @@ public struct DisplayState: Equatable, Sendable {
 }
 
 /// "hog ativo" com o device seguro no exclusivo; "compartilhado" com a faixa em uso no
-/// compartilhado, que nunca se declara bit-perfect (ADR 0005).
+/// compartilhado (ADR 0005). Diz só como o player usa o device: se o som sai intacto, quem diz é o veredito.
 private func seal(snapshot: Snapshot) -> String? {
     if snapshot.hogHeld { return "hog ativo" }
     // Em Finished o device continua retido, e é quando "por que o Mac segue mudo" mais
@@ -56,6 +56,7 @@ public func displayState(
             )
         ]
         if let modeSeal = seal(snapshot: snapshot) { parts.append(modeSeal) }
+        if let verdict = verdictLabel(snapshot: snapshot) { parts.append(verdict) }
         if snapshot.underruns > 0 { parts.append("\(snapshot.underruns) underruns") }
         technicalLine = parts.joined(separator: " · ")
     }
@@ -75,12 +76,23 @@ public func displayState(
         technicalLine: technicalLine,
         outputMode: snapshot.outputMode,
         outputModeLabel: isShared ? "Modo compartilhado" : "Modo exclusivo",
-        outputModeHelp: isShared
-            ? "Modo compartilhado: os outros apps tocam junto, e a reprodução nunca é "
-                + "bit-perfect. Clique para voltar ao exclusivo."
-            : "Modo exclusivo: o player toma o device só para si, bit-perfect. Clique para "
-                + "o compartilhado, em que os outros apps tocam junto."
+        outputModeHelp: outputModeHelp(snapshot: snapshot)
     )
+}
+
+/// O que o modo faz, o veredito do que sai agora e o que o clique faz.
+private func outputModeHelp(snapshot: Snapshot) -> String {
+    let isShared = snapshot.outputMode == .shared
+    let mode =
+        isShared
+        ? "Modo compartilhado: os outros apps tocam junto, e o macOS mistura o som."
+        : "Modo exclusivo: o player toma o device só para si."
+    let click =
+        isShared
+        ? "Clique para voltar ao exclusivo."
+        : "Clique para o compartilhado, em que os outros apps tocam junto."
+    return [mode, verdictSentence(snapshot: snapshot), click]
+        .compactMap(\.self).joined(separator: " ")
 }
 
 /// O relógio da faixa atual: tempo decorrido, duração e a fração tocada.

@@ -1,0 +1,204 @@
+import Foundation
+import HogAudioBindings
+import Testing
+
+@testable import HogAudioKit
+
+private let track = TrackFormat(
+    sampleRate: 96000, bitDepth: 24, bitrateKbps: nil, channels: 2,
+    codec: "flac", deviceName: "Fones de Ouvido Externos", totalSeconds: 208.7
+)
+
+private let lossyTrack = TrackFormat(
+    sampleRate: 44100, bitDepth: nil, bitrateKbps: 339, channels: 2,
+    codec: "aac", deviceName: "Fones de Ouvido Externos", totalSeconds: 208.7
+)
+
+private func snap(
+    _ verdict: Verdict?,
+    state: PlayerState = .playing,
+    mode: OutputMode = .exclusive,
+    muted: Bool = false,
+    underruns: UInt64 = 0
+) -> Snapshot {
+    Snapshot(
+        state: state, elapsedSeconds: 1, totalSeconds: 208.7,
+        underruns: underruns, volumeScalar: 0.3, muted: muted,
+        currentIndex: 0, queueLen: 1, queueVersion: 0,
+        deviceSuspect: false, problemSeq: 0, outputMode: mode,
+        hogHeld: mode == .exclusive && state != .loaded, verdict: verdict)
+}
+
+private func display(_ snapshot: Snapshot, format: TrackFormat = track) -> DisplayState {
+    displayState(snapshot: snapshot, metadata: nil, format: format)
+}
+
+private struct Reason {
+    let verdict: Verdict
+    /// Na linha técnica.
+    let label: String
+    /// Na dica do botão do modo.
+    let sentence: String
+
+    init(_ verdict: Verdict, _ label: String, _ sentence: String) {
+        self.verdict = verdict
+        self.label = label
+        self.sentence = sentence
+    }
+}
+
+/// Os motivos que acrescentam um texto à linha.
+private let reasons = [
+    Reason(
+        .altered(cause: .lossyTrack), "com perda",
+        "Faixa com perda: a compressão do arquivo já tirou parte da música."
+    ),
+    Reason(.altered(cause: .tuned), "afinado", "A afinação altera as amostras."),
+    Reason(
+        .altered(cause: .speakers), "caixas do Mac", "O macOS processa o som das caixas do Mac."),
+    Reason(.altered(cause: .bluetooth), "Bluetooth", "O Bluetooth comprime o som."),
+    Reason(.altered(cause: .airPlay), "AirPlay", "O AirPlay converte o som."),
+    Reason(
+        .altered(cause: .headphonesVolume), "volume < 100%",
+        "Abaixo de 100%, o macOS aplica o volume do fone nas amostras."
+    ),
+    Reason(
+        .unknown(doubt: .deviceUnconfirmed), "device mudou",
+        "Algo mudou no device, e o player ainda não o conferiu."
+    ),
+    Reason(
+        .unknown(doubt: .unrecognizedOutput), "saída desconhecida",
+        "O player não conhece este tipo de saída, e não sabe se ela altera o som."
+    ),
+    Reason(
+        .unknown(doubt: .moreThanTwoChannels), "mais de 2 canais",
+        "O device está num formato de mais de 2 canais, e o player não sabe se ele altera o som."
+    ),
+    Reason(
+        .unknown(doubt: .unreadableVolume), "volume ilegível",
+        "O player não consegue acompanhar o volume deste device."
+    ),
+    Reason(
+        .unknown(doubt: .externalVolume), "volume < 100%",
+        "O volume está abaixo de 100%, e o player não sabe onde o device o aplica."
+    ),
+    Reason(
+        .unknown(doubt: .balance), "balanço fora do centro",
+        "O balanço está fora do centro, e o player não sabe onde o macOS o aplica."
+    ),
+]
+
+@Test func bitPerfectApareceNaLinhaENaDicaQuandoOCoreOAfirma() {
+    let d = display(snap(.bitPerfect))
+    #expect(d.technicalLine == "96 kHz · 24 bit · flac · hog ativo · bit-perfect")
+    #expect(
+        d.outputModeHelp
+            == "Modo exclusivo: o player toma o device só para si. O som sai bit-perfect. "
+            + "Clique para o compartilhado, em que os outros apps tocam junto.")
+}
+
+@Test func cadaMotivoTemOTextoDeleNaLinhaENaDica() {
+    for reason in reasons {
+        let d = display(snap(reason.verdict))
+        #expect(
+            d.technicalLine == "96 kHz · 24 bit · flac · hog ativo · \(reason.label)",
+            "\(reason.verdict)")
+        #expect(
+            d.outputModeHelp
+                == "Modo exclusivo: o player toma o device só para si. \(reason.sentence) "
+                + "Clique para o compartilhado, em que os outros apps tocam junto.",
+            "\(reason.verdict)")
+    }
+}
+
+/// O selo já diz "compartilhado", e a dica já diz que o macOS mistura o som.
+@Test func noCompartilhadoOMotivoNaoSeRepete() {
+    let d = display(snap(.altered(cause: .sharedMode), mode: .shared))
+    #expect(d.technicalLine == "96 kHz · 24 bit · flac · compartilhado")
+    #expect(
+        d.outputModeHelp
+            == "Modo compartilhado: os outros apps tocam junto, e o macOS mistura o som. "
+            + "Clique para voltar ao exclusivo.")
+}
+
+@Test func aFaixaComPerdaDizIssoNosDoisModos() {
+    let exclusivo = display(snap(.altered(cause: .lossyTrack)), format: lossyTrack)
+    #expect(exclusivo.technicalLine == "44.1 kHz · AAC 339 kbps · hog ativo · com perda")
+
+    let compartilhado = display(
+        snap(.altered(cause: .lossyTrack), mode: .shared), format: lossyTrack)
+    #expect(compartilhado.technicalLine == "44.1 kHz · AAC 339 kbps · compartilhado · com perda")
+    #expect(compartilhado.outputModeHelp.contains("Faixa com perda"))
+}
+
+/// O contador já está na linha, e ele aparece mesmo quando o motivo é outro.
+@Test func oUnderrunNaoSeRepeteNaLinha() {
+    let d = display(snap(.altered(cause: .underrun), underruns: 3))
+    #expect(d.technicalLine == "96 kHz · 24 bit · flac · hog ativo · 3 underruns")
+    #expect(d.outputModeHelp.contains("A música atrasou, e saiu silêncio no lugar."))
+
+    let caixas = display(snap(.altered(cause: .speakers), underruns: 3))
+    #expect(
+        caixas.technicalLine == "96 kHz · 24 bit · flac · hog ativo · caixas do Mac · 3 underruns")
+}
+
+/// O core conta o mudo como volume abaixo de 100%, e o slider pode estar em 100%.
+@Test func noMudoOMotivoEOMudoENaoOVolume() {
+    for verdict in [
+        Verdict.altered(cause: .headphonesVolume), .unknown(doubt: .externalVolume),
+    ] {
+        let d = display(snap(verdict, muted: true))
+        #expect(d.technicalLine.hasSuffix("hog ativo · mudo"), "\(verdict)")
+        #expect(d.outputModeHelp.contains("O device está no mudo."), "\(verdict)")
+        #expect(!d.outputModeHelp.contains("100%"), "\(verdict)")
+    }
+    #expect(display(snap(.altered(cause: .speakers), muted: true)).technicalLine.contains("caixas"))
+}
+
+@Test func semVereditoATelaNaoAfirmaNemExplica() {
+    let d = display(snap(nil, state: .loaded))
+    #expect(d.technicalLine == "96 kHz · 24 bit · flac")
+    #expect(
+        d.outputModeHelp
+            == "Modo exclusivo: o player toma o device só para si. "
+            + "Clique para o compartilhado, em que os outros apps tocam junto.")
+}
+
+@Test func aPalavraSoApareceQuandoOCoreRespondeBitPerfect() {
+    let others: [Verdict?] =
+        reasons.map(\.verdict) + [.altered(cause: .sharedMode), .altered(cause: .underrun), nil]
+    for verdict in others {
+        for mode in [OutputMode.exclusive, .shared] {
+            for muted in [false, true] {
+                let d = display(snap(verdict, mode: mode, muted: muted))
+                for text in [d.technicalLine, d.outputModeHelp, d.outputModeLabel] {
+                    #expect(!text.contains("bit-perfect"), "\(text)")
+                }
+            }
+        }
+    }
+}
+
+/// Uma frase solta na tela não passa pelo core: a dica do botão já prometeu bit-perfect para faixa com
+/// perda. Comentário pode usar a palavra.
+@Test func nenhumOutroArquivoDoAppEscreveAPalavra() throws {
+    let sources = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: "Sources")
+    var checked = 0
+    for folder in ["HogAudioKit", "HogAudio"] {
+        let files = try FileManager.default.contentsOfDirectory(
+            at: sources.appending(path: folder), includingPropertiesForKeys: nil)
+        for file in files
+        where file.pathExtension == "swift" && file.lastPathComponent != "VerdictText.swift" {
+            checked += 1
+            for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n") {
+                let code = line.trimmingCharacters(in: .whitespaces)
+                #expect(
+                    code.hasPrefix("//") || !code.lowercased().contains("bit-perfect"),
+                    "\(file.lastPathComponent): \(code)")
+            }
+        }
+    }
+    #expect(checked > 5)
+}
