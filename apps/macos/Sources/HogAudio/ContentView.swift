@@ -125,7 +125,7 @@ struct ContentView: View {
             ClockView(model: model)
             transport
             VolumeControl(model: model)
-            HStack(spacing: 6) {
+            HStack(spacing: PlayerLayout.technicalLineSpacing) {
                 if !model.display.technicalLine.isEmpty {
                     Text(model.display.technicalLine)
                         .font(.caption2.monospaced())

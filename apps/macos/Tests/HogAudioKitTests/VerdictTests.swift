@@ -51,7 +51,7 @@ private struct Reason {
 private let reasons = [
     Reason(
         .altered(cause: .lossyTrack), "com perda",
-        "Faixa com perda: a compressão do arquivo já tirou parte da música."
+        "Faixa com perda: a compressão do arquivo já perdeu parte da música."
     ),
     Reason(.altered(cause: .tuned), "afinado", "A afinação altera as amostras."),
     Reason(
@@ -79,7 +79,7 @@ private let reasons = [
         "O player não consegue acompanhar o volume deste device."
     ),
     Reason(
-        .unknown(doubt: .externalVolume), "volume < 100%",
+        .unknown(doubt: .externalVolume), "volume do DAC < 100%",
         "O volume está abaixo de 100%, e o player não sabe onde o device o aplica."
     ),
     Reason(
@@ -93,7 +93,7 @@ private let reasons = [
     #expect(d.technicalLine == "96 kHz · 24 bit · flac · hog ativo · bit-perfect")
     #expect(
         d.outputModeHelp
-            == "Modo exclusivo: o player toma o device só para si. O som sai bit-perfect. "
+            == "Modo exclusivo: o player toma o device só para si. O som é bit-perfect. "
             + "Clique para o compartilhado, em que os outros apps tocam junto.")
 }
 
@@ -179,12 +179,16 @@ private let reasons = [
     }
 }
 
-/// O motivo é o fim da linha, e é o que sumiria primeiro. A fonte é a do `ContentView`; ao lado da linha
-/// ficam o cadeado aberto, de 13 pt, e o espaço de 6.
-@Test func naJanelaMinimaALinhaInteiraCabe() {
+/// O que não coubesse sumiria pelo fim, e com ele o motivo. A fonte e o cadeado são os do `ContentView`.
+@Test func naJanelaMinimaALinhaInteiraCabe() throws {
     let font = NSFont.monospacedSystemFont(
         ofSize: NSFont.preferredFont(forTextStyle: .caption2).pointSize, weight: .regular)
-    let available = PlayerLayout.coverSide(in: PlayerLayout.minWindow) - 13 - 6
+    let openLock = try #require(
+        NSImage(systemSymbolName: "lock.open", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(textStyle: .caption2)))
+    let available =
+        PlayerLayout.coverSide(in: PlayerLayout.minWindow) - PlayerLayout.technicalLineSpacing
+        - openLock.size.width
     let widest = [
         TrackFormat(
             sampleRate: 176400, bitDepth: 24, bitrateKbps: nil, channels: 2,

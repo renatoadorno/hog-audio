@@ -19,7 +19,7 @@ func verdictLabel(snapshot: Snapshot) -> String? {
 func verdictSentence(snapshot: Snapshot) -> String? {
     switch snapshot.verdict {
     case nil: nil
-    case .bitPerfect: "O som sai bit-perfect."
+    case .bitPerfect: "O som é bit-perfect."
     case .altered(let cause): sentence(for: cause, muted: snapshot.muted)
     case .unknown(let doubt): sentence(for: doubt, muted: snapshot.muted)
     }
@@ -45,7 +45,7 @@ private func label(for doubt: Doubt, muted: Bool) -> String {
     case .unrecognizedOutput: "saída desconhecida"
     case .moreThanTwoChannels: "mais de 2 canais"
     case .unreadableVolume: "volume ilegível"
-    case .externalVolume: muted ? "mudo" : "volume < 100%"
+    case .externalVolume: muted ? "mudo" : "volume do DAC < 100%"
     case .balance: "balanço fora do centro"
     }
 }
@@ -54,7 +54,7 @@ private let mutedSentence = "O device está no mudo."
 
 private func sentence(for cause: Alteration, muted: Bool) -> String? {
     switch cause {
-    case .lossyTrack: "Faixa com perda: a compressão do arquivo já tirou parte da música."
+    case .lossyTrack: "Faixa com perda: a compressão do arquivo já perdeu parte da música."
     case .tuned: "A afinação altera as amostras."
     case .sharedMode: nil
     case .speakers: "O macOS processa o som das caixas do Mac."

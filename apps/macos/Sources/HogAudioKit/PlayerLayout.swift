@@ -10,8 +10,10 @@ public enum PlayerLayout {
     /// Todas as linhas desse bloco são de uma linha só, então a altura não depende da largura.
     /// Medido na janela real (261 pt com artista, álbum e linha técnica), mais folga de 3.
     public static let controlsHeight: CGFloat = 264
-    /// Até quanto a linha técnica encolhe antes de perder o fim, que é onde está o motivo do veredito.
+    /// Até quanto a linha técnica encolhe antes de perder o fim, por onde o motivo do veredito sumiria.
     public static let technicalLineMinScale: CGFloat = 0.7
+    /// Entre a linha técnica e o cadeado.
+    public static let technicalLineSpacing: CGFloat = 6
     public static let minQueueWidth: CGFloat = 340
     public static let coverRange: ClosedRange<CGFloat> = 320...560
     public static let minWindow = CGSize(width: 820, height: 640)
