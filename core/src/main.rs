@@ -5,7 +5,6 @@
 )]
 
 use std::io::Write;
-use std::sync::atomic::{AtomicI32, Ordering};
 
 use hog_audio::bit_perfect::Verdict;
 use hog_audio::engine::{DEFAULT_CEILING, DeviceReport, Engine, LoadedTrack, VolumeOutcome};
@@ -13,6 +12,7 @@ use hog_audio::ffi::{
     AudioStreamBasicDescription, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
     kAudioFormatFlagIsNonMixable,
 };
+use hog_audio::interrupt::{self, interrupted};
 use hog_audio::output_mode::OutputMode;
 use hog_audio::ring::aligned_read_size;
 use hog_audio::transitions::PlayerState;
@@ -20,27 +20,6 @@ use hog_audio::tuning::curve::{Curve, parse as parse_curve};
 use hog_audio::volume::{VolumeRequest, VolumeUnit, parse_volume};
 
 const DUMP_BLOCK_FRAMES: usize = 512;
-
-// Declarado à mão em vez de trazer a crate libc: o projeto mantém `coreaudio-sys` como
-// dependência única, e o que se precisa daqui é uma função só.
-unsafe extern "C" {
-    fn signal(sig: i32, handler: usize) -> usize;
-}
-
-const SIGHUP: i32 = 1;
-const SIGINT: i32 = 2;
-const SIGQUIT: i32 = 3;
-const SIGTERM: i32 = 15;
-
-static INTERRUPTED: AtomicI32 = AtomicI32::new(0);
-
-extern "C" fn on_interrupt(_sig: i32) {
-    INTERRUPTED.store(1, Ordering::Relaxed); // a limpeza é do main
-}
-
-fn interrupted() -> bool {
-    INTERRUPTED.load(Ordering::Relaxed) != 0
-}
 
 fn print_track_report(path: &str, track: &LoadedTrack) {
     println!("arquivo  : {path}");
@@ -459,11 +438,7 @@ fn main() {
     reason = "é a CLI inteira em ordem, do argumento ao código de saída"
 )]
 fn run() -> i32 {
-    for sig in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] {
-        // SAFETY: `on_interrupt` tem a assinatura que o `signal` espera, existe o programa inteiro e
-        // só escreve num atômico, o que um tratador de sinal pode fazer.
-        unsafe { signal(sig, on_interrupt as *const () as usize) };
-    }
+    interrupt::install();
 
     let options = match parse_args() {
         Ok(options) => options,

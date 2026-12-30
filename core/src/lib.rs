@@ -26,6 +26,7 @@ pub mod device_watch;
 pub mod engine;
 pub mod ffi;
 pub mod fixtures;
+pub mod interrupt;
 pub mod playback;
 mod remote;
 pub mod ring;
