@@ -57,7 +57,8 @@ public final class PlayerViewModel {
     @ObservationIgnored private var format: TrackFormat? {
         didSet { trackChanging = false }
     }
-    /// Um comando está trocando a faixa: o core já pode responder pela nova, e `format` ainda é o da antiga.
+    /// Um comando está trocando a faixa, ou reabrindo o arquivo dela, que pode ser outro: o core já pode
+    /// responder pelo novo, e `format` ainda é o do antigo.
     @ObservationIgnored private var trackChanging = false
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var lastQueueVersion: UInt64?
@@ -651,6 +652,8 @@ public final class PlayerViewModel {
             let shouldPlay = display.canPlay
             let shouldPause = display.canPause
             guard shouldPlay || shouldPause else { return }
+            // A pausa não reabre o arquivo.
+            if shouldPlay { trackChanging = true }
             do {
                 try await timed(shouldPause ? "pause" : "play", queuedAt: queuedAt) { [player] in
                     if shouldPause {
@@ -692,6 +695,7 @@ public final class PlayerViewModel {
             await previous?.value
             guard !shuttingDown else { return }
             let target: OutputMode = player.snapshot().outputMode == .shared ? .exclusive : .shared
+            trackChanging = true
             do {
                 try await timed("troca de modo", queuedAt: queuedAt) { [player] in
                     try player.setOutputMode(mode: target)
