@@ -10,14 +10,14 @@ use crate::ffi::{
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::bit_perfect::Output;
 use crate::device_watch::{WatchState, Watched};
-use crate::format::{
+use crate::playback::{Playback, io_proc};
+use audio_domain::bit_perfect::Output;
+use audio_domain::format::{
     Assumed, DeviceCaps, FileFormat, FormatFamily, PcmFormat, PhysicalFormatDesc, SampleRateRange,
     SampleType, check_assumed,
 };
-use crate::playback::{Playback, io_proc};
-use crate::recovery::{Baseline, LiveSignals, PhysicalFormat, SharedBaseline};
+use audio_domain::recovery::{Baseline, LiveSignals, PhysicalFormat, SharedBaseline};
 
 const SCOPE_GLOBAL: u32 = kAudioObjectPropertyScopeGlobal;
 const SCOPE_OUTPUT: u32 = kAudioObjectPropertyScopeOutput;
@@ -1994,7 +1994,7 @@ mod tests {
         let depois = live_signals(device.id, device.stream_id);
 
         assert_eq!(
-            crate::recovery::verdict(&depois, &base),
+            audio_domain::recovery::verdict(&depois, &base),
             None,
             "{depois:?} x {base:?}"
         );

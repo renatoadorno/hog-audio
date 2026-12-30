@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 use coreaudio_sys::*;
 
 use crate::ring::{RingBuffer, aligned_read_size};
-use crate::status::SharedStatus;
+use audio_domain::status::SharedStatus;
 
 /// Estado compartilhado entre a thread que decodifica e o IOProc de tempo real.
 #[derive(Debug)]

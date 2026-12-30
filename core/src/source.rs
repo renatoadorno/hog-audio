@@ -5,7 +5,7 @@
 use coreaudio_sys::*;
 
 use crate::ffi::{os_status_text, size_of_u32};
-use crate::format::{FileFormat, Resolution, SampleType};
+use audio_domain::format::{FileFormat, Resolution, SampleType};
 
 #[derive(Debug)]
 pub struct AudioSource {
