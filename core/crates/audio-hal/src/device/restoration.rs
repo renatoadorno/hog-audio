@@ -135,20 +135,8 @@ impl HoggedDevice {
             return;
         }
 
-        self.stop();
-        if self.proc_id.is_some() {
-            // SAFETY: `proc_id` foi registrado neste device e é zerado logo abaixo: ninguém o usa de
-            // novo.
-            let status = unsafe { AudioDeviceDestroyIOProcID(self.device_id, self.proc_id) };
-            self.destroy_failed = status != 0;
-            self.proc_id = None;
-            // Se nem o stop nem o destroy funcionaram, o callback pode continuar vivo, e o `Playback`
-            // que ele lê fica vazado de propósito.
-            let playback = self.playback.take();
-            if self.stop_failed && self.destroy_failed {
-                std::mem::forget(playback);
-            }
-        }
+        // Para e destrói o callback, antes de mexer no formato.
+        self.callback = None;
 
         // No compartilhado o rate, o formato e o volume são do sistema: a soltura só para o
         // IOProc. O rate original volta na soltura final, pelo engine (ADR 0005).

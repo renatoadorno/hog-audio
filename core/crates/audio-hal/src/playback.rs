@@ -130,10 +130,10 @@ pub(crate) unsafe extern "C" fn io_proc(
     // contratos independentes — todas repousam sobre os mesmos três invariantes:
     //
     // 1. `context` é o ponteiro registrado em `AudioDeviceCreateIOProcID` e aponta para um
-    //    `Playback` ainda vivo. Quem garante é o `HoggedDevice` (`device.rs`): ele guarda o
-    //    `Arc<Playback>` de `start` até parar o device e destruir o registro do callback, e o vaza
-    //    se as duas chamadas falharem. Que nenhum callback corra depois disso vem do
-    //    comportamento do Core Audio; o cabeçalho dele não promete.
+    //    `Playback` ainda vivo. Quem garante é o `RegisteredCallback` (`device/callback.rs`): ele
+    //    guarda o `Arc<Playback>` até destruir o registro, e o vaza se a destruição falhar. Que
+    //    nenhum callback corra depois de destruído vem do comportamento do Core Audio; o cabeçalho
+    //    dele não promete, e por isso o engine ainda segura uma referência até o fim da soltura.
     // 2. `output_data`, e cada `mBuffers[i].mData` dentro dele, vêm do Core Audio válidos por
     //    `mDataByteSize` bytes enquanto a chamada durar. O cabeçalho (`AudioHardware.h`) prevê
     //    `mData` nulo em stream desligado, e o player não desliga nenhum: isso se faz escrevendo

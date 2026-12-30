@@ -56,30 +56,32 @@ fn o_device_segura_o_que_o_callback_le_ate_o_callback_ser_destruido() {
     assert_eq!(alive.strong_count(), 0, "ninguém mais o lê");
 }
 
-/// Com o callback talvez vivo, perder a memória é o único jeito de ele não ler o que já foi liberado.
+/// Com o callback ainda registrado, perder a memória é o único jeito de ele não ler o que já foi liberado.
 #[test]
-fn o_playback_so_e_vazado_quando_nem_a_parada_nem_a_destruicao_funcionam() {
-    let cases: [(&[Fault], usize); 3] = [
+fn o_playback_so_e_vazado_quando_o_callback_nao_foi_destruido() {
+    let cases: [(&[Fault], usize); 5] = [
         (&[Fault::StopRefused], 0),
-        (&[Fault::DestroyRefused], 0),
+        (&[Fault::StartRefused], 0),
+        (&[Fault::DestroyRefused], 1),
         (&[Fault::StopRefused, Fault::DestroyRefused], 1),
+        (&[Fault::StartRefused, Fault::DestroyRefused], 1),
     ];
     for (faults, left) in cases {
         let mac = SimulatedMac::with(Device::headphones().with_faults(faults));
         let mut held = hold_default_output();
         let (reader, alive) = music_for(&held);
-        held.start(reader).expect("deveria tocar");
+        let started = held.start(reader);
+        assert_eq!(started.is_ok(), !faults.contains(&Fault::StartRefused));
 
         drop(held);
 
         assert_eq!(alive.strong_count(), left, "{faults:?}");
-        if left > 0 {
+        if faults == [Fault::StopRefused, Fault::DestroyRefused] {
             mac.listen(1);
         }
     }
 }
 
-/// O segundo registro soltaria o `Playback` do primeiro com o callback dele ainda vivo.
 #[test]
 fn o_segundo_start_e_recusado_e_o_primeiro_continua_tocando() {
     let mac = SimulatedMac::with(Device::headphones());
