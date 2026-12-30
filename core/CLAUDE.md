@@ -2,8 +2,8 @@
 
 ## Onde a mudança entra
 
-O core é um workspace, com os crates em `crates/`. Só o `audio-hal`, que tem o engine e o que fala com o Core Audio,
-guarda o código fora da pasta dele, em `core/src/` e `core/tests/`. **Teste novo em `core/tests/` pede um `[[test]]` no
+O core é um workspace, com os crates em `crates/`. Só o `audio-hal`, que fala com o Core Audio, guarda o código fora
+da pasta dele, em `core/src/` e `core/tests/`. **Teste novo em `core/tests/` pede um `[[test]]` no
 manifesto do `audio-hal`:** sem ele o teste não roda, e nada reprova.
 
 - **Regra nova:** no `audio-domain`, com teste ao lado. Ele não toca no hardware e não conhece o Core Audio nem o
@@ -13,8 +13,9 @@ manifesto do `audio-hal`:** sem ele o teste não roda, e nada reprova.
 - **O que o Swift enxerga:** no `audio-ffi`, em `api`. O enum do domínio é descrito de novo em `remote`, que o exporta
   pelo uniffi, e a documentação dali é a que o Swift recebe.
 - **A CLI:** no `audio-cli`, que usa o `Engine` direto, sem passar pela API.
-- **Efeito no hardware, em arquivo ou em thread:** em `device`, `source` e `engine`, que só aplicam a
-  regra.
+- **Efeito no hardware ou em arquivo:** em `device` e `source`, no `audio-hal`, que só aplicam a regra.
+- **Comando do player, fila e thread:** no `audio-engine`, que proíbe `unsafe`. O que pede `unsafe` vira função segura
+  no `audio-hal`, com a garantia no tipo e não num comentário.
 - **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`. O tipo ou a constante do Core Audio que outro crate
   do player usa sai da lista que o `ffi` reexporta, e não do `coreaudio-sys`.
 
