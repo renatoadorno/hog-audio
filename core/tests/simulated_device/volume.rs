@@ -376,6 +376,68 @@ fn trocar_de_modo_entre_as_faixas_nao_desfaz_o_teto() {
     }
 }
 
+/// Os outros caminhos em que soltar o device desfaz o teto: o formato trocado por fora, a volta atrasada de quem não
+/// disse o dono, e uma faixa noutra saída no meio.
+#[test]
+fn o_volume_que_o_teto_segurava_vale_por_qualquer_caminho_ate_o_compartilhado() {
+    let track = track_44_16();
+    let format_changed: fn(&Rig, &Track) = |rig, _| {
+        hal::change_rate_by_other_app(48_000.0);
+        rig.engine.status().set_device_suspect(true);
+        assert!(rig.engine.recover().is_some(), "o formato mudou");
+    };
+    let returned_late: fn(&Rig, &Track) = |rig, _| {
+        hal::hide_hog_owner();
+        rig.engine
+            .shutdown()
+            .expect_err("o device continua com o player");
+        hal::show_hog_owner();
+    };
+    let elsewhere: fn(&Rig, &Track) = |rig, track| {
+        rig.engine.shutdown().expect("deveria soltar");
+        hal::switch_output_to(Device::dac().with_volume(None));
+        rig.play(track);
+        rig.engine.shutdown().expect("deveria soltar");
+        hal::switch_output_back();
+    };
+    for (case, release) in [
+        ("formato trocado", format_changed),
+        ("volta atrasada", returned_late),
+        ("outra saída", elsewhere),
+    ] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+        rig.play(&track);
+        assert_eq!(hal::settings().volume, Some(0.5), "{case}: o teto");
+        release(&rig, &track);
+
+        rig.engine
+            .set_output_mode(OutputMode::Shared)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+
+        assert_eq!(hal::settings().volume, Some(0.5), "{case}");
+        assert_eq!(rig.engine.status().volume(), Some(0.5), "{case}");
+    }
+}
+
+/// O que o teto segurava vale para a primeira faixa. Se o ouvinte sobe o volume nela, a seguinte não desce de novo.
+#[test]
+fn no_compartilhado_o_volume_que_o_teto_segurava_nao_volta_depois_do_slider() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+    rig.play(&track);
+    rig.engine.shutdown().expect("deveria soltar");
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("parado, a troca só escolhe");
+    rig.play(&track);
+    rig.engine.set_volume(0.8).expect("deveria subir");
+
+    rig.play(&track);
+
+    assert_eq!(hal::settings().volume, Some(0.8));
+}
+
 /// O volume se lia na carga e sumiu antes do Play. Não é um DAC sem volume: ninguém sabe em quanto a faixa sairia.
 #[test]
 fn o_volume_que_some_entre_a_carga_e_o_play_recusa_a_partida() {

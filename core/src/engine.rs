@@ -1478,6 +1478,7 @@ impl Engine {
         // baixou o do device, vale o dele.
         let held_by_ceiling = inner.held_by_ceiling.as_ref().filter(|held| {
             mode == OutputMode::Shared
+                && held.is_for(&device.uid)
                 && volume_live.is_some_and(|live| f64::from(live) > held.request.value)
         });
         let requested = inner.volume.as_ref().or(held_by_ceiling);
@@ -1724,7 +1725,9 @@ impl Engine {
         {
             requested.mark_delivered();
         }
-        inner.held_by_ceiling = None;
+        inner
+            .held_by_ceiling
+            .take_if(|held| held.is_for(&device.uid));
         inner.origin_frame = from_frame;
         inner.start_frame = 0;
         inner.rate_changed_outside = false;
@@ -1798,13 +1801,15 @@ impl Engine {
         }
         // A última chance de ver uma mudança de volume cuja notificação não chegou: a
         // restauração devolve o volume de antes do hog, e a mudança se perderia.
-        let acquired = inner
+        let exclusive = inner
             .hogged
             .as_ref()
-            .filter(|hogged| adopt_volume && hogged.baseline().is_some())
-            .map(HoggedDevice::device_id)
-            .filter(|&device| self.may_adopt_volume(inner, device));
-        if let Some(device) = acquired {
+            .filter(|hogged| hogged.baseline().is_some())
+            .map(HoggedDevice::device_id);
+        if let Some(device) = exclusive
+            && adopt_volume
+            && self.may_adopt_volume(inner, device)
+        {
             self.adopt_live_volume(inner, device);
         }
         // O IOProc é destruído em `finish`, antes de o `Arc<Playback>` cair: o callback lê o
@@ -1814,8 +1819,10 @@ impl Engine {
             Some(hogged) => give_back(hogged, &mut inner.unrestored),
             None => Ok(()),
         };
-        if let Some(device) = acquired {
-            inner.held_by_ceiling = self.volume_that_was_held(inner, device);
+        if let Some(device) = exclusive
+            && let Some(held) = self.volume_that_was_held(inner, device)
+        {
+            inner.held_by_ceiling = Some(held);
         }
         if inner
             .hogged
@@ -1835,15 +1842,21 @@ impl Engine {
         restore
     }
 
-    /// O volume da tela, se soltar `device` o deixou mais alto do que ela mostra.
+    /// O volume da tela, se soltar `device` o deixou mais alto do que ela mostra, ou ainda vai deixar: o que não
+    /// disse o dono volta depois.
     fn volume_that_was_held(
         &self,
         inner: &EngineInner,
         device: AudioObjectID,
     ) -> Option<RequestedVolume> {
         let shown = self.status.volume()?;
-        let (live, _) = self.probe.volume(device);
-        (live? > shown).then(|| RequestedVolume::read_from_device(shown, inner.device_uid()))
+        let raised = self.probe.volume(device).0.is_some_and(|live| live > shown);
+        let will_return = inner
+            .hogged
+            .as_ref()
+            .is_some_and(HoggedDevice::owner_unknown);
+        (raised || will_return)
+            .then(|| RequestedVolume::read_from_device(shown, inner.device_uid()))
     }
 
     /// Descarta os campos da faixa carregada. Não toca no device: quem chama decide se e
