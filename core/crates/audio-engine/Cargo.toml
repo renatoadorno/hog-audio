@@ -1,0 +1,16 @@
+[package]
+name = "audio-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Os helpers de teste que outro crate usa. Só se liga em `[dev-dependencies]`: o player não os leva.
+testing = ["audio-hal/testing"]
+
+[dependencies]
+audio-hal = { path = "../audio-hal" }
+
+[lints]
+workspace = true

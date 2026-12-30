@@ -11,7 +11,7 @@ use audio_domain::output_mode::OutputMode;
 use audio_domain::transitions::PlayerState;
 use audio_domain::tuning::curve::{Curve, parse as parse_curve};
 use audio_domain::volume::{VolumeRequest, VolumeUnit, parse_volume};
-use audio_hal::engine::{DEFAULT_CEILING, DeviceReport, Engine, LoadedTrack, VolumeOutcome};
+use audio_engine::engine::{DEFAULT_CEILING, DeviceReport, Engine, LoadedTrack, VolumeOutcome};
 use audio_hal::ffi::{
     AudioStreamBasicDescription, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
     kAudioFormatFlagIsNonMixable,

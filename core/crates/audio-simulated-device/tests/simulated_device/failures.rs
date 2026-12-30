@@ -8,7 +8,7 @@ use audio_domain::output_mode::OutputMode;
 use audio_domain::transitions::PlayerState;
 use audio_domain::tuning::curve::{Curve, CurvePoint};
 use audio_domain::volume::{VolumeRequest, VolumeUnit};
-use audio_hal::engine::Engine;
+use audio_engine::engine::Engine;
 
 use crate::device::{Device, Fault, Format, Sample, Settings};
 use crate::hal::{self, Write};

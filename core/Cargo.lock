@@ -81,6 +81,7 @@ name = "audio-cli"
 version = "0.1.0"
 dependencies = [
  "audio-domain",
+ "audio-engine",
  "audio-hal",
  "audio-simulated-device",
 ]
@@ -90,10 +91,18 @@ name = "audio-domain"
 version = "0.1.0"
 
 [[package]]
+name = "audio-engine"
+version = "0.1.0"
+dependencies = [
+ "audio-hal",
+]
+
+[[package]]
 name = "audio-ffi"
 version = "0.1.0"
 dependencies = [
  "audio-domain",
+ "audio-engine",
  "audio-hal",
  "audio-simulated-device",
  "uniffi",
@@ -112,6 +121,7 @@ name = "audio-simulated-device"
 version = "0.1.0"
 dependencies = [
  "audio-domain",
+ "audio-engine",
  "audio-ffi",
  "audio-hal",
  "coreaudio-sys",

@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 audio-domain = { path = "../audio-domain" }
+audio-engine = { path = "../audio-engine" }
 audio-hal = { path = "../audio-hal" }
 
 [dev-dependencies]

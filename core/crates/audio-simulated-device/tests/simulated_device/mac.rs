@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use audio_domain::transitions::PlayerState;
-use audio_hal::engine::Engine;
+use audio_engine::engine::Engine;
 use audio_hal::playback::Playback;
 use coreaudio_sys::*;
 

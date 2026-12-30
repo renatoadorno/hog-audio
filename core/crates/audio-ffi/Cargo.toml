@@ -12,10 +12,12 @@ crate-type = ["lib", "staticlib"]
 
 [dependencies]
 audio-domain = { path = "../audio-domain" }
+audio-engine = { path = "../audio-engine" }
 audio-hal = { path = "../audio-hal" }
 uniffi.workspace = true
 
 [dev-dependencies]
+audio-engine = { path = "../audio-engine", features = ["testing"] }
 audio-hal = { path = "../audio-hal", features = ["testing"] }
 audio-simulated-device = { path = "../audio-simulated-device" }
 

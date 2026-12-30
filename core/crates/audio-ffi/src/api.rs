@@ -11,7 +11,7 @@ use audio_domain::queue::{
 };
 use audio_domain::transitions::PlayerState;
 use audio_domain::volume::{VolumeRequest, VolumeUnit, parse_volume};
-use audio_hal::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry};
+use audio_engine::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry};
 use audio_hal::source::AudioSource;
 
 #[derive(Debug, uniffi::Record)]
@@ -638,7 +638,7 @@ mod tests {
 
     #[test]
     fn a_perda_do_device_atravessa_a_fronteira() {
-        use audio_hal::engine::testing::{dead_device_signals, engine_holding};
+        use audio_engine::engine::testing::{dead_device_signals, engine_holding};
         let (engine, sonda, watch) = engine_holding(PlayerState::Playing);
         let player = AudioPlayer::with_engine(engine);
         sonda.set_signals(dead_device_signals());
@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn remover_a_atual_com_o_device_perdido_deixa_carregada_a_que_assumiu() {
-        use audio_hal::engine::testing::{dead_device_signals, engine_holding};
+        use audio_engine::engine::testing::{dead_device_signals, engine_holding};
         let (engine, sonda, _watch) = engine_holding(PlayerState::Playing);
         let primeira = audio_hal::fixtures::path("t44_16.flac");
         let segunda = audio_hal::fixtures::path("t96_24.flac");
@@ -686,7 +686,7 @@ mod tests {
 
     #[test]
     fn o_modo_e_o_hog_seguro_atravessam_a_fronteira() {
-        use audio_hal::engine::testing::exclusive_engine;
+        use audio_engine::engine::testing::exclusive_engine;
         let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Paused);
         let player = AudioPlayer::with_engine(engine);
         let antes = player.snapshot();
