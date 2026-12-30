@@ -213,6 +213,8 @@ pub(crate) enum Fault {
     /// O volume existe, mas só se ajusta no próprio aparelho.
     VolumeFixed,
     VolumeUnreadable,
+    /// O volume que o device tinha deixa de existir.
+    VolumeGone,
     /// Só cada canal tem volume: o do device inteiro não existe.
     VolumePerChannel,
     /// Cada canal tem volume, além do que é do device inteiro.
@@ -647,7 +649,7 @@ impl Device {
         let volume = self
             .settings
             .volume
-            .filter(|_| !self.has(Fault::VolumeUnreadable));
+            .filter(|_| !self.has(Fault::VolumeUnreadable) && !self.has(Fault::VolumeGone));
         let level = match selector {
             kAudioDevicePropertyVolumeScalar => volume,
             kAudioDevicePropertyVolumeDecibels if self.has(Fault::DecibelsUnreadable) => None,
@@ -822,7 +824,11 @@ impl Device {
                 .retain(|fault| *fault != Fault::FirstVolumeIgnored);
             return Ok(());
         }
-        let volume = self.settings.volume.ok_or(UNKNOWN_PROPERTY)?;
+        let volume = self
+            .settings
+            .volume
+            .filter(|_| !self.has(Fault::VolumeGone))
+            .ok_or(UNKNOWN_PROPERTY)?;
         let stuck = scalar > volume && self.has(Fault::VolumeNeverRises);
         if !stuck && !self.has(Fault::VolumeIgnored) {
             self.settings.volume = Some(scalar);

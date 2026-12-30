@@ -129,6 +129,11 @@ pub(crate) fn when_hog_is_taken(action: impl FnOnce() + Send + 'static) {
     after(Write::TakeHog, action);
 }
 
+/// Corre `action` quando o player trocar o rate, que nos dois modos é parte da aquisição.
+pub(crate) fn when_rate_is_changed(rate: f64, action: impl FnOnce() + Send + 'static) {
+    after(Write::Rate(rate), action);
+}
+
 /// Corre `action` quando o player soltar o device: ao pular de faixa, o arquivo da nova já foi negociado,
 /// e a partida ainda vai reabri-lo.
 pub(crate) fn when_hog_is_released(action: impl FnOnce() + Send + 'static) {
@@ -163,6 +168,15 @@ pub(crate) fn unplug() {
 /// O mesmo device de volta, como estava.
 pub(crate) fn plug_back() {
     turn(&[], |device| device.alive = true);
+}
+
+/// O volume do device do ouvinte deixa de responder desta forma, ou volta a responder.
+pub(crate) fn lose_volume(fault: Fault) {
+    turn(&[], |device| device.develop(fault));
+}
+
+pub(crate) fn recover_volume(fault: Fault) {
+    turn(&[], |device| device.recover_from(fault));
 }
 
 /// Corre `command` com o device do ouvinte sem responder a nada. Ele volta como estava, ainda de quem era.

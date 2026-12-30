@@ -18,7 +18,8 @@ use crate::bit_perfect::{SoundPath, VolumeLevel, is_full};
 use crate::device::{
     HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_adjustable_volume,
     has_level_control, has_level_per_channel, has_mute_control, has_volume_control, live_balance,
-    live_decibels, live_signals, process_name, query_default_output_device, without_mixing_flag,
+    live_decibels, live_signals, live_volume, process_name, query_default_output_device,
+    without_mixing_flag,
 };
 use crate::device_watch::{WatchState, Watched, is_alive};
 use crate::format::{self, Decision, Route, SampleRateRange};
@@ -157,7 +158,7 @@ impl DeviceProbe for HalProbe {
     }
 
     fn volume(&self, device: AudioObjectID) -> (Option<f32>, Option<bool>) {
-        crate::device::live_volume(device)
+        live_volume(device)
     }
 
     fn default_output(&self, returning_to: Option<AudioObjectID>) -> Option<OutputDevice> {
@@ -221,10 +222,9 @@ impl RequestedVolume {
         }
     }
 
-    /// Por que o pedido não serve a `device`. Pergunte com ele já tomado: um device que sumiu também responde
-    /// que não tem volume.
-    fn unfit_for(&self, device: &OutputDevice) -> Option<Unfit> {
-        if self.source == VolumeSource::Listener && !has_adjustable_volume(device.id) {
+    /// Por que o pedido não serve a `device`.
+    fn unfit_for(&self, device: &OutputDevice, access: VolumeAccess) -> Option<Unfit> {
+        if self.source == VolumeSource::Listener && access == VolumeAccess::Fixed {
             return Some(Unfit::NotAdjustable);
         }
         (!request_applies(self.uid.as_deref(), &device.uid)).then_some(Unfit::AskedElsewhere)
@@ -237,6 +237,32 @@ enum Unfit {
     NotAdjustable,
     /// 80% num fone pode ser alto demais numa caixa.
     AskedElsewhere,
+}
+
+/// O que o player consegue fazer com o volume do device durante a partida.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VolumeAccess {
+    Adjustable,
+    /// O device não tem volume, ou só o ajusta no próprio aparelho.
+    Fixed,
+    /// O volume respondia antes da aquisição e não responde mais: não se sabe em quanto a faixa sairia.
+    Lost,
+}
+
+impl VolumeAccess {
+    /// Pergunte com o device já tomado: o que sumiu também responde que não tem volume. `adjustable_before` é a
+    /// resposta de antes da aquisição, que o reconfigura.
+    fn after_acquisition(device: &OutputDevice, adjustable_before: bool) -> Self {
+        let adjustable = has_adjustable_volume(device.id);
+        let unreadable = device.volume >= 0.0 && live_volume(device.id).0.is_none();
+        if adjustable && !unreadable {
+            Self::Adjustable
+        } else if adjustable || adjustable_before {
+            Self::Lost
+        } else {
+            Self::Fixed
+        }
+    }
 }
 
 struct EngineInner {
@@ -1357,6 +1383,7 @@ impl Engine {
         inner.decision = Some(decision.clone());
         inner.track = Some(describe_track(&source, &device));
 
+        let adjustable_before = has_adjustable_volume(device.id);
         let acquiring = Instant::now();
         // Registrados antes do acquire, para as esperas dele acordarem na notificação e nada
         // que mude depois passar despercebido. Falhar aqui não impede de tocar: sem listeners,
@@ -1400,15 +1427,24 @@ impl Engine {
         // publicação no `SharedStatus` fica para o fim da função — ver o comentário perto de
         // `self.status.set_volume` mais abaixo.
         let applying_volume = Instant::now();
+        let access = VolumeAccess::after_acquisition(&device, adjustable_before);
         let unfit = inner
             .volume
             .as_ref()
-            .and_then(|requested| requested.unfit_for(&device));
+            .and_then(|requested| requested.unfit_for(&device, access));
         let request = inner
             .volume
             .as_ref()
             .filter(|_| unfit.is_none())
             .map(|requested| &requested.request);
+        // Sem pedido, só o exclusivo depende do volume: é nele que o teto protege.
+        if access == VolumeAccess::Lost && (request.is_some() || mode == OutputMode::Exclusive) {
+            let error = format!(
+                "o volume de {} deixou de responder durante a partida; tente de novo",
+                device.name
+            );
+            return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
+        }
         // No compartilhado, o pedido explícito vale uma vez: aplicado, está consumido. O que não serve a este
         // device só é esquecido se a faixa tocar: numa partida que falha, o ouvinte não perde o que pediu.
         let forgets_request = unfit.is_some() || mode == OutputMode::Shared;

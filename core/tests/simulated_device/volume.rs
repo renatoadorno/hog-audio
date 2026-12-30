@@ -143,6 +143,48 @@ fn o_volume_pedido_ao_device_que_so_piscou_nao_sobe_escondido_na_proxima_faixa()
     }
 }
 
+/// O device que tinha volume e deixa de responder no meio da aquisição não é um device sem volume: ninguém sabe em
+/// quanto a faixa sairia. Com pedido, ele não seria cumprido; sem pedido, no exclusivo, o teto não agiria.
+#[test]
+fn o_volume_que_deixa_de_responder_na_aquisicao_recusa_a_partida() {
+    let track = Track::noise(Spec::stereo24(96_000, 2));
+    let losses = [
+        Fault::VolumeFixed,
+        Fault::VolumeGone,
+        Fault::VolumeUnreadable,
+    ];
+    for (mode, requested, starts_at) in [
+        (OutputMode::Exclusive, Some(0.1), 0.1),
+        (OutputMode::Shared, Some(0.1), 0.1),
+        (OutputMode::Exclusive, None, 0.5),
+    ] {
+        for loss in losses {
+            let case = format!("{mode:?}, pedido {requested:?}, {loss:?}");
+            let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+            rig.engine
+                .set_output_mode(mode)
+                .expect("parado, a troca só escolhe");
+            rig.engine.load(track.path()).expect("deveria carregar");
+            if let Some(requested) = requested {
+                rig.engine.set_volume(requested).expect("deveria guardar");
+            }
+            hal::when_rate_is_changed(96_000.0, move || hal::lose_volume(loss));
+            let shown = rig.engine.status().volume();
+
+            let error = rig.engine.play().expect_err(&case);
+
+            assert!(error.contains("volume"), "{case}: {error}");
+            assert!(!hal::writes().contains(&hal::Write::Start), "{case}");
+            assert_eq!(rig.engine.status().volume(), shown, "{case}");
+
+            hal::recover_volume(loss);
+            rig.engine.play().expect("o volume voltou a responder");
+            assert_eq!(hal::settings().volume, Some(starts_at), "{case}");
+            assert_eq!(rig.engine.status().volume(), Some(starts_at), "{case}");
+        }
+    }
+}
+
 /// Aqui a suspeita se confirma, e o device continua com o player. O pedido feito durante ela não chegou a ele.
 #[test]
 fn o_volume_pedido_sob_suspeita_nao_espera_o_play_depois_do_rate_trocado() {
