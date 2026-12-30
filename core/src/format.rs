@@ -207,7 +207,9 @@ fn preserves_every_bit(
     resolution: Resolution,
 ) -> bool {
     match (delivered_sample(resolution), sample_type) {
-        ((SampleType::Integer, bits), SampleType::Float) => bits <= FLOAT_EXACT_BITS,
+        ((SampleType::Integer, bits), SampleType::Float) => {
+            bits <= FLOAT_EXACT_BITS && bits_per_channel >= FLOAT32_BITS
+        }
         ((SampleType::Integer, bits), SampleType::Integer) => bits_per_channel >= bits,
         ((SampleType::Float, bits), SampleType::Float) => {
             bits == FLOAT32_BITS && bits_per_channel == FLOAT32_BITS
@@ -954,6 +956,39 @@ mod tests {
                 refused.reason.contains("não tem bits múltiplos de 8"),
                 "{}",
                 refused.reason
+            );
+        }
+    }
+
+    /// Os dois têm 32 bits, e nenhum guarda o outro.
+    #[test]
+    fn com_float_e_inteiro_de_32_cada_faixa_vai_para_o_seu() {
+        let int32 = non_mixable(int_format(0, 96000.0, 32));
+        let float32 = non_mixable(float_format(1, 96000.0));
+        for formats in [vec![int32, float32], vec![float32, int32]] {
+            let caps = caps_at_96k(formats);
+            for (file, index) in [(file(96000.0, 32, 2), 0), (float_file(96000.0, 32), 1)] {
+                assert_eq!(negotiate(&file, &caps).physical_format_index, index);
+            }
+        }
+    }
+
+    /// A mantissa do float de 16 guarda 11 bits.
+    #[test]
+    fn um_float_menor_que_32_nao_guarda_uma_faixa_inteira() {
+        let float16 = PhysicalFormatDesc {
+            bits_per_channel: 16,
+            ..float_format(0, 96000.0)
+        };
+        for bits in [16, 24] {
+            let d = negotiate(&file(96000.0, bits, 2), &caps_at_96k(vec![float16]));
+
+            assert!(!d.play);
+            assert_eq!(
+                d.reason,
+                format!(
+                    "nenhum formato físico do device em 96000 Hz comporta {bits} bits sem perda"
+                )
             );
         }
     }
