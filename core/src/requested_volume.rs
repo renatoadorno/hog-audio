@@ -59,6 +59,11 @@ impl RequestedVolume {
         }
     }
 
+    /// Vale no device de UID `uid`.
+    pub fn is_for(&self, uid: &str) -> bool {
+        request_applies(self.uid.as_deref(), uid)
+    }
+
     pub fn mark_delivered(&mut self) {
         self.delivered = true;
     }
@@ -66,7 +71,7 @@ impl RequestedVolume {
     /// O slider pediu isto ao device de UID `uid`, e não deu para escrever: ele sumiu, ou estava sob suspeita. A
     /// tela mostra o pedido, e o device continua em outro volume.
     pub fn awaits(&self, uid: Option<&str>) -> bool {
-        let asked_here = uid.is_some_and(|uid| request_applies(self.uid.as_deref(), uid));
+        let asked_here = uid.is_some_and(|uid| self.is_for(uid));
         self.source == VolumeSource::Listener && !self.delivered && asked_here
     }
 }
@@ -95,11 +100,12 @@ impl VolumeAccess {
     /// que sumiu também responde que não tem volume.
     pub fn from_answers(before: VolumeAnswer, now: VolumeAnswer) -> Self {
         let stopped_reading = before.readable && !now.readable;
-        if now.adjustable && !stopped_reading {
-            Self::Adjustable
-        } else if now.adjustable || before.adjustable {
+        let stopped_adjusting = before.adjustable && !now.adjustable;
+        if stopped_reading || stopped_adjusting {
             Self::Lost
-        } else if now.readable || before.readable {
+        } else if now.adjustable {
+            Self::Adjustable
+        } else if now.readable {
             Self::ReadOnly
         } else {
             Self::Absent
@@ -149,7 +155,7 @@ pub fn plan(requested: Option<&RequestedVolume>, target: Target<'_>) -> Result<V
                 VolumeAccess::Adjustable | VolumeAccess::Lost => false,
             };
             let nothing_to_adjust = requested.source != VolumeSource::CommandLine && cannot_adjust;
-            let asked_here = request_applies(requested.uid.as_deref(), uid);
+            let asked_here = requested.is_for(uid);
             match (asked_here, nothing_to_adjust) {
                 // No compartilhado, o pedido vale uma vez: aplicado, está consumido.
                 (true, false) => VolumePlan {
@@ -363,7 +369,7 @@ mod tests {
             (ok, none, VolumeAccess::Lost),
             (ok, hidden, VolumeAccess::Lost),
             (fixed, fixed, VolumeAccess::ReadOnly),
-            (fixed, none, VolumeAccess::ReadOnly),
+            (fixed, none, VolumeAccess::Lost),
             (none, none, VolumeAccess::Absent),
             (none, ok, VolumeAccess::Adjustable),
             (fixed, ok, VolumeAccess::Adjustable),

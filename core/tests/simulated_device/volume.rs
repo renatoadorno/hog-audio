@@ -376,6 +376,29 @@ fn trocar_de_modo_entre_as_faixas_nao_desfaz_o_teto() {
     }
 }
 
+/// O volume se lia na carga e sumiu antes do Play. Não é um DAC sem volume: ninguém sabe em quanto a faixa sairia.
+#[test]
+fn o_volume_que_some_entre_a_carga_e_o_play_recusa_a_partida() {
+    let track = track_44_16();
+    for requested in [None, Some(0.1)] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+        rig.engine.load(track.path()).expect("deveria carregar");
+        if let Some(requested) = requested {
+            rig.engine.set_volume(requested).expect("deveria guardar");
+        }
+        hal::lose_volume(Fault::VolumeGone);
+
+        let error = rig.engine.play().expect_err("o volume sumiu");
+
+        assert!(error.contains("deixou de responder"), "{error}");
+        hal::recover_volume(Fault::VolumeGone);
+        rig.engine.play().expect("o volume voltou");
+        let starts_at = Some(requested.unwrap_or(0.5));
+        assert_eq!(hal::settings().volume, starts_at);
+        assert_eq!(rig.engine.status().volume(), starts_at);
+    }
+}
+
 /// Na carga o volume não se lia, e o device parecia não ter nenhum. No Play ele se lê, e o teto vale.
 #[test]
 fn o_volume_que_so_se_le_depois_da_carga_tambem_respeita_o_teto() {
