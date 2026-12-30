@@ -196,7 +196,8 @@ pub fn plan(requested: Option<&RequestedVolume>, target: Target<'_>) -> Result<V
     // Sem pedido, só o exclusivo depende do volume: é nele que o teto protege.
     if access == VolumeAccess::Lost && (plan.applies || mode == OutputMode::Exclusive) {
         return Err(format!(
-            "o volume de {name} deixou de responder; tente de novo, ou escolha a faixa de novo na fila"
+            "o volume de {name} deixou de responder; tente de novo (escolhida de novo na fila, a faixa pode sair no \
+             volume do device, sem teto)"
         ));
     }
     Ok(plan)

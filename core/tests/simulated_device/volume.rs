@@ -668,7 +668,7 @@ fn insistir_no_play_sem_o_volume_que_respondia_nao_fura_o_teto() {
 
             for _ in 0..3 {
                 let error = rig.engine.play().expect_err(&case);
-                assert!(error.contains("escolha a faixa de novo"), "{error}");
+                assert!(error.contains("escolhida de novo na fila"), "{error}");
             }
             assert!(!hal::writes().contains(&hal::Write::Start), "{case}");
 
@@ -677,6 +677,30 @@ fn insistir_no_play_sem_o_volume_que_respondia_nao_fura_o_teto() {
             let starts_at = Some(requested.unwrap_or(0.5));
             assert_eq!(hal::settings().volume, starts_at, "{case}");
         }
+    }
+}
+
+/// Escolher a faixa de novo consulta o device outra vez, e o volume que se perdeu passa a ser o de um device que nunca
+/// teve um. A recusa cita esse caminho, e por isso diz em que volume a faixa sai por ele.
+#[test]
+fn a_recusa_avisa_que_escolhida_de_novo_a_faixa_sai_no_volume_do_device() {
+    let track = track_44_16();
+    for loss in [
+        Fault::VolumeFixed,
+        Fault::VolumeGone,
+        Fault::VolumeUnreadable,
+    ] {
+        let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+        rig.play(&track);
+        rig.engine.load(track.path()).expect("deveria carregar");
+        hal::lose_volume(loss);
+
+        let error = rig.engine.play().expect_err("o volume se perdeu");
+
+        let warning = "a faixa pode sair no volume do device, sem teto";
+        assert!(error.contains(warning), "{loss:?}: {error}");
+        rig.play(&track);
+        assert_eq!(hal::settings().volume, Some(0.9), "{loss:?}");
     }
 }
 
