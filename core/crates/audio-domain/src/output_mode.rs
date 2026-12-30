@@ -18,3 +18,14 @@ impl OutputMode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn as_mensagens_chamam_cada_modo_pelo_nome() {
+        assert_eq!(OutputMode::Exclusive.label(), "exclusivo");
+        assert_eq!(OutputMode::Shared.label(), "compartilhado");
+    }
+}

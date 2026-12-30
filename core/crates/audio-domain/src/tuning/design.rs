@@ -331,9 +331,55 @@ mod tests {
         }
     }
 
+    /// Meia janela de Hann: parte de 1, chega a 0 e passa pelo meio na metade. O começo do impulso não muda.
+    #[test]
+    fn a_janela_desce_ate_zero_so_no_ultimo_quarto() {
+        const TAPS: usize = 64;
+        const TAIL: usize = TAPS / 4;
+        let mut impulse = vec![1.0; TAPS];
+        apply_tail_window(&mut impulse);
+
+        let (start, tail) = impulse.split_at(TAPS - TAIL);
+        assert_eq!(start, [1.0; TAPS - TAIL]);
+        for (i, &tap) in tail.iter().enumerate() {
+            let turn = std::f64::consts::PI * i as f64 / (TAIL - 1) as f64;
+            assert!(
+                (tap - (turn / 2.0).cos().powi(2)).abs() < 1e-12,
+                "{i}: {tap}"
+            );
+        }
+    }
+
+    /// Com um tap só na cauda não há descida possível, e a conta dividiria por zero.
+    #[test]
+    fn a_janela_de_um_impulso_curto_nao_vira_nan() {
+        for (taps, expected) in [(4, vec![1.0; 4]), (8, [vec![1.0; 7], vec![0.0]].concat())] {
+            let mut impulse = vec![1.0; taps];
+            apply_tail_window(&mut impulse);
+            for (tap, expected) in impulse.iter().zip(&expected) {
+                assert!((tap - expected).abs() < 1e-12, "{impulse:?}");
+            }
+        }
+    }
+
+    /// A grade do desenho cresce com o filtro: numa grade fixa, ele não caberia.
+    #[test]
+    fn o_filtro_maior_que_a_grade_minima_tambem_se_desenha() {
+        const TAPS: usize = 16_384;
+        let flat = curve(&[(20.0, -6.0), (20_000.0, -6.0)]);
+        let fir = design(&flat, 96_000.0, TAPS).expect("desenho");
+
+        assert_eq!((fir.len(), fir.is_empty()), (TAPS, false));
+        assert!((fir.sample_rate() - 96_000.0).abs() < 1e-9);
+        assert!((fir.response_db(1_000.0) + 6.0).abs() < 1e-3);
+        assert!(Fir::from_taps(Vec::new(), 96_000.0).is_empty());
+    }
+
     #[test]
     fn parametros_invalidos_sao_recusados() {
         let c = curve(&[(20.0, 0.0), (20000.0, 0.0)]);
+
+        assert!(design(&c, 48000.0, 64).is_ok(), "o menor aceito");
 
         assert!(design(&c, 0.0, 256).is_err());
         assert!(design(&c, -48000.0, 256).is_err());

@@ -300,6 +300,17 @@ mod tests {
         assert!((read_integer(&dst[3..], 24) + 4_194_304).abs() <= 1);
     }
 
+    /// O xorshift64 de Marsaglia, com os deslocamentos 13, 7 e 17. Outros três dão um ruído que parece bom e pode
+    /// repetir cedo.
+    #[test]
+    fn o_ruido_segue_a_sequencia_publicada_do_xorshift64() {
+        let mut noise = Noise::new(1);
+        for expected in [1_082_269_761, 1_152_992_998_833_853_505] {
+            noise.uniform();
+            assert_eq!(noise.state, expected);
+        }
+    }
+
     /// int24 em container de 32 bits: os bits vão nos bytes baixos e o byte que sobra fica
     /// zerado. Escrever no lugar errado desloca a amostra em 8 bits — 48 dB de erro.
     #[test]
@@ -307,9 +318,13 @@ mod tests {
         let mut q = Quantizer::new(format(SampleType::Integer, 24, 4), 3).expect("quantizador");
         let mut dst = vec![0xAAu8; 8];
 
-        q.write(&[0.5f32, 0.0], &mut dst).expect("deveria escrever");
+        // A negativa é a que sujaria o enchimento, com a extensão do sinal.
+        q.write(&[0.5f32, -0.5], &mut dst)
+            .expect("deveria escrever");
 
+        assert_eq!(q.bytes_per_sample(), 4);
         assert!((read_integer(&dst[0..], 24) - 4_194_304).abs() <= 1);
+        assert!((read_integer(&dst[4..], 24) + 4_194_304).abs() <= 1);
         assert_eq!(dst[3], 0, "byte de padding sujo");
         assert_eq!(dst[7], 0, "byte de padding sujo");
     }

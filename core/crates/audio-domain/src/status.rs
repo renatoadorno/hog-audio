@@ -428,6 +428,7 @@ impl Default for SharedStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bit_perfect::Doubt;
 
     #[test]
     fn todo_estado_sobrevive_a_ida_e_volta_para_u8() {
@@ -511,6 +512,51 @@ mod tests {
         status.set_track(1_000, 1_000.0);
         status.add_frames(5_000);
         assert!((status.elapsed_seconds() - 1.0).abs() < 1e-9);
+    }
+
+    /// Zero frames é duração não declarada, como a de um FLAC gravado ao vivo, e não um teto.
+    #[test]
+    fn sem_duracao_declarada_o_decorrido_continua_contando() {
+        let status = SharedStatus::new();
+        status.set_track(0, 1_000.0);
+        status.add_frames(5_000);
+        assert!((status.elapsed_seconds() - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn o_modo_o_hog_e_as_amostras_ceifadas_sobrevivem_a_ida_e_volta() {
+        let status = SharedStatus::new();
+        for mode in [OutputMode::Shared, OutputMode::Exclusive] {
+            status.set_output_mode(mode);
+            assert_eq!(status.output_mode(), mode);
+        }
+        for held in [true, false] {
+            status.set_hog_held(held);
+            assert_eq!(status.hog_held(), held);
+        }
+        status.add_clipped(3);
+        status.add_clipped(4);
+        assert_eq!(status.clipped(), 7);
+    }
+
+    #[test]
+    fn o_veredito_so_existe_com_device_e_duvida_do_device_suspeito() {
+        let status = SharedStatus::new();
+        assert_eq!(status.verdict(), None);
+        status.set_sound_path(Some(SoundPath {
+            lossy: false,
+            tuned: false,
+            mode: OutputMode::Exclusive,
+            output: Output::Headphones,
+            channels: 2,
+            volume: VolumeLevel::Full,
+        }));
+        assert_eq!(status.verdict(), Some(Verdict::BitPerfect));
+        status.set_device_suspect(true);
+        let unconfirmed = Verdict::Unknown {
+            doubt: Doubt::DeviceUnconfirmed,
+        };
+        assert_eq!(status.verdict(), Some(unconfirmed));
     }
 
     #[test]

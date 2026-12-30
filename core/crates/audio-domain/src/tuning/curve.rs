@@ -218,6 +218,18 @@ mod tests {
     }
 
     #[test]
+    fn o_ganho_vai_ate_o_limite_inclusive() {
+        let with_gain = |db| {
+            let points = [20.0, 20_000.0].map(|hz| CurvePoint { hz, db });
+            Curve::from_points(points.to_vec())
+        };
+        for db in [MAX_ABS_DB, -MAX_ABS_DB] {
+            assert!(with_gain(db).is_ok(), "{db} dB");
+            assert!(with_gain(db * 1.001).is_err(), "acima de {db} dB");
+        }
+    }
+
+    #[test]
     fn curva_precisa_de_dois_pontos() {
         assert!(
             Curve::from_points(vec![CurvePoint {

@@ -47,7 +47,7 @@ prop_compose! {
 
 prop_compose! {
     fn moments()(
-        ended_early in seldom(), underruns in prop_oneof![9 => Just(0), 1 => 1..u64::MAX],
+        ended_early in seldom(), underruns in prop_oneof![9 => Just(0), 1 => 1..4u64],
         unconfirmed in seldom(),
     ) -> Playing {
         Playing { ended_early, underruns, confirmed: !unconfirmed }
@@ -108,6 +108,9 @@ fn is_true(verdict: Verdict, path: &SoundPath, playing: Playing) -> bool {
 }
 
 proptest! {
+    // Com os 256 de sempre, um caso sem nenhum outro defeito aparece pouco, e um motivo esquecido às vezes passava.
+    #![proptest_config(ProptestConfig::with_cases(4096))]
+
     #[test]
     fn o_veredito_diz_a_verdade(path in paths(), playing in moments()) {
         let verdict = judge(&path, playing);

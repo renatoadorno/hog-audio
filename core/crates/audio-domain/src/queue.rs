@@ -133,6 +133,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_falha_da_faixa_devolve_a_mensagem_dela() {
+        let message = "o arquivo sumiu".to_string();
+        for failure in [TrackFailure::Unplayable, TrackFailure::EndedEarly] {
+            assert_eq!(failure(message.clone()).into_message(), message);
+        }
+    }
+
+    #[test]
     fn next_navega_ate_a_ultima_e_para_nas_pontas() {
         assert_eq!(on_next(None, 0), None);
         assert_eq!(on_next(None, 3), None);
