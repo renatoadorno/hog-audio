@@ -1178,6 +1178,15 @@ impl Engine {
         let mut source = AudioSource::open(&path).map_err(PlayFailure::Track)?;
         self.timings.record(Phase::Reopen, reopening);
         let file_format = source.format();
+        // A posição cabia no arquivo da carga: se não cabe neste, ele mudou. O `seek` também recusaria, mas só
+        // com o device já tomado.
+        if !i64::try_from(from_frame).is_ok_and(|from| fits_in_track(from, source.total_frames())) {
+            return Err(PlayFailure::Track(
+                "o arquivo mudou no disco e agora acaba antes de onde a faixa estava; escolha a faixa \
+                 de novo na fila"
+                    .to_string(),
+            ));
+        }
 
         // Sempre com o arquivo que acabou de reabrir: ele pode ter sido trocado no disco desde a carga,
         // e com a decisão antiga o decodificador converteria o rate dele em silêncio.

@@ -253,9 +253,10 @@ fn afinacao_que_nao_se_monta_devolve_o_device() {
     }
 }
 
-/// A posição valia para o arquivo da carga; no Play, o arquivo é outro, mais curto.
+/// A posição valia para o arquivo da carga; no Play, o arquivo é outro, mais curto. Isso já se sabe ao abri-lo,
+/// e o som dos outros apps não precisa parar para nada.
 #[test]
-fn posicao_alem_do_fim_do_arquivo_devolve_o_device() {
+fn posicao_alem_do_fim_do_arquivo_nem_toca_o_device() {
     for mode in BOTH_MODES {
         let long = track_96_24();
         let short = Track::noise(Spec::stereo24(96_000, 2));
@@ -269,7 +270,8 @@ fn posicao_alem_do_fim_do_arquivo_devolve_o_device() {
             .expect("a posição cabe na faixa da carga");
         long.overwrite_file_with(&short);
 
-        play_fails_and_gives_back(&rig, "fica fora da faixa");
+        play_fails_and_gives_back(&rig, "o arquivo mudou no disco");
+        assert_eq!(hal::writes(), []);
     }
 }
 

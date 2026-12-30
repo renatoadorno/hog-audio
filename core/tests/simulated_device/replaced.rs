@@ -118,6 +118,40 @@ fn o_arquivo_trocado_antes_da_troca_de_modo_continua_no_formato_novo() {
     );
 }
 
+/// A posição guardada não existe no arquivo novo. O texto diz o que fazer, e fazê-lo resolve.
+#[test]
+fn a_faixa_pausada_que_encurtou_no_disco_toca_depois_de_escolhida_de_novo() {
+    let track = Track::noise(Spec::stereo24(44_100, 10));
+    let short = Track::noise(Spec::stereo24(44_100, 2));
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = player_with(&track);
+    player.play().expect("deveria tocar");
+    mac.listen(short.spec.frames / BLOCK + 2);
+    mac.listen_during(|| player.pause())
+        .expect("deveria pausar");
+    player
+        .set_output_mode(OutputMode::Shared)
+        .expect("pausado, a troca só solta o device");
+
+    track.overwrite_file_with(&short);
+    let writes = hal::writes();
+    let error = player.play().expect_err("a posição passou do fim");
+
+    let PlayerError::Load { message } = error else {
+        panic!("a recusa é da faixa: {error:?}");
+    };
+    assert!(message.contains("escolha a faixa de novo"), "{message}");
+    assert_eq!(player.queue_items()[0].failure, Some(message));
+    assert_eq!(hal::writes(), writes, "o device nem foi tocado");
+
+    let start = mac.heard().len();
+    player.select_track(0).expect("deveria carregar");
+    player.play().expect("deveria tocar do início");
+    listen_to_end(&mac, &player);
+    assert_whole(&mac.heard()[start..], &short.in_stereo(Sample::Float32));
+    assert_eq!(player.queue_items()[0].failure, None);
+}
+
 /// Sem a duração do arquivo novo, a partida não tem como saber que ele acaba antes da posição. O ouvinte fica
 /// sabendo quando não sai nada.
 #[test]
