@@ -216,6 +216,8 @@ pub(crate) enum Fault {
     VolumePerChannel,
     /// Cada canal tem volume, além do que é do device inteiro.
     VolumeAlsoPerChannel,
+    /// Só cada canal tem mudo: o do device inteiro não existe.
+    MutePerChannel,
     MuteUnreadable,
     DecibelsUnreadable,
     /// Em 100% o device amplifica: são +6 dB.
@@ -281,9 +283,9 @@ pub(crate) struct Device {
     /// Por onde o device se liga ao Mac, e para onde o som dele sai. `None` se ele não diz.
     transport: Option<u32>,
     source: Option<u32>,
-    /// Como o HAL o publica: 1 é mudo.
-    mute: u32,
-    /// 0 é só o lado esquerdo e 1 é só o direito. Os DACs daqui não têm.
+    /// Como o HAL o publica: 1 é mudo. `None` é o device sem esse controle.
+    mute: Option<u32>,
+    /// 0 é só o lado esquerdo e 1 é só o direito. Os DACs daqui só têm com `with_balance`.
     pub(crate) balance: Option<f32>,
     rates: Vec<f64>,
     layouts: Vec<Layout>,
@@ -337,7 +339,7 @@ impl Device {
             name,
             transport: Some(kAudioDeviceTransportTypeUSB),
             source: None,
-            mute: 0,
+            mute: Some(0),
             balance: None,
             rates: rates.to_vec(),
             layouts: layouts.to_vec(),
@@ -424,14 +426,33 @@ impl Device {
         self
     }
 
+    /// Sem volume, o device também não tem mudo, salvo com `with_mute_control` ou `muted`.
     pub(crate) fn with_volume(mut self, volume: Option<f32>) -> Self {
         self.settings.volume = volume;
+        if volume.is_none() {
+            self.mute = None;
+        }
         self
     }
 
     pub(crate) fn muted(mut self) -> Self {
-        self.mute = 1;
+        self.mute = Some(1);
         self
+    }
+
+    pub(crate) fn with_mute_control(mut self) -> Self {
+        self.mute = Some(0);
+        self
+    }
+
+    pub(crate) fn with_balance(mut self, balance: f32) -> Self {
+        self.balance = Some(balance);
+        self
+    }
+
+    /// O defeito aparece com o device já em uso.
+    pub(crate) fn develop(&mut self, fault: Fault) {
+        self.faults.push(fault);
     }
 
     pub(crate) fn with_faults(mut self, faults: &[Fault]) -> Self {
@@ -477,7 +498,7 @@ impl Device {
     /// O ouvinte mexe no volume pelo teclado ou pelo próprio aparelho.
     pub(crate) fn turn_volume(&mut self, volume: f32, muted: bool) {
         self.settings.volume = Some(volume);
-        self.mute = u32::from(muted);
+        self.mute = Some(u32::from(muted));
     }
 
     pub(crate) fn format_for_callback(&self) -> Format {
@@ -632,9 +653,8 @@ impl Device {
             }
             kAudioDevicePropertyStereoPan => self.balance,
             kAudioDevicePropertyMute => {
-                let has_mute = self.settings.volume.is_some() || self.mute != 0;
-                let readable = has_mute && !self.has(Fault::MuteUnreadable);
-                return published(readable.then_some(self.mute));
+                let readable = !self.has(Fault::MuteUnreadable);
+                return published(self.mute.filter(|_| readable));
             }
             _ => None,
         };

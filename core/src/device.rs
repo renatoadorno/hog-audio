@@ -569,20 +569,29 @@ pub fn has_adjustable_volume(device: AudioObjectID) -> bool {
     has_property(device, &address) && is_property_settable(device, &address)
 }
 
-/// O device tem um volume que o player não lê nem acompanha: o de cada canal, que pode ser o único, ou um
-/// mudo que não respondeu. `muted` é o que `live_volume` leu.
-pub fn has_unseen_volume(device: AudioObjectID, channels: u32, muted: Option<bool>) -> bool {
-    let mute = property_address(kAudioDevicePropertyMute, SCOPE_OUTPUT);
-    if muted.is_none() && has_property(device, &mute) {
-        return true;
-    }
+pub fn has_mute_control(device: AudioObjectID) -> bool {
+    let address = property_address(kAudioDevicePropertyMute, SCOPE_OUTPUT);
+    has_property(device, &address)
+}
+
+/// O device tem volume, mudo ou balanço: alguém pode mudar a força do som sem passar pelo player.
+pub fn has_level_control(device: AudioObjectID) -> bool {
+    let balance = property_address(kAudioDevicePropertyStereoPan, SCOPE_OUTPUT);
+    has_volume_control(device) || has_mute_control(device) || has_property(device, &balance)
+}
+
+/// Cada canal tem o próprio volume ou o próprio mudo, que podem ser os únicos do device. O player não os lê
+/// nem acompanha.
+pub fn has_level_per_channel(device: AudioObjectID, channels: u32) -> bool {
     for channel in 1..=channels {
-        let address = AudioObjectPropertyAddress {
-            mElement: channel,
-            ..property_address(kAudioDevicePropertyVolumeScalar, SCOPE_OUTPUT)
-        };
-        if has_property(device, &address) {
-            return true;
+        for selector in [kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyMute] {
+            let address = AudioObjectPropertyAddress {
+                mElement: channel,
+                ..property_address(selector, SCOPE_OUTPUT)
+            };
+            if has_property(device, &address) {
+                return true;
+            }
         }
     }
     false

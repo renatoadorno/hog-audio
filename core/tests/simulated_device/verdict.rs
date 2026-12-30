@@ -249,6 +249,49 @@ fn o_volume_que_o_player_nao_ve_ou_nao_acompanha_nao_se_afirma() {
     }
 }
 
+/// Sem avisos, o ouvinte emudece ou desequilibra o DAC no próprio aparelho, e a tela não teria como saber.
+#[test]
+fn sem_avisos_o_mudo_e_o_balanco_contam_como_o_volume() {
+    let track = short_track();
+    let only_mute = || Device::dac().with_volume(None).with_mute_control();
+    let only_balance = || Device::dac().with_volume(None).with_balance(0.5);
+    let silent = [Fault::ListenersRefused];
+    for (device, expected) in [
+        (only_mute(), BitPerfect),
+        (only_balance(), BitPerfect),
+        (only_mute().with_faults(&silent), HIDDEN_VOLUME),
+        (only_balance().with_faults(&silent), HIDDEN_VOLUME),
+    ] {
+        let rig = without_ceiling(device);
+        rig.play(&track);
+        assert_eq!(next_poll(&rig), expected);
+    }
+}
+
+/// Um DAC com um lado mudo não toca a faixa inteira, e o mudo do device não diz nada.
+#[test]
+fn o_mudo_de_cada_canal_nao_se_afirma() {
+    let device = Device::dac()
+        .with_volume(None)
+        .with_mute_control()
+        .with_faults(&[Fault::MutePerChannel]);
+    let rig = without_ceiling(device);
+    rig.play(&short_track());
+    assert_eq!(next_poll(&rig), HIDDEN_VOLUME);
+}
+
+/// O último mudo lido pode já não valer.
+#[test]
+fn o_mudo_que_deixa_de_responder_no_meio_da_faixa_nao_se_afirma() {
+    let rig = without_ceiling(at_full_volume(Device::headphones()));
+    rig.play(&short_track());
+    assert_eq!(next_poll(&rig), BitPerfect);
+
+    hal::hide_mute();
+
+    assert_eq!(next_poll(&rig), HIDDEN_VOLUME);
+}
+
 #[test]
 fn o_dac_mudo_nao_se_afirma_nem_sem_ter_volume() {
     let rig = without_ceiling(Device::dac().with_volume(None).muted());

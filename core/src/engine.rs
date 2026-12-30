@@ -17,8 +17,8 @@ use crate::tuning::quantize::{OutputFormat, Quantizer};
 use crate::bit_perfect::{SoundPath, VolumeLevel, is_full};
 use crate::device::{
     HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_adjustable_volume,
-    has_unseen_volume, has_volume_control, live_balance, live_decibels, live_signals, process_name,
-    query_default_output_device,
+    has_level_control, has_level_per_channel, has_mute_control, has_volume_control, live_balance,
+    live_decibels, live_signals, process_name, query_default_output_device,
 };
 use crate::device_watch::{WatchState, Watched};
 use crate::format::{self, Decision, Route, SampleRateRange};
@@ -940,7 +940,7 @@ impl Engine {
         if let Some(muted) = muted {
             self.status.set_muted(muted);
         }
-        self.refresh_volume_level(device, scalar);
+        self.refresh_volume_level(device, scalar, muted);
         let Some(scalar) = scalar else {
             return;
         };
@@ -958,8 +958,14 @@ impl Engine {
         self.status.set_volume(scalar);
     }
 
-    /// Leva ao veredito o volume que acabou de ser lido. Antes de qualquer tolerância: 99,8% já não é 100%.
-    fn refresh_volume_level(&self, device: AudioObjectID, scalar: Option<f32>) {
+    /// Leva ao veredito o volume e o mudo que acabaram de ser lidos. Antes de qualquer tolerância: 99,8% já
+    /// não é 100%.
+    fn refresh_volume_level(
+        &self,
+        device: AudioObjectID,
+        scalar: Option<f32>,
+        muted: Option<bool>,
+    ) {
         let Some(path) = self.status.sound_path() else {
             return;
         };
@@ -967,7 +973,7 @@ impl Engine {
         if path.volume == VolumeLevel::Unreadable {
             return;
         }
-        let volume = volume_level(device, scalar, self.status.muted());
+        let volume = volume_level(device, scalar, muted);
         self.status
             .set_sound_path(Some(SoundPath { volume, ..path }));
     }
@@ -1112,7 +1118,8 @@ impl Engine {
                 self.status.set_volume(current.unwrap_or(scalar));
                 // O `read_volume` também falha se só os decibéis não se leem.
                 let level = current.or_else(|| self.probe.volume(device).0);
-                self.refresh_volume_level(device, level);
+                // O mudo não muda com o slider, e lê-lo pesaria em cada quadro do arrasto.
+                self.refresh_volume_level(device, level, Some(self.status.muted()));
                 shared
             }
             None => {
@@ -1578,12 +1585,12 @@ impl Engine {
         let (scalar, muted) = self.probe.volume(device_id);
         self.status.set_muted(muted.unwrap_or(false));
         let channels = client.mChannelsPerFrame;
-        // Sem listeners, uma mudança de volume feita no aparelho passaria despercebida.
-        let unwatched = scalar.is_some() && watch.is_none();
-        let volume = if unwatched || has_unseen_volume(device_id, channels, muted) {
+        // Sem listeners, uma mudança feita no aparelho passaria despercebida.
+        let unwatched = watch.is_none() && has_level_control(device_id);
+        let volume = if unwatched || has_level_per_channel(device_id, channels) {
             VolumeLevel::Unreadable
         } else {
-            volume_level(device_id, scalar, muted.unwrap_or(false))
+            volume_level(device_id, scalar, muted)
         };
         let sound_path = SoundPath {
             lossy: file_format.bit_depth().is_none(),
@@ -1819,8 +1826,12 @@ fn volume_generation(watch: &WatchState) -> u64 {
 }
 
 /// O volume do device para o veredito, a partir do que foi lido dele. O pedido pelo ouvinte não serve: pode
-/// não ter chegado lá.
-fn volume_level(device: AudioObjectID, scalar: Option<f32>, muted: bool) -> VolumeLevel {
+/// não ter chegado lá. `None` é o controle que não existe ou não respondeu.
+fn volume_level(device: AudioObjectID, scalar: Option<f32>, muted: Option<bool>) -> VolumeLevel {
+    if muted.is_none() && has_mute_control(device) {
+        return VolumeLevel::Unreadable;
+    }
+    let muted = muted.unwrap_or(false);
     let decibels = || live_decibels(device);
     let balance = || live_balance(device);
     if let Some(scalar) = scalar {

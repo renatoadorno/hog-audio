@@ -208,6 +208,13 @@ pub(crate) fn turn_balance(balance: f32) {
     });
 }
 
+/// O mudo do device dele para de responder, e o HAL avisa que algo mudou nele.
+pub(crate) fn hide_mute() {
+    turn(&[kAudioDevicePropertyMute], |device| {
+        device.develop(Fault::MuteUnreadable);
+    });
+}
+
 fn turn(selectors: &[u32], change: impl FnOnce(&mut Device)) {
     let device = {
         let mut guard = world();
@@ -478,9 +485,11 @@ unsafe fn selector_at(
         mScope: scope,
         mElement: element,
     } = unsafe { *address };
-    // De tudo o que o player lê, só o volume pode ser de cada canal.
+    // De tudo o que o player lê, só o volume e o mudo podem ser de cada canal.
     let is_volume = selector == kAudioDevicePropertyVolumeScalar;
-    let only_per_channel = is_volume && has_fault(object, Fault::VolumePerChannel);
+    let is_mute = selector == kAudioDevicePropertyMute;
+    let only_per_channel = is_volume && has_fault(object, Fault::VolumePerChannel)
+        || is_mute && has_fault(object, Fault::MutePerChannel);
     let also_per_channel = is_volume && has_fault(object, Fault::VolumeAlsoPerChannel);
     let known = if element == kAudioObjectPropertyElementMain {
         !only_per_channel
