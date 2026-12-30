@@ -420,6 +420,31 @@ fn o_volume_que_o_teto_segurava_vale_por_qualquer_caminho_ate_o_compartilhado() 
     }
 }
 
+/// O slider pediu o volume em que o device já estava. Não falta chegar nada, e o que mudar depois vale.
+#[test]
+fn o_pedido_igual_ao_volume_do_device_nao_fica_a_espera() {
+    let track = track_44_16();
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let device = Device::headphones()
+            .with_volume(Some(0.3))
+            .with_faults(&[Fault::ListenersRefused]);
+        let rig = Rig::with(device);
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.play(&track);
+        rig.engine.status().set_device_suspect(true);
+        rig.engine.set_volume(0.3).expect("deveria guardar");
+        assert_eq!(rig.engine.recover(), None, "o device continua do player");
+        hal::turn_volume(0.6, false);
+
+        rig.play(&track);
+
+        assert_eq!(hal::settings().volume, Some(0.6), "{mode:?}");
+        assert_eq!(rig.engine.status().volume(), Some(0.6), "{mode:?}");
+    }
+}
+
 /// O que o teto segurava vale para a primeira faixa. Se o ouvinte sobe o volume nela, a seguinte não desce de novo.
 #[test]
 fn no_compartilhado_o_volume_que_o_teto_segurava_nao_volta_depois_do_slider() {

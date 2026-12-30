@@ -992,6 +992,10 @@ impl Engine {
         if self.status.volume().is_some_and(|known| {
             (known - scalar).abs() < VOLUME_TOLERANCE && is_full(known) == is_full(scalar)
         }) {
+            // O slider pediu o volume em que o device já está: não falta chegar nada.
+            if inner.volume_awaits_device() {
+                Self::settle_volume_request(inner);
+            }
             return;
         }
         // No compartilhado o volume é o do sistema: mudado por fora, a tela só acompanha, e o pedido que não
