@@ -154,11 +154,23 @@ impl SimulatedMac {
     pub(crate) fn listen_during<T>(&self, command: impl FnOnce() -> T) -> T {
         /// Só para o silêncio de uma pausa não passar de uns poucos blocos.
         const BETWEEN_BLOCKS: Duration = Duration::from_micros(200);
+        self.listen_every(BETWEEN_BLOCKS, command)
+    }
+
+    /// O mesmo no ritmo do som, para o que depende de quanto tempo a música leva para sair do device.
+    pub(crate) fn listen_in_real_time<T>(&self, rate: u32, command: impl FnOnce() -> T) -> T {
+        self.listen_every(
+            Duration::from_secs_f64(f64::from(BLOCK) / f64::from(rate)),
+            command,
+        )
+    }
+
+    fn listen_every<T>(&self, between_blocks: Duration, command: impl FnOnce() -> T) -> T {
         let done = AtomicBool::new(false);
         std::thread::scope(|threads| {
             threads.spawn(|| {
                 while !done.load(Ordering::Acquire) && self.request_if_running(BLOCK, Pace::Ready) {
-                    std::thread::sleep(BETWEEN_BLOCKS);
+                    std::thread::sleep(between_blocks);
                 }
             });
             let _done = Done(&done);

@@ -81,6 +81,27 @@ fn pausar_no_fim_da_faixa_nao_perde_o_ultimo_trecho() {
     assert_same(&without_silence(&rig.mac.heard(), Sample::Float32), &music);
 }
 
+/// Os outros testes de pausa giram o device muito mais depressa do que o som, e um prazo curto demais
+/// ainda bastaria.
+#[test]
+fn no_ritmo_de_verdade_a_pausa_espera_o_device_tocar_tudo() {
+    const RATE: u32 = 48_000;
+    let track = Track::noise(Spec::stereo24(RATE, 10));
+    let rig = Rig::with(Device::headphones());
+    rig.play(&track);
+    rig.mac.listen(20);
+
+    rig.mac
+        .listen_in_real_time(RATE, || rig.engine.pause())
+        .expect("deveria pausar");
+
+    let delivered = without_silence(&rig.mac.heard(), Sample::Float32);
+    assert_same(
+        &without_silence(&rig.mac.played(), Sample::Float32),
+        &delivered,
+    );
+}
+
 /// Um device que sumiu, ou que guarda música demais, não pode travar a pausa. E a tela lê o player dez
 /// vezes por segundo na thread dela: enquanto a pausa espera, essa leitura não pode esperar junto.
 #[test]
