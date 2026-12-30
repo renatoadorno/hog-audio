@@ -179,12 +179,12 @@ impl SharedStatus {
     }
 
     /// `None` ao soltar o device.
-    pub(crate) fn set_sound_path(&self, path: Option<SoundPath>) {
+    pub fn set_sound_path(&self, path: Option<SoundPath>) {
         self.sound_path
             .store(packed_path::pack(path), Ordering::Release);
     }
 
-    pub(crate) fn sound_path(&self) -> Option<SoundPath> {
+    pub fn sound_path(&self) -> Option<SoundPath> {
         packed_path::unpack(self.sound_path.load(Ordering::Acquire))
     }
 
@@ -315,7 +315,7 @@ impl SharedStatus {
         self.underruns.load(Ordering::Acquire)
     }
 
-    pub(crate) fn mark_ended_early(&self) {
+    pub fn mark_ended_early(&self) {
         self.ended_early.store(true, Ordering::Release);
     }
 

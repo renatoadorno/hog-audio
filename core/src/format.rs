@@ -147,7 +147,7 @@ pub struct FormatCheck {
 }
 
 // Rates são valores inteiros na prática (44100, 96000...), separados por milhares.
-pub(crate) fn same_rate(a: f64, b: f64) -> bool {
+pub fn same_rate(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.5
 }
 

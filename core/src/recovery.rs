@@ -18,7 +18,7 @@ fn same_rate(a: f64, b: f64) -> bool {
 }
 
 impl PhysicalFormat {
-    pub(crate) fn same_as(&self, other: &PhysicalFormat) -> bool {
+    pub fn same_as(&self, other: &PhysicalFormat) -> bool {
         same_rate(self.sample_rate, other.sample_rate)
             && self.format_id == other.format_id
             && self.flags == other.flags
