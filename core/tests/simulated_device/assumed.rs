@@ -325,7 +325,11 @@ fn o_callback_que_muda_durante_o_pre_buffer_e_recusado() {
 #[test]
 fn o_device_que_deixa_de_ser_do_player_durante_a_partida_e_recusado() {
     let track = track_96_24();
-    let cases: [(fn(), &str); 2] = [
+    let cases: [(fn(), &str); 3] = [
+        (
+            hal::hide_hog_owner,
+            "não consegui ler quem usa o device em modo exclusivo",
+        ),
         (hal::take_by_other_app, "em uso exclusivo por"),
         (hal::lose_hog, "o device saiu do modo exclusivo"),
     ];

@@ -165,6 +165,11 @@ pub(crate) fn plug_back() {
     turn(&[], |device| device.alive = true);
 }
 
+/// O device do ouvinte deixa de dizer quem é o dono dele.
+pub(crate) fn hide_hog_owner() {
+    turn(&[], |device| device.develop(Fault::HogUnreadable));
+}
+
 /// O device do ouvinte deixa de ter dono, como num reinício do `coreaudiod`.
 pub(crate) fn lose_hog() {
     let mut guard = world();

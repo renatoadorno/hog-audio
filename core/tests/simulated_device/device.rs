@@ -189,6 +189,7 @@ pub(crate) enum Fault {
     HogRefused,
     /// `noErr`, e o hog continua sem dono.
     HogIgnored,
+    HogUnreadable,
     RateRefused,
     /// `noErr`, e o rate continua o mesmo.
     RateIgnored,
@@ -629,6 +630,7 @@ impl Device {
             }
             kAudioDevicePropertyLatency => Ok(self.latency.to_ne_bytes().to_vec()),
             kAudioDevicePropertyDeviceIsAlive => Ok(1u32.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyHogMode if self.has(Fault::HogUnreadable) => Err(UNKNOWN_PROPERTY),
             kAudioDevicePropertyHogMode => Ok(self.hog_owner().to_ne_bytes().to_vec()),
             kAudioDevicePropertyTransportType => published(self.transport),
             kAudioDevicePropertyDataSource => published(self.source),

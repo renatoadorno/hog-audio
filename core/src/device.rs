@@ -115,13 +115,11 @@ fn hog_busy_message(owner: pid_t, app: Option<&str>) -> String {
 
 /// Confere que o hog é deste processo. `unowned` é a causa quando não é de ninguém.
 fn confirm_hog(device: AudioObjectID, unowned: &str) -> Result<(), String> {
-    let owner = hog_owner(device).unwrap_or(-1);
-    if owner == std::process::id().cast_signed() {
-        Ok(())
-    } else if owner > 0 {
-        Err(hog_busy_message(owner, process_name(owner).as_deref()))
-    } else {
-        Err(unowned.to_string())
+    match hog_owner(device) {
+        Some(owner) if owner == std::process::id().cast_signed() => Ok(()),
+        Some(owner) if owner > 0 => Err(hog_busy_message(owner, process_name(owner).as_deref())),
+        Some(_) => Err(unowned.to_string()),
+        None => Err("não consegui ler quem usa o device em modo exclusivo".to_string()),
     }
 }
 
