@@ -520,6 +520,29 @@ fn sob_suspeita_a_partida_usa_o_mais_baixo_entre_o_slider_e_o_device() {
     }
 }
 
+/// O player ainda não viu que o device é de outro app, e o slider se mexe. A recusa relê o volume, que é o dele.
+#[test]
+fn a_escrita_recusada_num_device_de_outro_app_nao_adota_o_volume_dele() {
+    let track = track_44_16();
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.3)));
+    rig.play(&track);
+    hal::take_by_other_app();
+    hal::turn_volume(1.0, false);
+    hal::while_ignoring_volume(|| {
+        rig.engine
+            .set_volume(0.4)
+            .expect_err("o device não assumiu o pedido");
+    });
+    assert_eq!(rig.engine.status().volume(), Some(0.3));
+    assert!(rig.engine.recover().is_some(), "o device é de outro app");
+    hal::give_back_by_other_app();
+
+    rig.play(&track);
+
+    assert_eq!(hal::settings().volume, Some(0.5), "o teto vale");
+    assert_eq!(rig.engine.status().volume(), Some(0.5));
+}
+
 /// O device que anda de 10 em 10% responde erro aos 87% e vai a 90%. A tela mostra onde ele ficou, com ou sem os
 /// avisos dele, e a faixa seguinte parte dali.
 #[test]

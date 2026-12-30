@@ -1158,7 +1158,9 @@ impl Engine {
                     if is_alive(device) {
                         inner.volume = previous;
                         // Um device de passo grosso muda, mas para em outro valor.
-                        self.adopt_live_volume(&mut inner, device);
+                        if self.may_adopt_volume(&inner, device) {
+                            self.adopt_live_volume(&mut inner, device);
+                        }
                     } else {
                         self.status.set_volume(scalar);
                     }
