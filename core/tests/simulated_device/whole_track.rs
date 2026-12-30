@@ -193,9 +193,13 @@ fn uma_leitura_que_falha_nao_encurta_a_espera_do_fim() {
     }
 }
 
-/// Um device que diz guardar horas de música não segura a faixa seguinte.
+/// Um device que diz guardar horas de música não segura a faixa seguinte: o ouvinte espera no máximo 5 s
+/// (ADR 0007).
 #[test]
 fn latencia_absurda_nao_impede_o_fim_da_faixa() {
+    /// O último bloco da música, que sai incompleto, e o que passa do limite.
+    const PARTIAL_BLOCKS: u32 = 2;
+    const MOST_SILENCE: usize = (5 * 44_100 + PARTIAL_BLOCKS * BLOCK) as usize * 8;
     let track = Track::noise(Spec::stereo24(44_100, 2));
     for faults in [
         &[Fault::LatencyAbsurd][..],
@@ -207,7 +211,8 @@ fn latencia_absurda_nao_impede_o_fim_da_faixa() {
         rig.listen_to_end();
 
         let music = track.in_stereo(Sample::Float32);
-        assert_same(&rig.mac.heard()[..music.len()], &music);
+        let silence = assert_only_silence_after(&rig.mac.heard(), &music);
+        assert!(silence <= MOST_SILENCE, "{silence} bytes de silêncio");
     }
 }
 
