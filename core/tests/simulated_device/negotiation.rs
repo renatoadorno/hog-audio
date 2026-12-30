@@ -50,6 +50,42 @@ fn seis_canais_num_device_de_oito_saem_na_ordem_e_os_outros_dois_ficam_mudos() {
     assert_only_silence_after(&rig.mac.heard(), &music);
 }
 
+/// Um HDMI que está em estéreo também recebe a faixa: no exclusivo quem escolhe o formato é o player.
+#[test]
+fn seis_canais_vao_para_o_formato_de_oito_em_qualquer_ordem_e_estado_do_device() {
+    let track = surround();
+    let two = Layout::mixable(Sample::Int16);
+    let eight = two.with_channels(8);
+    for layouts in [[two, eight], [eight, two]] {
+        for in_use in layouts {
+            eprintln!("{layouts:?}, em {in_use:?}");
+            let device = dac_with(&layouts).starting_in(in_use);
+
+            let rig = plays_in(device, &track, eight);
+
+            let music = track.in_channels(Sample::Float32, 8);
+            assert_only_silence_after(&rig.mac.heard(), &music);
+        }
+    }
+}
+
+/// Num formato de oito, o estéreo sairia com seis canais mudos, e o mono, só no primeiro.
+#[test]
+fn mono_e_estereo_preferem_o_formato_de_dois_canais() {
+    let two = Layout::mixable(Sample::Int16);
+    let eight = two.with_channels(8);
+    for channels in [1, 2] {
+        let track = Track::noise(Spec {
+            channels,
+            ..track_16().spec
+        });
+
+        let rig = plays_in(dac_with(&[eight, two]), &track, two);
+
+        assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+    }
+}
+
 /// O HAL converte: o callback recebe float32, que guarda os 16 bits, e os 20 do device também.
 #[test]
 fn os_20_bits_de_um_formato_misturavel_servem_a_uma_faixa_de_16() {

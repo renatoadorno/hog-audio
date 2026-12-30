@@ -345,7 +345,6 @@ pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
             })
             .collect(),
         physical_formats: Vec::new(),
-        output_channels: 0,
     };
     let mut physical_formats = Vec::new();
 
@@ -379,13 +378,6 @@ pub fn query_output_device(id: AudioObjectID) -> Result<OutputDevice, String> {
             sample_rate_maximum: ranged.mSampleRateRange.mMaximum,
         });
         physical_formats.push(f);
-    }
-
-    if let Ok(current) = get_property::<AudioStreamBasicDescription>(
-        stream_id,
-        &property_address(kAudioStreamPropertyVirtualFormat, SCOPE_GLOBAL),
-    ) {
-        caps.output_channels = current.mChannelsPerFrame;
     }
 
     let nominal_rate = get_property::<f64>(

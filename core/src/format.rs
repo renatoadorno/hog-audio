@@ -94,7 +94,6 @@ impl FileFormat {
 pub struct DeviceCaps {
     pub rates: Vec<SampleRateRange>,
     pub physical_formats: Vec<PhysicalFormatDesc>,
-    pub output_channels: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -212,22 +211,88 @@ fn format_covers_rate(fmt: &PhysicalFormatDesc, rate: f64) -> bool {
     same_rate(fmt.sample_rate, rate)
 }
 
-// Entre os formatos íntegros: inteiro ganha de float, e o menor bit depth suficiente ganha
-// dos maiores — trocar bits de largura não perde informação, mas o menor é o mais direto.
-fn is_better(candidate: &PhysicalFormatDesc, current: &PhysicalFormatDesc) -> bool {
+/// O que impede um formato do device de receber a faixa. O maior é o do formato que chegou mais perto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Obstacle {
+    Rate,
+    Channels,
+    Bits,
+}
+
+fn obstacle(fmt: &PhysicalFormatDesc, file: &FileFormat) -> Option<Obstacle> {
+    if !format_covers_rate(fmt, file.sample_rate) {
+        return Some(Obstacle::Rate);
+    }
+    if fmt.channels < file.channels {
+        return Some(Obstacle::Channels);
+    }
+    if !preserves_every_bit(fmt.sample_type, fmt.bits_per_channel, file.resolution) {
+        return Some(Obstacle::Bits);
+    }
+    None
+}
+
+/// Por que nenhum formato do device serve. `obstacles` traz o de cada um.
+fn refusal(file: &FileFormat, obstacles: &[Obstacle]) -> String {
+    let rate = rate_text(file.sample_rate);
+    let channels = file.channels;
+    if obstacles.iter().max() == Some(&Obstacle::Channels) {
+        return format!(
+            "nenhum formato físico do device em {rate} Hz leva os {channels} canais do arquivo"
+        );
+    }
+    // Um formato com menos canais pode ter os bits que faltaram nos outros.
+    let place = if obstacles.contains(&Obstacle::Channels) {
+        format!("{rate} Hz e com {channels} canais ou mais")
+    } else {
+        format!("{rate} Hz")
+    };
+    match file.resolution {
+        Resolution::Lossless {
+            sample_type: SampleType::Float,
+            bits: FLOAT32_BITS,
+        } => format!(
+            "nenhum formato físico do device em {place} é float32; entregar em inteiro \
+             arredondaria o arquivo e cortaria os picos acima de 0 dB"
+        ),
+        Resolution::Lossless {
+            sample_type: _,
+            bits,
+        } => format!("nenhum formato físico do device em {place} comporta {bits} bits sem perda"),
+        Resolution::Lossy { .. } => format!(
+            "nenhum formato físico do device em {place} é float32; entregar em inteiro \
+             arredondaria o que o decodificador produziu"
+        ),
+    }
+}
+
+/// Os canais do formato que ficariam mudos. O mono sai igual em dois.
+fn silent_channels(fmt: &PhysicalFormatDesc, file: &FileFormat) -> u32 {
+    fmt.channels.saturating_sub(file.channels.max(2))
+}
+
+// Entre os formatos íntegros: menos canais mudos ganha, inteiro ganha de float, e o menor bit
+// depth suficiente ganha dos maiores — trocar bits de largura não perde informação, mas o menor é
+// o mais direto.
+fn is_better(
+    candidate: &PhysicalFormatDesc,
+    current: &PhysicalFormatDesc,
+    file: &FileFormat,
+) -> bool {
+    let silent = silent_channels(candidate, file);
+    let current_silent = silent_channels(current, file);
+    if silent != current_silent {
+        return silent < current_silent;
+    }
     if candidate.sample_type != current.sample_type {
         return candidate.sample_type == SampleType::Integer;
     }
     candidate.bits_per_channel < current.bits_per_channel
 }
 
-/// Decide se o arquivo pode ser reproduzido sem resample e sem perda de bits, e com qual
-/// formato físico. Nunca escolhe um formato que exija conversão destrutiva: quando não há
+/// Decide se o arquivo pode ser reproduzido sem resample, sem perda de bits e com todos os canais, e
+/// com qual formato físico. Nunca escolhe um formato que exija conversão destrutiva: quando não há
 /// caminho íntegro, devolve `play == false` com o motivo preenchido.
-#[expect(
-    clippy::too_many_lines,
-    reason = "cada recusa sai com o próprio motivo, na ordem em que é conferida"
-)]
 pub fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
     let mut d = Decision::default();
 
@@ -235,10 +300,14 @@ pub fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
         d.reason = "arquivo sem canais de áudio".to_string();
         return d;
     }
-    if file.channels > caps.output_channels {
+    let mut offered = 0;
+    for fmt in &caps.physical_formats {
+        offered = offered.max(fmt.channels);
+    }
+    if file.channels > offered {
         d.reason = format!(
-            "arquivo tem {} canais; o device oferece {}",
-            file.channels, caps.output_channels
+            "arquivo tem {} canais; o device oferece {offered}",
+            file.channels
         );
         return d;
     }
@@ -253,48 +322,28 @@ pub fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
     }
 
     let mut best: Option<&PhysicalFormatDesc> = None;
+    let mut obstacles = Vec::new();
     for fmt in &caps.physical_formats {
-        if !format_covers_rate(fmt, file.sample_rate) {
-            continue;
-        }
-        if !preserves_every_bit(fmt.sample_type, fmt.bits_per_channel, file.resolution) {
+        if let Some(found) = obstacle(fmt, file) {
+            obstacles.push(found);
             continue;
         }
         best = match best {
             None => Some(fmt),
-            Some(current) if is_better(fmt, current) => Some(fmt),
+            Some(current) if is_better(fmt, current, file) => Some(fmt),
             other => other,
         };
     }
 
     let Some(best) = best else {
-        let rate = rate_text(file.sample_rate);
-        d.reason = match file.resolution {
-            Resolution::Lossless {
-                sample_type: SampleType::Float,
-                bits: FLOAT32_BITS,
-            } => format!(
-                "nenhum formato físico do device em {rate} Hz é float32; entregar em inteiro \
-                 arredondaria o arquivo e cortaria os picos acima de 0 dB"
-            ),
-            Resolution::Lossless {
-                sample_type: _,
-                bits,
-            } => format!(
-                "nenhum formato físico do device em {rate} Hz comporta {bits} bits sem perda"
-            ),
-            Resolution::Lossy { .. } => format!(
-                "nenhum formato físico do device em {rate} Hz é float32; entregar em inteiro \
-                 arredondaria o que o decodificador produziu"
-            ),
-        };
+        d.reason = refusal(file, &obstacles);
         return d;
     };
 
     d.play = true;
     d.sample_rate = file.sample_rate;
     d.physical_format_index = best.index;
-    d.duplicate_mono_to_stereo = file.channels == 1 && caps.output_channels >= 2;
+    d.duplicate_mono_to_stereo = file.channels == 1 && best.channels >= 2;
     d.reason = format!(
         "{} Hz / {} bits {}",
         rate_text(file.sample_rate),
@@ -332,7 +381,6 @@ pub fn shared_caps(caps: &DeviceCaps, current: FormatFamily) -> DeviceCaps {
             })
             .copied()
             .collect(),
-        output_channels: caps.output_channels,
     }
 }
 
@@ -524,7 +572,6 @@ mod tests {
                 int_format(2, 88200.0, 24),
                 int_format(3, 96000.0, 24),
             ],
-            output_channels: 2,
         }
     }
 
@@ -575,7 +622,6 @@ mod tests {
                 float_format(2, 88200.0),
                 float_format(3, 96000.0),
             ],
-            output_channels: 2,
         }
     }
 
@@ -597,7 +643,6 @@ mod tests {
                 maximum: 192000.0,
             }],
             physical_formats: vec![int_format(0, 176400.0, 24)],
-            output_channels: 2,
         };
 
         let d = negotiate(&file(176400.0, 24, 2), &caps);
@@ -619,7 +664,6 @@ mod tests {
                 maximum: 192000.0,
             }],
             physical_formats: vec![continuo],
-            output_channels: 2,
         };
 
         let d = negotiate(&file(96000.0, 24, 2), &caps);
@@ -640,7 +684,6 @@ mod tests {
                 maximum: 192000.0,
             }],
             physical_formats: vec![continuo],
-            output_channels: 2,
         };
 
         let d = negotiate(&file(192000.0, 24, 2), &caps);
@@ -675,7 +718,6 @@ mod tests {
                 int_format(1, 44100.0, 16),
                 int_format(2, 44100.0, 24),
             ],
-            output_channels: 2,
         };
 
         let d = negotiate(&file(44100.0, 24, 2), &caps);
@@ -690,7 +732,6 @@ mod tests {
         let caps = DeviceCaps {
             rates: vec![discrete(44100.0)],
             physical_formats: vec![int_format(0, 44100.0, 16)],
-            output_channels: 2,
         };
 
         let d = negotiate(&file(44100.0, 24, 2), &caps);
@@ -704,7 +745,6 @@ mod tests {
         let caps = DeviceCaps {
             rates: vec![discrete(96000.0)],
             physical_formats: vec![float_format(0, 96000.0)],
-            output_channels: 2,
         };
 
         let d = negotiate(&file(96000.0, 24, 2), &caps);
@@ -719,7 +759,6 @@ mod tests {
         let caps = DeviceCaps {
             rates: vec![discrete(96000.0)],
             physical_formats: vec![float_format(0, 96000.0)],
-            output_channels: 2,
         };
 
         let d = negotiate(&file(96000.0, 32, 2), &caps);
@@ -732,7 +771,6 @@ mod tests {
         DeviceCaps {
             rates: vec![discrete(96000.0)],
             physical_formats,
-            output_channels: 2,
         }
     }
 
@@ -787,7 +825,6 @@ mod tests {
         let caps = DeviceCaps {
             rates: vec![discrete(96000.0)],
             physical_formats: vec![float_format(0, 96000.0), int_format(1, 96000.0, 24)],
-            output_channels: 2,
         };
 
         let d = negotiate(&file(96000.0, 24, 2), &caps);
@@ -817,7 +854,78 @@ mod tests {
         let d = negotiate(&file(48000.0, 24, 6), &built_in_like());
 
         assert!(!d.play);
-        assert!(d.reason.contains('6'));
+        assert_eq!(d.reason, "arquivo tem 6 canais; o device oferece 2");
+    }
+
+    fn with_channels(format: PhysicalFormatDesc, channels: u32) -> PhysicalFormatDesc {
+        PhysicalFormatDesc { channels, ..format }
+    }
+
+    /// Um receiver HDMI: 2 e 8 canais, em dois rates.
+    fn hdmi_like() -> DeviceCaps {
+        DeviceCaps {
+            rates: vec![discrete(48000.0), discrete(192000.0)],
+            physical_formats: vec![
+                int_format(0, 48000.0, 24),
+                with_channels(int_format(1, 48000.0, 16), 8),
+                with_channels(int_format(2, 48000.0, 24), 8),
+                int_format(3, 192000.0, 24),
+            ],
+        }
+    }
+
+    #[test]
+    fn o_formato_escolhido_leva_todos_os_canais_da_faixa() {
+        for (bits, channels, index) in [(16, 6, 1), (24, 6, 2), (24, 8, 2), (16, 2, 0), (16, 1, 0)]
+        {
+            let d = negotiate(&file(48000.0, bits, channels), &hdmi_like());
+
+            assert!(d.play, "{}", d.reason);
+            assert_eq!(
+                d.physical_format_index, index,
+                "{bits} bits, {channels} canais"
+            );
+            assert_eq!(d.duplicate_mono_to_stereo, channels == 1);
+        }
+    }
+
+    /// O mono sai igual em dois canais; no formato de um só, quem decide onde ele toca é o device.
+    #[test]
+    fn o_mono_so_e_duplicado_se_o_formato_escolhido_tiver_dois_canais() {
+        let caps = caps_at_96k(vec![with_channels(int_format(0, 96000.0, 24), 1)]);
+
+        let d = negotiate(&file(96000.0, 24, 1), &caps);
+
+        assert!(d.play, "{}", d.reason);
+        assert!(!d.duplicate_mono_to_stereo);
+    }
+
+    #[test]
+    fn a_recusa_diz_se_faltou_canal_no_device_no_rate_ou_nos_bits() {
+        for (file, reason) in [
+            (
+                file(48000.0, 24, 10),
+                "arquivo tem 10 canais; o device oferece 8",
+            ),
+            (
+                file(192000.0, 24, 6),
+                "nenhum formato físico do device em 192000 Hz leva os 6 canais do arquivo",
+            ),
+            (
+                file(48000.0, 32, 6),
+                "nenhum formato físico do device em 48000 Hz e com 6 canais ou mais comporta 32 bits \
+                 sem perda",
+            ),
+            (
+                file(48000.0, 32, 2),
+                "nenhum formato físico do device em 48000 Hz comporta 32 bits sem perda",
+            ),
+        ] {
+            let d = negotiate(&file, &hdmi_like());
+
+            assert!(!d.play);
+            assert_eq!(d.reason, reason);
+        }
     }
 
     #[test]
@@ -825,7 +933,6 @@ mod tests {
         let caps = DeviceCaps {
             rates: vec![discrete(44100.0), discrete(96000.0)],
             physical_formats: vec![int_format(0, 44100.0, 24)],
-            output_channels: 2,
         };
 
         let d = negotiate(&file(96000.0, 24, 2), &caps);
@@ -839,7 +946,6 @@ mod tests {
         let caps = DeviceCaps {
             rates: vec![discrete(44100.0)],
             physical_formats: vec![],
-            output_channels: 2,
         };
 
         assert!(!negotiate(&file(44100.0, 24, 2), &caps).play);
@@ -861,7 +967,6 @@ mod tests {
         let caps = DeviceCaps {
             rates: vec![discrete(48000.0)],
             physical_formats: vec![int_format(0, 48000.0, 24), float_format(1, 48000.0)],
-            output_channels: 2,
         };
 
         let d = negotiate(&lossy(48000.0), &caps);
@@ -891,7 +996,6 @@ mod tests {
         let caps = DeviceCaps {
             rates: vec![discrete(44100.0)],
             physical_formats: vec![float64],
-            output_channels: 2,
         };
 
         assert!(!negotiate(&lossy(44100.0), &caps).play);
@@ -949,7 +1053,6 @@ mod tests {
             "o índice aponta para a lista do HAL"
         );
         assert_eq!(compartilhado.rates.len(), caps.rates.len());
-        assert_eq!(compartilhado.output_channels, caps.output_channels);
     }
 
     #[test]
