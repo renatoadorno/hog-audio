@@ -245,8 +245,7 @@ struct EngineInner {
 }
 
 impl EngineInner {
-    /// Por onde a faixa passa no exclusivo.
-    fn route(&self) -> Route {
+    fn exclusive_route(&self) -> Route {
         match self.tuning {
             Some(_) => Route::ThroughFloat32,
             None => Route::Direct,
@@ -467,7 +466,7 @@ impl Engine {
         let (held_device, mode, route) = {
             let mut inner = self.lock();
             let mode = inner.mode;
-            let route = inner.route();
+            let route = inner.exclusive_route();
             if inner.hogged.is_some() {
                 if let Some(problem) = self.live_problem(&inner) {
                     let message = self.handle_device_loss(&mut inner, problem);
@@ -1246,7 +1245,8 @@ impl Engine {
                 PlayFailure::Device,
             ),
         };
-        let decision = negotiate_on(&device, &file_format, mode, inner.route()).map_err(refused)?;
+        let decision =
+            negotiate_on(&device, &file_format, mode, inner.exclusive_route()).map_err(refused)?;
         inner.device = Some(device.clone());
         inner.decision = Some(decision.clone());
         inner.track = Some(describe_track(&source, &device));
@@ -1738,21 +1738,20 @@ fn volume_generation(watch: &WatchState) -> u64 {
 }
 
 /// A negociação da carga e a da partida são a mesma: a diferença é só como cada uma classifica a
-/// recusa. `Err` traz o motivo. No compartilhado o formato físico não é tocado, e só o atual entra.
-/// `route` é a do exclusivo, nos dois modos.
+/// recusa. `Err` traz o motivo.
 fn negotiate_on(
     device: &OutputDevice,
     file_format: &format::FileFormat,
     mode: OutputMode,
-    route: Route,
+    exclusive_route: Route,
 ) -> Result<Decision, String> {
     let decision = match mode {
-        OutputMode::Exclusive => format::negotiate(file_format, route, &device.caps),
+        OutputMode::Exclusive => format::negotiate(file_format, exclusive_route, &device.caps),
         OutputMode::Shared => {
             let family = device
                 .current_family
                 .ok_or("não consegui ler o formato atual do device")?;
-            format::negotiate_shared(file_format, route, &device.caps, family)
+            format::negotiate_shared(file_format, exclusive_route, &device.caps, family)
         }
     };
     if decision.play {
