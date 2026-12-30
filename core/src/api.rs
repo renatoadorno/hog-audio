@@ -4,7 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry};
+use crate::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry, TrackFailure};
 use crate::output_mode::OutputMode;
 use crate::queue::{QueueAction, next_playable, on_navigate, on_next, on_previous};
 use crate::source::AudioSource;
@@ -548,7 +548,7 @@ fn queue_item(entry: QueueEntry) -> QueueItem {
     QueueItem {
         id: entry.id,
         path: entry.path,
-        failure: entry.failure,
+        failure: entry.failure.map(TrackFailure::into_message),
     }
 }
 

@@ -128,7 +128,25 @@ impl LoadFailure {
 pub(crate) struct QueueEntry {
     pub id: u64,
     pub path: String,
-    pub failure: Option<String>,
+    pub failure: Option<TrackFailure>,
+}
+
+/// Por que a faixa está marcada na fila. A tela mostra as duas marcas do mesmo jeito; quem as separa é o
+/// auto-avanço.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TrackFailure {
+    /// Não carregou ou não partiu: o auto-avanço a pula.
+    Unplayable(String),
+    /// Tocou, e o som acabou antes da hora: o auto-avanço volta a tocá-la.
+    EndedEarly(String),
+}
+
+impl TrackFailure {
+    pub(crate) fn into_message(self) -> String {
+        match self {
+            TrackFailure::Unplayable(message) | TrackFailure::EndedEarly(message) => message,
+        }
+    }
 }
 
 /// De onde vêm os sinais ao vivo do device. Existe para os testes simularem a perda sem
@@ -549,7 +567,9 @@ impl Engine {
         self.status.set_queue_state(index, inner.queue.len());
     }
 
+    /// A faixa que não carregou ou não partiu. `None` apaga a marca, seja ela qual for.
     pub(crate) fn mark_queue_failure(&self, index: usize, failure: Option<String>) {
+        let failure = failure.map(TrackFailure::Unplayable);
         let mut inner = self.lock();
         let Some(entry) = inner.queue.get_mut(index) else {
             return;
@@ -561,12 +581,16 @@ impl Engine {
         self.status.bump_queue_version();
     }
 
+    /// As que o auto-avanço pula.
     pub(crate) fn failed_tracks(&self) -> Vec<bool> {
-        self.lock()
-            .queue
-            .iter()
-            .map(|entry| entry.failure.is_some())
-            .collect()
+        let mut failed = Vec::new();
+        for entry in &self.lock().queue {
+            failed.push(match entry.failure {
+                Some(TrackFailure::Unplayable(_)) => true,
+                Some(TrackFailure::EndedEarly(_)) | None => false,
+            });
+        }
+        failed
     }
 
     pub(crate) fn remove_queue_entry(&self, index: usize) -> Result<(bool, Option<usize>), String> {
@@ -1042,7 +1066,7 @@ impl Engine {
         };
         for entry in &mut inner.queue {
             if inner.loaded_entry == Some(entry.id) {
-                entry.failure = Some(warning.clone());
+                entry.failure = Some(TrackFailure::EndedEarly(warning.clone()));
                 self.status.bump_queue_version();
             }
         }
@@ -2496,6 +2520,14 @@ mod tests {
         engine
     }
 
+    fn marks(engine: &Engine) -> Vec<Option<TrackFailure>> {
+        let mut marks = Vec::new();
+        for entry in engine.queue_entries() {
+            marks.push(entry.failure);
+        }
+        marks
+    }
+
     /// Quando a música já saiu, a pausa não gasta o resto do prazo. Aqui ele é o maior, o do rate
     /// desconhecido, e quem o esperasse levaria 1 s.
     #[test]
@@ -2536,13 +2568,14 @@ mod tests {
     fn a_faixa_curta_so_e_marcada_quando_o_som_acaba() {
         let engine = engine_with_a_short_track();
         engine.poll_finished();
-        assert_eq!(engine.failed_tracks(), [false, false], "ainda toca");
+        assert_eq!(marks(&engine), [None, None], "ainda toca");
         assert_eq!(engine.early_end(), None);
         let version = engine.status().queue_version();
 
         engine.force_finished_for_test();
 
-        assert_eq!(engine.failed_tracks(), [true, false]);
+        let short = TrackFailure::EndedEarly("veio curta".to_string());
+        assert_eq!(marks(&engine), [Some(short), None]);
         assert_eq!(engine.status().problem().as_deref(), Some("veio curta"));
         assert_ne!(engine.status().queue_version(), version, "a tela relê");
     }
@@ -2556,7 +2589,7 @@ mod tests {
 
         engine.force_finished_for_test();
 
-        assert_eq!(engine.failed_tracks(), [false]);
+        assert_eq!(marks(&engine), [None]);
         assert_eq!(engine.status().problem(), None);
         assert_eq!(engine.early_end(), None);
     }

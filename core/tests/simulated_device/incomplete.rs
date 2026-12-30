@@ -137,6 +137,34 @@ fn no_modo_afinado_a_faixa_danificada_tambem_avisa() {
     assert!(problem.contains("a menos"), "{problem}");
 }
 
+/// Acabar antes da hora não é deixar de tocar: o arquivo pode ter a música toda, ou o disco só ter
+/// falhado daquela vez.
+#[test]
+fn na_volta_seguinte_da_fila_a_faixa_curta_toca_de_novo() {
+    let first = Track::noise(Spec::stereo24(44_100, 2));
+    let short = Track::noise(Spec::stereo24(44_100, 5)).stored_as(Container::Flac);
+    short.damage_file(0.5, FLIP_A_BIT);
+    let last = Track::noise(Spec::stereo24(44_100, 2));
+    let mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![
+        first.path().to_string(),
+        short.path().to_string(),
+        last.path().to_string(),
+    ]);
+    player.play().expect("deveria tocar");
+
+    for round in 1..=2 {
+        for next in [1, 2] {
+            mac.listen_until(|| player.snapshot().state == PlayerState::Finished);
+            player.advance().expect("deveria avançar");
+            assert_eq!(player.snapshot().current_index, Some(next), "volta {round}");
+        }
+        assert!(player.queue_items()[1].failure.is_some(), "volta {round}");
+        player.select_track(0).expect("deveria voltar à primeira");
+    }
+}
+
 /// O caminho do app. O aviso tem de sobreviver ao começo da faixa seguinte, que apaga os anteriores: o
 /// ouvinte só tem alguns décimos de segundo entre as duas.
 #[test]
