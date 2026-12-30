@@ -216,6 +216,11 @@ pub(crate) fn hide_hog_owner() {
     turn(&[], |device| device.develop(Fault::HogUnreadable));
 }
 
+/// Ele volta a dizer.
+pub(crate) fn show_hog_owner() {
+    turn(&[], |device| device.recover_from(Fault::HogUnreadable));
+}
+
 /// O device do ouvinte deixa de ter dono, como num reinício do `coreaudiod`.
 pub(crate) fn lose_hog() {
     let mut guard = world();

@@ -59,8 +59,29 @@ fn device_gone(status: OSStatus) -> bool {
     clippy::fn_params_excessive_bools,
     reason = "são fatos lidos do device, separados para a regra ter teste sem hardware"
 )]
-fn may_restore(hogged: bool, alive: bool, owner: Option<pid_t>, me: pid_t) -> bool {
-    hogged && alive && owner == Some(me)
+fn give_back_decision(
+    hogged: bool,
+    alive: bool,
+    owner: Option<pid_t>,
+    me: pid_t,
+) -> GiveBackDecision {
+    if !hogged || !alive {
+        return GiveBackDecision::Forget;
+    }
+    match owner {
+        Some(owner) if owner == me => GiveBackDecision::Now,
+        Some(_) => GiveBackDecision::Forget,
+        None => GiveBackDecision::Later,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GiveBackDecision {
+    Now,
+    /// Não há o que devolver, ou não é mais nosso.
+    Forget,
+    /// O device não diz o dono. Escrever nele agora mexeria no de outro app, e esquecê-lo o deixaria preso.
+    Later,
 }
 
 /// No compartilhado, a soltura final só devolve o rate original a um device vivo, sem dono do
@@ -860,11 +881,11 @@ impl HoggedDevice {
             ));
         }
 
-        // O set pode devolver sucesso sem que o device seja nosso. Nesse caso nada aqui é nosso
-        // para restaurar, nem o hog: soltá-lo poderia soltar o de outro app.
-        confirm_hog(self.device_id, "o device não confirmou o modo exclusivo")?;
+        // O set pode devolver sucesso sem que o device seja nosso. Marcado antes de conferir, porque o dono
+        // que não se lê pode ser este processo; `restore` confere de novo, e só escreve no que é nosso.
         self.hogged = true;
         self.saved_formats = true;
+        confirm_hog(self.device_id, "o device não confirmou o modo exclusivo")?;
 
         if !same_rate(live_rate, rate) {
             let status = set_property(self.device_id, &rate_address, &rate);
@@ -1380,6 +1401,11 @@ impl HoggedDevice {
         }
     }
 
+    /// `finish` não soube de quem é o device e não o devolveu. Guarde-o e chame `finish` de novo.
+    pub fn awaits_return(&self) -> bool {
+        self.hogged
+    }
+
     /// Como o device ficou depois de `finish` falhar com `error`. `None` se o formato voltou e o que falhou
     /// foi outra coisa, ou se ele sumiu.
     pub fn unrestored(&self, error: String) -> Option<Unrestored> {
@@ -1416,17 +1442,27 @@ impl HoggedDevice {
         }
 
         let me = std::process::id().cast_signed();
-        if !may_restore(
-            self.hogged,
-            crate::device_watch::is_alive(self.device_id),
-            hog_owner(self.device_id),
-            me,
-        ) {
-            // Sem erro: não há o que o usuário possa fazer, e a perda já foi relatada.
-            self.saved_formats = false;
-            self.original_volume = -1.0;
-            self.hogged = false;
-            return;
+        // O dono antes de perguntar se está vivo: o device que some no meio não responde nenhum dos dois, e não
+        // pode parecer um que só não diz o dono.
+        let owner = hog_owner(self.device_id);
+        let alive = crate::device_watch::is_alive(self.device_id);
+        match give_back_decision(self.hogged, alive, owner, me) {
+            GiveBackDecision::Now => {}
+            GiveBackDecision::Forget => {
+                // Sem erro: não há o que o usuário possa fazer, e a perda já foi relatada.
+                self.saved_formats = false;
+                self.original_volume = -1.0;
+                self.hogged = false;
+                return;
+            }
+            GiveBackDecision::Later => {
+                self.restore_error = Some(
+                    "o device não diz quem o usa e pode continuar em modo exclusivo; o player \
+                     tenta devolvê-lo no próximo Play ou ao fechar"
+                        .to_string(),
+                );
+                return;
+            }
         }
 
         if self.saved_formats {
@@ -1735,18 +1771,31 @@ mod tests {
     #[test]
     fn so_restaura_device_vivo_e_ainda_nosso() {
         let eu: pid_t = 4242;
-        assert!(may_restore(true, true, Some(eu), eu));
-        assert!(!may_restore(true, false, Some(eu), eu), "device que sumiu");
-        assert!(
-            !may_restore(true, true, Some(99), eu),
-            "hog de outro processo"
-        );
-        assert!(!may_restore(true, true, Some(-1), eu), "hog de ninguém");
-        assert!(!may_restore(true, true, None, eu), "dono ilegível");
-        assert!(
-            !may_restore(false, true, Some(eu), eu),
-            "nunca tomado por nós"
-        );
+        for (hogged, alive, owner, expected, case) in [
+            (true, true, Some(eu), GiveBackDecision::Now, "ainda nosso"),
+            (true, false, Some(eu), GiveBackDecision::Forget, "sumiu"),
+            (true, false, None, GiveBackDecision::Forget, "sumiu calado"),
+            (true, true, Some(99), GiveBackDecision::Forget, "de outro"),
+            (true, true, Some(-1), GiveBackDecision::Forget, "de ninguém"),
+            (true, true, None, GiveBackDecision::Later, "dono ilegível"),
+            (
+                false,
+                true,
+                Some(eu),
+                GiveBackDecision::Forget,
+                "nunca tomado",
+            ),
+            (
+                false,
+                true,
+                None,
+                GiveBackDecision::Forget,
+                "nem tomado nem lido",
+            ),
+        ] {
+            let decision = give_back_decision(hogged, alive, owner, eu);
+            assert_eq!(decision, expected, "{case}");
+        }
     }
 
     #[test]

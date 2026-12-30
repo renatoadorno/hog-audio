@@ -289,6 +289,8 @@ struct EngineInner {
     hogged: Option<HoggedDevice>,
     /// Os devices que ficaram noutro formato, para o `shutdown` não dizer que deu certo.
     unrestored: Vec<Unrestored>,
+    /// Os devices que não disseram o dono na volta e podem ainda ser do player.
+    unreturned: Vec<HoggedDevice>,
     playback: Option<Arc<Playback>>,
     producer: Option<JoinHandle<()>>,
     stop_producer: Arc<AtomicBool>,
@@ -343,12 +345,34 @@ impl EngineInner {
     /// um erro entre `acquire()` e a atribuição a `inner.hogged` nunca engula o outro — ver o
     /// comentário em `start_playback` sobre por que um `?` solto ali é o bug.
     fn finish_with_error(&mut self, mut hogged: HoggedDevice, error: String) -> String {
-        match give_back(&mut hogged, &mut self.unrestored) {
+        let restored = give_back(&mut hogged, &mut self.unrestored);
+        self.keep_if_unreturned(hogged);
+        match restored {
             Ok(()) => error,
             Err(restore_error) => {
                 format!("{error}; além disso, a restauração falhou: {restore_error}")
             }
         }
+    }
+
+    fn keep_if_unreturned(&mut self, hogged: HoggedDevice) {
+        if hogged.awaits_return() {
+            self.unreturned.push(hogged);
+        }
+    }
+
+    /// Tenta de novo devolver os devices que não disseram o dono. Os que continuam sem dizer ficam para a
+    /// próxima vez.
+    fn return_late_devices(&mut self) -> Result<(), String> {
+        let mut oldest = Ok(());
+        for mut hogged in std::mem::take(&mut self.unreturned) {
+            let returned = give_back(&mut hogged, &mut self.unrestored);
+            if oldest.is_ok() {
+                oldest = returned;
+            }
+            self.keep_if_unreturned(hogged);
+        }
+        oldest
     }
 
     /// O erro da volta que falhou mais cedo, se o device dela continua como ficou. Os que alguém já ajustou
@@ -389,6 +413,7 @@ impl Engine {
                 client: None,
                 hogged: None,
                 unrestored: Vec::new(),
+                unreturned: Vec::new(),
                 playback: None,
                 producer: None,
                 stop_producer: Arc::new(AtomicBool::new(false)),
@@ -581,6 +606,12 @@ impl Engine {
                 }
                 (inner.device.clone(), mode, route)
             } else {
+                // Antes de perguntar a saída padrão: com o hog de um device ainda preso, ela é outra.
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "o device que continua sem dizer o dono não pode impedir a carga"
+                )]
+                let _ = inner.return_late_devices();
                 (None, mode, route)
             }
         };
@@ -1746,7 +1777,10 @@ impl Engine {
     }
 
     fn stop_and_release(&self, inner: &mut EngineInner) -> Result<(), String> {
-        self.release_device(inner, true)
+        // Os de antes primeiro: o de agora, se também não disser o dono, já acabou de ser tentado.
+        let late = inner.return_late_devices();
+        let released = self.release_device(inner, true);
+        late.and(released)
     }
 
     /// `adopt_volume` falso quando o volume do device não deve virar o pedido da próxima faixa: o
@@ -1792,7 +1826,9 @@ impl Engine {
             std::mem::forget(Arc::clone(playback));
         }
         inner.playback = None;
-        inner.hogged = None;
+        if let Some(hogged) = inner.hogged.take() {
+            inner.keep_if_unreturned(hogged);
+        }
         self.status.set_hog_held(false);
         inner.watch = None;
         inner.watchdog = None;
@@ -1975,7 +2011,10 @@ fn negotiate_on(
 /// conferir.
 fn give_back(hogged: &mut HoggedDevice, unrestored: &mut Vec<Unrestored>) -> Result<(), String> {
     let restored = hogged.finish();
-    if let Err(error) = &restored {
+    // O que ainda espera a volta não ficou noutro formato: ele nem foi escrito.
+    if let Err(error) = &restored
+        && !hogged.awaits_return()
+    {
         unrestored.extend(hogged.unrestored(error.clone()));
     }
     restored

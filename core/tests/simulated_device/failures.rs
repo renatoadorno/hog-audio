@@ -426,6 +426,73 @@ fn a_volta_que_falhou_entre_as_faixas_tambem_chega_ao_shutdown() {
     assert!(error.contains(NOT_GIVEN_BACK), "{error}");
 }
 
+/// Sem saber de quem é o hog, o player não escreve no device: poderia ser o de outro app. Também não pode
+/// esquecê-lo, ou ele ficaria preso ao player, no volume e no rate da faixa, e todo Play seguinte seria recusado.
+#[test]
+fn o_device_que_nao_diz_o_dono_na_recusa_e_devolvido_quando_disser() {
+    let track = track_96_24();
+    let refusals: [fn(); 2] = [
+        || hal::when_hog_is_taken(hal::hide_hog_owner),
+        || hal::when_volume_is_checked(hal::hide_hog_owner),
+    ];
+    for refuse in refusals {
+        let refused = || {
+            let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+            rig.engine.load(track.path()).expect("deveria carregar");
+            rig.engine.set_volume(0.1).expect("deveria guardar");
+            let before = hal::settings();
+            refuse();
+            let error = rig.engine.play().expect_err("o dono não se lê");
+            assert!(error.contains("não consegui ler quem usa"), "{error}");
+            assert!(error.contains("a restauração falhou"), "{error}");
+            assert!(!hal::writes().contains(&Write::Start));
+            (rig, before)
+        };
+
+        let (rig, before) = refused();
+        rig.engine
+            .shutdown()
+            .expect_err("o device continua com o player");
+        hal::show_hog_owner();
+        rig.engine.shutdown().expect("agora ele volta");
+        assert_eq!(hal::settings(), before, "ao fechar");
+        drop(rig);
+
+        let (rig, before) = refused();
+        hal::show_hog_owner();
+        rig.engine.play().expect("o Play seguinte o devolve antes");
+        assert_eq!(hal::settings().volume, Some(0.1), "o pedido vale");
+        rig.engine.shutdown().expect("deveria soltar");
+        assert_eq!(hal::settings(), before, "depois de tocar");
+        drop(rig);
+
+        // Com o hog preso, a saída padrão é outra: a faixa iria para as caixas.
+        let (rig, _) = refused();
+        hal::show_hog_owner();
+        rig.engine.load(track.path()).expect("deveria carregar");
+        let output = rig.engine.output_device_name();
+        assert_eq!(output.as_deref(), Some("Fones simulados"), "na carga");
+    }
+}
+
+/// Enquanto o dono não se lia, outro app tomou o device: ele não é mais do player, e nada pode ser escrito nele.
+#[test]
+fn o_device_que_ja_tem_outro_dono_nao_recebe_a_volta_atrasada() {
+    let rig = Rig::with(device_for(OutputMode::Exclusive));
+    rig.engine
+        .load(track_96_24().path())
+        .expect("deveria carregar");
+    hal::when_volume_is_checked(hal::hide_hog_owner);
+    rig.engine.play().expect_err("o dono não se lê");
+
+    hal::take_by_other_app();
+    hal::show_hog_owner();
+    let writes = hal::writes().len();
+    rig.engine.shutdown().expect("não há mais o que devolver");
+
+    assert_eq!(hal::writes().len(), writes, "o device é de outro app");
+}
+
 /// Depois que o device some, nada mais pode ser escrito nele.
 #[test]
 fn device_que_some_na_partida_nao_recebe_mais_nada() {
