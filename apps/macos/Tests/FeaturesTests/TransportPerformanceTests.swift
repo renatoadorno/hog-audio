@@ -47,7 +47,7 @@ private func finishesIn(_ timeout: Duration, _ task: Task<Void, Never>?) async -
     return completion.done
 }
 
-private func makeMetadata(_ url: URL) -> TrackMetadata {
+nonisolated private func makeMetadata(_ url: URL) -> TrackMetadata {
     TrackMetadata(title: "meta \(url.path)", artist: nil, album: nil, artwork: nil)
 }
 

@@ -14,7 +14,6 @@ private func milliseconds(_ duration: Duration) -> Double {
 /// Só o que a tela lê é observado; o resto é `@ObservationIgnored`. Uma atribuição de valor
 /// igual não notifica: a macro compara os tipos `Equatable` antes de avisar quem observa.
 @Observable
-@MainActor
 // swiftlint:disable:next type_body_length - o mesmo motivo do tamanho do arquivo
 public final class PlayerViewModel {
     public private(set) var display: DisplayState
@@ -824,7 +823,6 @@ public final class PlayerViewModel {
 /// Os passos somados de uma navegação que ainda não chegou ao Rust. Classe porque os cliques
 /// seguintes alteram a mesma instância que a task já capturou; isolada na main actor, como
 /// tudo o que a toca.
-@MainActor
 private final class NavigationRequest {
     var steps: Int32
 

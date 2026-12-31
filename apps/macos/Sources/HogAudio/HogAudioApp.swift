@@ -28,7 +28,6 @@ struct HogAudioApp: App {
     }
 }
 
-@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     // Criado junto com o delegate, antes de qualquer cena existir: não há instante em que o
     // encerramento do processo encontre o modelo nulo.

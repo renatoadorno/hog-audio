@@ -12,7 +12,7 @@ import Testing
 /// fora da main actor, mais de um `Task.detached` pode chamar este dublê ao mesmo tempo (é
 /// exatamente o que o teste de corrida de metadados provoca de propósito) — daí o `lock`
 /// em vez de confiar apenas no `@unchecked Sendable`.
-final class FakePlayer: AudioPlayer, @unchecked Sendable {
+nonisolated final class FakePlayer: AudioPlayer, @unchecked Sendable {
     private let lock = NSLock()
     var calls: [String] = []
     var state: PlayerState = .idle

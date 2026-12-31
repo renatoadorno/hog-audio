@@ -3,19 +3,20 @@ import Foundation
 
 @testable import Features
 
-/// As leituras do disco, sem disco. O título é o nome do arquivo, como na faixa sem tags.
-private func fakeTitle(_ path: String) -> String {
+/// As leituras do disco, sem disco, e fora da main actor como as de verdade. O título é o nome do arquivo,
+/// como na faixa sem tags.
+nonisolated private func fakeTitle(_ path: String) -> String {
     URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
 }
 
-private func fakeEntry(path: String) async -> QueueEntryInfo {
+nonisolated private func fakeEntry(path: String) async -> QueueEntryInfo {
     QueueEntryInfo(
         title: fakeTitle(path), artist: nil, album: nil, quality: nil, qualityDetail: nil,
         duration: nil, thumbnail: nil, problem: nil
     )
 }
 
-private func fakeMetadata(from url: URL) async -> TrackMetadata {
+nonisolated private func fakeMetadata(from url: URL) async -> TrackMetadata {
     TrackMetadata(title: fakeTitle(url.path), artist: nil, album: nil, artwork: nil)
 }
 

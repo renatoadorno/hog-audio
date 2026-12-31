@@ -23,6 +23,9 @@ let package = Package(
     ]
 )
 
+// Na interface tudo é da main actor, salvo o que diz `nonisolated`. O Domain e a Infra rodam onde os chamam.
+let interface = ["DesignSystem", "Features", "HogAudio", "FeaturesTests"]
+
 for target in package.targets {
     target.swiftSettings = [
         .swiftLanguageMode(.v6),
@@ -30,5 +33,6 @@ for target in package.targets {
         .treatAllWarnings(as: .error),
         .enableUpcomingFeature("InternalImportsByDefault"),
         .enableUpcomingFeature("MemberImportVisibility"),
+        .defaultIsolation(interface.contains(target.name) ? MainActor.self : nil),
     ]
 }

@@ -5,7 +5,9 @@ public import Foundation
 public import SwiftUI
 import UniformTypeIdentifiers
 
-private final class DropCollector: @unchecked Sendable {
+/// `nonisolated` porque o macOS entrega cada item arrastado fora da main thread. Sem isso o compilador só
+/// avisa, e esse aviso não vira erro.
+nonisolated private final class DropCollector: @unchecked Sendable {
     private let lock = NSLock()
     private var remaining: Int
     private var urls: [URL] = []

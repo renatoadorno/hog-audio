@@ -7,7 +7,7 @@ import Testing
 
 /// `withObservationTracking` chama o `onChange` na thread de quem muda o valor e exige um
 /// closure `@Sendable`. Aqui o model só muda na main actor, a mesma dos testes.
-private final class Trigger: @unchecked Sendable {
+nonisolated private final class Trigger: @unchecked Sendable {
     var fired = false
 }
 
