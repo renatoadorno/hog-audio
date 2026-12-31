@@ -347,6 +347,56 @@ fn o_device_que_deixa_de_ser_do_player_durante_a_partida_e_recusado() {
     }
 }
 
+/// O fone no compartilhado, com a faixa carregada.
+fn shared_headphones_with(track: &Track) -> Rig {
+    let rig = Rig::with(Device::headphones());
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("parado, a troca só escolhe");
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig
+}
+
+/// No compartilhado ninguém confere o rate depois do pré-buffer: quem o vê é o primeiro poll, pelo aviso. Se a
+/// partida o desse por visto, a faixa inteira sairia noutra velocidade.
+#[test]
+fn no_compartilhado_o_rate_trocado_enquanto_a_faixa_se_prepara_pausa_no_primeiro_poll() {
+    let track = track_96_24();
+    let rig = shared_headphones_with(&track);
+    hal::when_volume_is_settled(|| hal::announce_rate_by_other_app(48_000.0));
+
+    rig.engine.play().expect("deveria tocar");
+    rig.engine.poll_finished();
+
+    assert!(rig.engine.status().device_suspect(), "o aviso se perdeu");
+    let warning = rig.engine.recover().expect("o rate não é o da faixa");
+    assert!(warning.contains("rate"), "{warning}");
+    assert_eq!(rig.engine.state(), PlayerState::Paused);
+    assert!(
+        hal::running_callback().is_none(),
+        "a tela diz pausado, e a faixa continua saindo na velocidade errada"
+    );
+}
+
+/// Sem isto, a faixa continuaria na saída que o ouvinte deixou.
+#[test]
+fn no_compartilhado_a_saida_que_muda_durante_a_partida_e_seguida() {
+    let track = track_96_24();
+    let rig = shared_headphones_with(&track);
+    hal::when_volume_is_settled(|| {
+        let rates = [44_100.0, 96_000.0];
+        hal::plug_in(Device::new("Outra saída", &rates, &[Sample::Float32]));
+    });
+
+    rig.engine.play().expect("deveria tocar");
+    rig.engine.poll_finished();
+
+    assert_eq!(rig.engine.recover(), None);
+    let output = rig.engine.output_device_name();
+    assert_eq!(output.as_deref(), Some("Outra saída"));
+    assert_eq!(rig.engine.state(), PlayerState::Playing);
+}
+
 /// Um DAC de 16 bits que o player leva a 24 bits não misturáveis: o callback tem de ir junto com o físico.
 fn dac_with_direct_24_bits() -> Device {
     let layouts = [

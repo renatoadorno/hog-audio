@@ -453,6 +453,25 @@ fn no_compartilhado_a_volta_devida_so_e_paga_depois_da_faixa_seguinte() {
     }
 }
 
+/// O primeiro fone ainda deve a volta, e o segundo, em que a faixa seguinte tocou, a aceita.
+#[test]
+fn no_compartilhado_a_volta_que_deu_certo_nao_esconde_a_que_falhou() {
+    let rig = shared_rig_stuck_in_the_track_rate(&[]);
+    rig.play(&track_96_24());
+    rig.engine.shutdown().expect_err("continua noutro rate");
+    hal::switch_output_to(Device::headphones());
+    let before = hal::settings();
+    rig.play(&track_96_24());
+
+    let error = rig
+        .engine
+        .shutdown()
+        .expect_err("o primeiro continua noutro rate");
+
+    assert!(error.contains(RATE_NOT_GIVEN_BACK), "{error}");
+    assert_eq!(hal::settings(), before, "o segundo voltou");
+}
+
 /// O formato novo é escolha de quem o pôs, e não sobra do player.
 #[test]
 fn o_erro_da_volta_some_quando_o_usuario_escolhe_outro_formato() {

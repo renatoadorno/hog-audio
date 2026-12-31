@@ -318,6 +318,20 @@ pub(crate) fn change_rate_by_other_app(rate: f64) {
     adjust_by_hand(Settings { rate, ..settings() });
 }
 
+/// O mesmo, e o HAL avisa.
+pub(crate) fn announce_rate_by_other_app(rate: f64) {
+    let settings = Settings { rate, ..settings() };
+    turn(&[kAudioDevicePropertyNominalSampleRate], |device| {
+        device.adjust_by_hand(settings);
+    });
+}
+
+/// O ouvinte liga outra saída, que vira a padrão, e o HAL avisa.
+pub(crate) fn plug_in(device: Device) {
+    switch_output_to(device);
+    notify_default_output();
+}
+
 /// O usuário deixa o device dele assim, na Configuração de Áudio e MIDI.
 pub(crate) fn adjust_by_hand(settings: Settings) {
     let mut guard = world();
