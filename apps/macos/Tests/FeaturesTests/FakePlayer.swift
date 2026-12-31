@@ -32,6 +32,8 @@ nonisolated final class FakePlayer: AudioPlayer, @unchecked Sendable {
     // comparação abaixo não sofre de arredondamento.
     var volumeDelay: TimeInterval = 0
     var delayedScalar: Float?
+    // Segura no device a escrita do `delayedScalar`.
+    var volumeGate: DispatchSemaphore?
     // Quantas vezes o volume chegou de fato ao "hardware". O slider emite um pedido por
     // quadro do arrasto; o que não pode acontecer é cada um deles virar uma escrita.
     var volumeWrites = 0
@@ -199,6 +201,7 @@ nonisolated final class FakePlayer: AudioPlayer, @unchecked Sendable {
         if scalar == delayedScalar, volumeDelay > 0 {
             Thread.sleep(forTimeInterval: volumeDelay)
         }
+        if scalar == delayedScalar { hold(at: volumeGate) }
         lock.lock()
         defer { lock.unlock() }
         volumeWrites += 1

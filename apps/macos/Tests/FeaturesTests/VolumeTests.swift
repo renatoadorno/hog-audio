@@ -51,6 +51,39 @@ import Testing
     #expect(fake.appliedVolume == 0.75)
 }
 
+/// O pedido que chega com a escrita anterior ainda no device fica com o mesmo escritor: com dois, a antiga
+/// poderia terminar por último e valer.
+@Test @MainActor func pedidoDuranteUmaEscritaEsperaAVezDele() async {
+    let fake = FakePlayer()
+    let gate = DispatchSemaphore(value: 0)
+    fake.delayedScalar = 0.25
+    fake.volumeGate = gate
+    let model = PlayerViewModel(player: fake)
+
+    model.applyVolume(0.25)
+    let escrita = model.pendingCommand
+    #expect(await fake.holdsTheCommand())
+    model.applyVolume(0.75)
+    #expect(model.pendingCommand == escrita)
+    #expect(model.volume == 0.75)
+
+    gate.signal()
+    await escrita?.value
+    #expect(fake.volumeWrites == 2)
+    #expect(fake.appliedVolume == 0.75)
+}
+
+/// A troca de modo solta e toma o device, que pode voltar com outro volume.
+@Test @MainActor func aTrocaDeModoTerminaComOVolumeDoDevice() async {
+    let (model, fake) = playingWithVolume(0.5)
+
+    model.toggleOutputMode()
+    fake.actualVolume = 0.25
+    await model.pendingCommand?.value
+
+    #expect(model.volume == 0.25)
+}
+
 @Test @MainActor func oArrastoDoSliderNaoViraUmaEscritaPorQuadro() async {
     let fake = FakePlayer()
     let model = PlayerViewModel(player: fake)
