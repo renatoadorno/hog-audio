@@ -1,20 +1,16 @@
 [tools]
 swiftlint = "0.65.1"
 
-[tasks.bindings]
-description = "Gera o módulo Swift da API do core"
-depends = ["//core:build"]
-run = "../../tools/make_bindings.sh"
-
 # A lista de arquivos vem do git, que já ignora o código gerado: pasta nova entra sozinha. Sem o
-# `pipefail`, um erro do git deixaria a conferência verde sem olhar nada.
+# `pipefail`, um erro do git deixaria a conferência verde sem olhar nada. O pacote dos bindings entra
+# aqui, com a configuração do app, que ele não acharia sozinho.
 [tasks.fmt]
 description = "Formata o Swift"
-run = "set -o pipefail; git ls-files -z --cached --others --exclude-standard -- '*.swift' | xargs -0 swift format --in-place --parallel"
+run = "set -o pipefail; git ls-files -z --cached --others --exclude-standard -- '*.swift' '../../bindings/*.swift' | xargs -0 swift format --configuration .swift-format --in-place --parallel"
 
 [tasks.fmt-check]
 description = "Reprova Swift fora da formatação"
-run = "set -o pipefail; git ls-files -z --cached --others --exclude-standard -- '*.swift' | xargs -0 swift format lint --strict --parallel"
+run = "set -o pipefail; git ls-files -z --cached --others --exclude-standard -- '*.swift' '../../bindings/*.swift' | xargs -0 swift format lint --configuration .swift-format --strict --parallel"
 
 [tasks.lint]
 description = "SwiftLint, com aviso como erro"
@@ -22,5 +18,5 @@ run = "swiftlint lint --strict --quiet"
 
 [tasks.test]
 description = "Os testes Swift, com o core e os bindings em dia"
-depends = [":bindings"]
+depends = ["//bindings/swift:build"]
 run = "swift test"

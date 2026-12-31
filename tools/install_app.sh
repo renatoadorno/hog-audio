@@ -28,7 +28,7 @@ command -v open >/dev/null || { echo "falta open (incluído no macOS)" >&2; exit
 
 # O app instalado tem de sair de um commit. Arquivo novo só conta onde muda o build: o que está
 # solto no resto do repo, como a `.claude/`, não impede a instalação.
-BUILD_PATHS=('mise*' '.mise*' .config .tool-versions .cargo Cargo.toml core apps/macos tools)
+BUILD_PATHS=('mise*' '.mise*' .config .tool-versions .cargo Cargo.toml core bindings apps/macos tools)
 changed="$(git -C "$ROOT" status --porcelain --untracked-files=no)" || {
   echo "instalação recusada: $ROOT não é um clone do git" >&2
   exit 1

@@ -2,12 +2,11 @@ included:
   - Package.swift
   - Sources
   - Tests
+  # Só o manifesto: o resto do pacote é gerado pelo uniffi.
+  - ../../bindings/swift/Package.swift
 
 excluded:
   - .build
-  # Gerados pelo uniffi.
-  - Sources/HogAudioBindings
-  - Sources/HogAudioFFI
 
 opt_in_rules:
   - empty_count

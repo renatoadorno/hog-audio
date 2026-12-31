@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
-# Gera o módulo Swift da API do core.
+# Gera, em bindings/swift/generated, o XCFramework do core e o módulo Swift da API.
 #
-# Os bindings são gerados a partir da staticlib, então o .app não precisa embarcar dylib. A
-# `mise run //apps/macos:bindings` compila a staticlib antes.
+# O XCFramework leva a staticlib, então o .app não precisa embarcar dylib. A task `//bindings/swift:build` compila a
+# staticlib antes, e só chama este script quando ela muda.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FFI_DIR="$ROOT/apps/macos/Sources/HogAudioFFI"
-BIND_DIR="$ROOT/apps/macos/Sources/HogAudioBindings"
+LIB="$ROOT/core/target/release/libhog_audio.a"
+OUT_DIR="$ROOT/bindings/swift/generated"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/hog-audio-bindings.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 
-mkdir -p "$FFI_DIR/include" "$BIND_DIR"
 cd "$ROOT/core"
 cargo run -q --release -p uniffi-bindgen -- \
-  generate --library target/release/libhog_audio.a \
-  --language swift --out-dir "$tmp"
+  generate --library "$LIB" --language swift --out-dir "$tmp/uniffi"
 
-cp "$tmp/hog_audioFFI.h" "$FFI_DIR/include/"
-cp "$tmp/hog_audioFFI.modulemap" "$FFI_DIR/include/module.modulemap"
-cp "$tmp/hog_audio.swift" "$BIND_DIR/"
-echo '// um alvo C do SPM exige ao menos um arquivo-fonte' > "$FFI_DIR/empty.c"
-echo "bindings gerados em $FFI_DIR e $BIND_DIR"
+mkdir -p "$tmp/headers" "$tmp/generated/HogAudioBindings"
+cp "$tmp/uniffi/hog_audioFFI.h" "$tmp/headers/"
+cp "$tmp/uniffi/hog_audioFFI.modulemap" "$tmp/headers/module.modulemap"
+cp "$tmp/uniffi/hog_audio.swift" "$tmp/generated/HogAudioBindings/"
+xcodebuild -create-xcframework -library "$LIB" -headers "$tmp/headers" \
+  -output "$tmp/generated/HogAudioFFI.xcframework" >/dev/null
+
+# A pasta sai inteira, para não sobrar arquivo de uma geração anterior.
+rm -rf "$OUT_DIR"
+mv "$tmp/generated" "$OUT_DIR"
+echo "bindings gerados em $OUT_DIR"
