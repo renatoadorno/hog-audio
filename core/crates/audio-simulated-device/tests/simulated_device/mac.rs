@@ -252,6 +252,17 @@ pub(crate) fn wait_for_full_ring() -> usize {
     ring.capacity()
 }
 
+/// A parte do ring que já tem música, de 0 a 1.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "o ring tem poucos megabytes, muito abaixo do que o `f64` guarda exato"
+)]
+pub(crate) fn ring_level() -> f64 {
+    let running = hal::running_callback().expect("o device está parado");
+    let ring = playback_of(&running.callback).ring();
+    ring.available_to_read() as f64 / ring.capacity() as f64
+}
+
 pub(crate) fn producer_is_done() -> bool {
     let running = hal::running_callback().expect("o device está parado");
     playback_of(&running.callback).producer_is_done()

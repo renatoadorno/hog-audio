@@ -1,12 +1,14 @@
 //! A faixa sem perda chega ao device byte a byte, do primeiro ao último frame.
 
+use std::sync::mpsc;
 use std::time::Duration;
 
+use crate::assumed::flat_curve;
 use crate::device::{CallbackFormat, Device, Fault, Sample};
 use crate::hal;
 use crate::mac::{
     BLOCK, Pace, Rig, assert_only_silence_after, assert_same, assert_whole, producer_is_done,
-    wait_for_full_ring,
+    ring_level, wait_for_full_ring,
 };
 use crate::track::{Container, Spec, Track};
 
@@ -234,4 +236,19 @@ fn a_partida_deixa_um_segundo_de_musica_pronto() {
     let heard = rig.mac.heard();
     assert_same(&heard, &track.in_stereo(Sample::Float32)[..heard.len()]);
     assert_eq!(rig.engine.status().underruns(), 0);
+}
+
+/// Ler um WAV é tão rápido que o ring enche mesmo sem a partida esperar. O filtro da afinação é mais lento: ligado
+/// antes da hora, o device acharia o ring quase vazio, e o começo sairia picotado.
+#[test]
+fn o_device_so_liga_com_meio_ring_de_musica() {
+    let rig = Rig::with(Device::headphones());
+    rig.engine.set_tuning(Some(flat_curve()));
+    let (tell, told) = mpsc::channel();
+    hal::when_device_starts(move || tell.send(ring_level()).expect("o teste espera a resposta"));
+
+    rig.play(&Track::noise(Spec::stereo24(44_100, 40)));
+
+    let level = told.try_recv().expect("o device deveria ter ligado");
+    assert!(level >= 0.5, "o device ligou com o ring em {level}");
 }

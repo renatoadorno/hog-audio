@@ -143,6 +143,11 @@ pub(crate) fn when_hog_is_released(action: impl FnOnce() + Send + 'static) {
     after(Write::ReleaseHog, action);
 }
 
+/// Corre `action` quando o player ligar o device, antes do primeiro bloco.
+pub(crate) fn when_device_starts(action: impl FnOnce() + Send + 'static) {
+    after(Write::Start, action);
+}
+
 /// Corre `action` quando o player destruir o callback, o último passo da soltura antes de devolver o device.
 pub(crate) fn when_callback_is_destroyed(action: impl FnOnce() + Send + 'static) {
     after(Write::DestroyCallback, action);

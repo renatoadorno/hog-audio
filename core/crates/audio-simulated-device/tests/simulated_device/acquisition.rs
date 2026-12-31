@@ -119,6 +119,28 @@ fn engine_que_cai_tocando_tambem_devolve_o_device() {
     }
 }
 
+/// Na carga o device já estava no rate da faixa. Quem se fia nisso não troca o rate, e o Play é recusado até a faixa
+/// ser carregada de novo.
+#[test]
+fn o_rate_trocado_entre_a_carga_e_o_play_nao_impede_a_partida() {
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let track = Track::noise(Spec::stereo24(44_100, 2));
+        let rig = Rig::with(Device::headphones());
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.engine.load(track.path()).expect("deveria carregar");
+        hal::change_rate_by_other_app(48_000.0);
+
+        rig.engine.play().expect("deveria tocar");
+        rig.listen_to_end();
+        rig.engine.shutdown().expect("deveria soltar o device");
+
+        assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+        assert_eq!(hal::settings().rate, 48_000.0, "{mode:?}: o rate de antes");
+    }
+}
+
 /// O HAL responde `noErr` antes de o hardware mudar. Quem não espera configura o formato sobre o rate
 /// velho, ou lê o formato velho e entrega ruído.
 #[test]
