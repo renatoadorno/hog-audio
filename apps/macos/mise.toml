@@ -19,4 +19,4 @@ run = "swiftlint lint --strict --quiet"
 [tasks.test]
 description = "Os testes Swift, com o core e os bindings em dia"
 depends = ["//bindings/swift:build"]
-run = "swift test"
+run = ["../../tools/check_bindings.sh", "swift test"]

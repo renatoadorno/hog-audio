@@ -15,8 +15,9 @@ taplo = "0.10.0"
 [settings]
 # Sem prefixo nem captura: a saída do cargo, do swift e do player vai direto ao terminal.
 task.output = "interleave"
-# A task com `sources` roda de novo quando o conteúdo deles muda. Pela data, que é o padrão, rodaria
-# também quando o cargo recompila e chega aos mesmos bytes.
+# Faz parte da garantia de que o app não fica com um core velho: a task com `sources` compara o
+# conteúdo deles. Pela data, que é o padrão, uma biblioteca do core diferente e com data antiga passaria
+# por já gerada. De quebra, a task não roda quando o cargo recompila e chega aos mesmos bytes.
 task.source_freshness_hash_contents = true
 
 [tasks.setup]
@@ -111,7 +112,7 @@ run = 'core/target/release/hog-audio "$usage_file"'
 [tasks.app]
 description = "Monta apps/macos/HogAudio.app sem instalar"
 depends = ["//bindings/swift:build"]
-run = "tools/make_app.sh"
+run = ["tools/check_bindings.sh", "tools/make_app.sh"]
 
 [tasks.run-app]
 description = "Monta o app e o abre preso ao terminal, com um arquivo"
