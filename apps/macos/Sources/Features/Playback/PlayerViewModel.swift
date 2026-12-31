@@ -19,13 +19,11 @@ public final class PlayerViewModel {
     public private(set) var display: DisplayState
     /// Separado de `display` porque muda a cada tique enquanto toca.
     public private(set) var clock: ClockState
-    public var volume: Double = 0.5
-    /// `false` com um device em uso cujo volume o player não lê, como o DAC que não tem nenhum: não há o que o
-    /// slider mova.
-    public private(set) var hasVolume = true
+    public var volume: Double { volumeModel.volume }
+    public var hasVolume: Bool { volumeModel.hasVolume }
     public var volumeText: String { hasVolume ? "\(Int(volume * 100))%" : "—" }
     public var volumeHelp: String { hasVolume ? "" : "O player não ajusta o volume deste device" }
-    public private(set) var muted = false
+    public var muted: Bool { volumeModel.muted }
     public private(set) var errorMessage: String?
     public private(set) var queue: [QueueItem] = []
     public private(set) var currentIndex: UInt32?
@@ -48,6 +46,7 @@ public final class PlayerViewModel {
     @ObservationIgnored private var serializedCommand: Task<Void, Never>?
 
     private let player: any AudioPlayer
+    private let volumeModel: VolumeModel
     private let outputModePreference: OutputModePreference
     private let loadEntry: @Sendable (String) async -> QueueEntryInfo
     private let findAudioFiles: @Sendable ([URL]) -> [URL]
@@ -71,14 +70,6 @@ public final class PlayerViewModel {
     /// O `lastProblemSeq` quando o comando de transporte atual começou. Os comandos de
     /// transporte são encadeados, então um valor só basta.
     @ObservationIgnored private var problemSeqAtCommandStart: UInt64 = 0
-
-    /// O volume que o usuário pediu por último e que ainda não foi ao hardware, e se já há um
-    /// worker drenando. Ambos vivem na main actor, então o arrasto os atualiza sem trava.
-    /// Ver `applyVolume()`.
-    @ObservationIgnored private var pendingVolume: Double?
-    @ObservationIgnored private var writingVolume = false
-    /// O usuário está com o slider na mão.
-    @ObservationIgnored private var volumeEditing = false
 
     /// Soltar uma pasta de mil faixas não pode disparar mil leituras de tag e decodificações
     /// de capa ao mesmo tempo: quatro mantêm a lista enchendo de cima para baixo sem disputar
@@ -109,6 +100,7 @@ public final class PlayerViewModel {
         findAudioFiles: @escaping @Sendable ([URL]) -> [URL]
     ) {
         self.player = player
+        self.volumeModel = VolumeModel(player: player)
         self.outputModePreference = outputModePreference
         self.loadEntry = loadEntry
         self.metadataLoader = metadataLoader
@@ -180,9 +172,7 @@ public final class PlayerViewModel {
             format: format
         )
         clock = clockState(snapshot: snapshot)
-        muted = snapshot.muted
-        followVolumeControl(snapshot)
-        followDeviceVolume(snapshot)
+        volumeModel.follow(snapshot, commandInFlight: transportCommandsInFlight != 0)
 
         if snapshot.problemSeq != lastProblemSeq {
             lastProblemSeq = snapshot.problemSeq
@@ -669,9 +659,7 @@ public final class PlayerViewModel {
             // Só o `play()` publica volume no `SharedStatus` do lado Rust — quando o teto de
             // segurança agiu, é aqui, ao fim do comando, que o slider precisa reler o valor
             // real do hardware.
-            if let scalar = player.snapshot().volumeScalar {
-                volume = Double(scalar)
-            }
+            volumeModel.showDeviceVolume(player.snapshot())
             refresh()
             if shouldPlay, format != nil { reloadEntryForCurrentTrack() }
         }
@@ -705,98 +693,23 @@ public final class PlayerViewModel {
             // Mesmo recusada, a escolha fica no core: guarda-se a dele.
             let snapshot = player.snapshot()
             outputModePreference.save(snapshot.outputMode)
-            if let scalar = snapshot.volumeScalar {
-                volume = Double(scalar)
-            }
+            volumeModel.showDeviceVolume(snapshot)
             refresh()
         }
         serializedCommand = task
         pendingCommand = task
     }
 
+    /// Não entra na cadeia dos comandos: a escrita do volume tem o worker dela.
     public func applyVolume(_ scalar: Double) {
         guard !shuttingDown else { return }
-        // Publica na hora: o slider não pode esperar o mutex do lado Rust — o mesmo que um
-        // `play()` segura durante a aquisição inteira do hog — para responder ao arrasto.
-        volume = scalar
-        // O volume é a única coisa nesta interface que mexe em quanto sinal chega ao fone —
-        // falhar calado aqui, como o shutdown, deixaria o usuário sem saber que o device não
-        // mudou de verdade.
-        //
-        // O `Slider` chama isto continuamente durante o arrasto, não só ao soltar. Duas
-        // exigências entram em conflito aqui: as escritas não podem chegar ao hardware fora
-        // de ordem (o mutex do lado Rust dá exclusão mútua, não ordem de chegada — e ao
-        // contrário de `play()`/`pause()`, `set_volume` não tem guarda de estado que reprove
-        // um pedido atrasado), e o som tem de acompanhar o dedo.
-        //
-        // Encadear uma task por pedido resolvia a ordem e criava a fila: o custo virava
-        // (pedidos × custo da escrita), drenando muito depois de o usuário soltar o controle.
-        // Um worker só, com o pedido mais recente sobrescrevendo o anterior, resolve as duas:
-        // a ordem é garantida por construção — só existe um escritor — e o arrasto todo
-        // custa uma escrita, não uma por quadro. O hardware não precisa dos valores
-        // intermediários, precisa do valor em que o dedo parou.
-        pendingVolume = scalar
-        guard !writingVolume else { return }
-        writingVolume = true
-        pendingCommand = Task {
-            defer { writingVolume = false }
-            while let target = pendingVolume {
-                pendingVolume = nil
-                do {
-                    try await Task.detached { [player] in
-                        try player.setVolume(scalar: Float(target))
-                    }.value
-                    errorMessage = nil
-                } catch {
-                    // O valor publicado tem de dizer a verdade: se o device recusou, o slider
-                    // não pode continuar exibindo o pedido como se tivesse sido aceito. O
-                    // snapshot é a fonte confiável do volume real, mantida pelo engine — nada
-                    // de cache próprio. Pedidos ainda pendentes são descartados junto: insistir
-                    // com o resto do arrasto por cima de uma recusa só repetiria o erro.
-                    pendingVolume = nil
-                    if let scalar = player.snapshot().volumeScalar {
-                        volume = Double(scalar)
-                    }
-                    errorMessage = "\(error)"
-                }
-            }
+        if let writing = volumeModel.request(scalar, showError: { self.errorMessage = $0 }) {
+            pendingCommand = writing
         }
     }
 
     public func setVolumeEditing(_ editing: Bool) {
-        volumeEditing = editing
-    }
-
-    /// Só com o device em uso, que é quando há veredito, se sabe se ele tem volume. No meio de um comando o
-    /// core pode tê-lo soltado por um instante, e o slider piscaria.
-    private func followVolumeControl(_ snapshot: Snapshot) {
-        if snapshot.verdict != nil {
-            hasVolume = snapshot.volumeScalar != nil
-        } else if transportCommandsInFlight == 0 {
-            hasVolume = true
-        }
-    }
-
-    /// O slider acompanha o volume mudado por fora só quando nada nosso mexe nele: fora de
-    /// Playing, Paused e Finished o device está sendo trocado ou já não é nosso, e durante um
-    /// arrasto, uma escrita ou um comando o hardware ainda tem o valor de antes.
-    private func followDeviceVolume(_ snapshot: Snapshot) {
-        guard let scalar = snapshot.volumeScalar,
-            [.playing, .paused, .finished].contains(snapshot.state),
-            !volumeEditing,
-            !writingVolume,
-            pendingVolume == nil,
-            transportCommandsInFlight == 0
-        else { return }
-        // A mesma tolerância da confirmação de escrita do engine: abaixo dela é o volume que
-        // nós mesmos pedimos, só que ida e volta por `Float`.
-        let device = Double(scalar)
-        // Os 100% não têm tolerância no veredito (ADR 0008): o slider em 100% com o device abaixo negaria
-        // o motivo que a linha técnica dá.
-        let onlyOneIsFull = (device >= 1) != (volume >= 1)
-        if onlyOneIsFull || abs(device - volume) > 0.005 {
-            volume = device
-        }
+        volumeModel.setEditing(editing)
     }
 
     public func shutdown() {
