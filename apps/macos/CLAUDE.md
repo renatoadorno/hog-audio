@@ -4,22 +4,37 @@
 
 - O core chega pelo pacote `HogAudioBindings`, em `bindings/swift/`. O conteúdo dele, o XCFramework e o
   código do uniffi, é gerado em `bindings/swift/generated/` por `mise run //bindings/swift:build` e fica
-  fora do git. Para mudar a API, edite `core/crates/audio-ffi/src/api.rs` e gere de novo.
+  fora do git. Para mudar a API, edite `core/crates/audio-ffi/src/api.rs`, gere de novo e leve a mudança ao
+  tipo do Domain e ao `CorePlayer.swift`.
 - Use `mise run //apps/macos:test` no lugar de `swift test`: ela recompila o core e, se ele mudou, gera o
   pacote de novo. Sem o pacote, o app não compila; com ele velho, os testes rodam contra o core anterior.
 
 ## Onde a mudança entra
 
-- **`HogAudioKit`:** a lógica e os textos da tela, em funções puras e testáveis sem janela
-  (`displayState`, `clockState`, `qualityDetail`).
+Um alvo por camada, em `Sources/`, e os testes de cada um em `Tests/`:
+
+- **`Domain`:** os tipos do app, o protocolo `AudioPlayer` e os textos da faixa (`qualityDetail`, `formatTime`).
+  Não conhece o SwiftUI nem o uniffi.
+- **`Infra`:** o que toca o core, o disco e as preferências. Só ela importa os bindings. O `CorePlayer.swift`
+  traduz cada tipo do uniffi para o do Domain de mesmo nome.
+- **`DesignSystem`:** a cor de destaque e os componentes visuais, que recebem valores prontos.
+- **`Features`:** uma pasta por tela. A lógica e os textos ficam em funções puras, testáveis sem janela
+  (`displayState`, `clockState`). Os testes usam só dublês, sem chamar o core.
+- **`HogAudio`:** a casca, que cria o `CorePlayer` e entrega à tela as leituras da Infra.
+
+Entre as camadas:
+
+- **A tela não importa a Infra:** o que ela precisa ler entra pelo `init`.
 - **"Bit-perfect" na tela:** só em `VerdictText.swift`, a partir do `verdict` do core (ADR 0008). Um teste
   reprova a palavra noutro arquivo.
-- **`HogAudio`:** só as views.
 - **A fila é do core.** O Swift acrescenta faixas e avisa que uma terminou; qual é a próxima, e o que
   fazer com a que falha, quem decide é o `queue.rs`.
 
 ## Concorrência
 
+- **`DesignSystem`, `Features`, `HogAudio` e os testes da tela são da main actor por padrão.** O que roda fora
+  dela leva `nonisolated`. Num callback de API `@preconcurrency`, como o do arrastar, o compilador só avisa
+  da falta, e esse aviso não vira erro.
 - **Comando do core que mexe no device bloqueia por centenas de milissegundos.** Rode-o fora da main
   actor e encadeado em `serializedCommand`, como faz o `toggle()`.
 - **No poll de 10 Hz, só `snapshot()` e `tryQueueItems()`,** que não esperam o engine.
@@ -30,6 +45,9 @@
 
 - **Aviso do compilador é erro** em todo alvo do app. O código gerado fica fora das travas, no pacote dele;
   o `Package.swift` de lá passa pelas mesmas conferências daqui.
+- **O import entre camadas é conferido no SwiftLint,** e não só pelo compilador: com o outro alvo já
+  compilado, ele deixa passar o import que falta no `Package.swift`.
+- **`import` é interno por padrão.** O módulo que aparece numa declaração `public` pede `public import`.
 - **Exceção do SwiftLint leva o motivo na mesma linha,** depois da regra:
   `// swiftlint:disable:next force_try - o motivo`.
 - **`unsafe` marca a chamada que o compilador não confere.** No `String(format:)`, confira cada `%`
