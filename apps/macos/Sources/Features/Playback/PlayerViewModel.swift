@@ -1,4 +1,3 @@
-// swiftlint:disable file_length - transporte, fila e volume leem o estado um do outro
 public import Domain
 public import Foundation
 public import Observation
@@ -6,8 +5,10 @@ import os
 
 /// Só o que a tela lê é observado; o resto é `@ObservationIgnored`. Uma atribuição de valor
 /// igual não notifica: a macro compara os tipos `Equatable` antes de avisar quem observa.
+///
+/// O volume e a fila guardam o próprio estado, no `VolumeModel` e no `QueueModel`. Aqui ficam a cadeia de
+/// comandos, que é uma só, e o poll, que mostra o que o core diz.
 @Observable
-// swiftlint:disable:next type_body_length - o mesmo motivo do tamanho do arquivo
 public final class PlayerViewModel {
     public private(set) var display: DisplayState
     /// Separado de `display` porque muda a cada tique enquanto toca.
@@ -17,7 +18,7 @@ public final class PlayerViewModel {
     public var volumeText: String { hasVolume ? "\(Int(volume * 100))%" : "—" }
     public var volumeHelp: String { hasVolume ? "" : "O player não ajusta o volume deste device" }
     public var muted: Bool { volumeModel.muted }
-    public private(set) var errorMessage: String?
+    public internal(set) var errorMessage: String?
     public var queue: [QueueItem] { queueModel.queue }
     public var currentIndex: UInt32? { queueModel.currentIndex }
     /// A linha da faixa atual: é por ela que a fila marca a seleção e rola até a atual.
@@ -36,36 +37,38 @@ public final class PlayerViewModel {
     /// Os comandos de transporte são encadeados por `serializedCommand`; o worker de volume
     /// pode rodar em paralelo porque coalesce pedidos e o mutex do Rust protege o hardware.
     /// `pendingCommand` continua expondo a task mais recente para testes e desligamento.
-    @ObservationIgnored public private(set) var pendingCommand: Task<Void, Never>?
-    @ObservationIgnored private var serializedCommand: Task<Void, Never>?
+    @ObservationIgnored public internal(set) var pendingCommand: Task<Void, Never>?
+    /// Daqui até `pendingNavigation`, o que não é `private` é dos comandos, que ficam em
+    /// `PlayerViewModel+Transport.swift` e `PlayerViewModel+Queue.swift`. Só eles e este arquivo o usam.
+    @ObservationIgnored var serializedCommand: Task<Void, Never>?
 
-    private let player: any AudioPlayer
-    private let volumeModel: VolumeModel
-    private let queueModel: QueueModel
-    private let outputModePreference: OutputModePreference
-    private let findAudioFiles: @Sendable ([URL]) -> [URL]
-    @ObservationIgnored private var format: TrackFormat? {
+    let player: any AudioPlayer
+    let volumeModel: VolumeModel
+    let queueModel: QueueModel
+    let outputModePreference: OutputModePreference
+    let findAudioFiles: @Sendable ([URL]) -> [URL]
+    @ObservationIgnored var format: TrackFormat? {
         didSet { trackChanging = false }
     }
     /// Um comando está trocando a faixa, ou reabrindo o arquivo dela, que pode ser outro: o core já pode
     /// responder pelo novo, e `format` ainda é o do antigo.
-    @ObservationIgnored private var trackChanging = false
+    @ObservationIgnored var trackChanging = false
     @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var advancing = false
-    @ObservationIgnored private var advancedFinishedIndex: UInt32?
-    @ObservationIgnored private var transportCommandsInFlight = 0
-    @ObservationIgnored private var shuttingDown = false
+    @ObservationIgnored var advancing = false
+    @ObservationIgnored var advancedFinishedIndex: UInt32?
+    @ObservationIgnored var transportCommandsInFlight = 0
+    @ObservationIgnored private(set) var shuttingDown = false
     /// O último problema do engine já copiado para `errorMessage`, e se uma recuperação do
     /// device está na fila de comandos.
     @ObservationIgnored private var lastProblemSeq: UInt64 = 0
-    @ObservationIgnored private var recovering = false
+    @ObservationIgnored var recovering = false
     /// O `lastProblemSeq` quando o comando de transporte atual começou. Os comandos de
     /// transporte são encadeados, então um valor só basta.
     @ObservationIgnored private var problemSeqAtCommandStart: UInt64 = 0
 
     /// A navegação que ainda espera o comando anterior terminar. Cliques novos somam nela em
     /// vez de enfileirar outra carga; `nil` quando nenhuma está esperando.
-    @ObservationIgnored private var pendingNavigation: NavigationRequest?
+    @ObservationIgnored var pendingNavigation: NavigationRequest?
 
     /// Tudo o que toca o core, o disco ou as preferências vem de fora: a casca entrega o de verdade, e os
     /// testes, os dublês.
@@ -171,49 +174,27 @@ public final class PlayerViewModel {
     /// Um comando bem-sucedido limpa o erro de antes dele, mas não um problema que o engine
     /// publicou durante o próprio comando e um tique do poll já mostrou — o aviso de volume
     /// que voltou ao teto sai no fim do Play.
-    private func clearErrorFromBeforeCommand() {
+    func clearErrorFromBeforeCommand() {
         if lastProblemSeq == problemSeqAtCommandStart {
             errorMessage = nil
         }
     }
 
-    /// O engine só detecta a perda no poll; confirmar e parar é um comando, na mesma fila
-    /// dos outros, fora da main actor.
-    private func recoverDevice() {
-        recovering = true
-        let previous = serializedCommand
-        transportCommandsInFlight += 1
-        let task = Task {
-            defer {
-                recovering = false
-                transportCommandsInFlight -= 1
-            }
-            await previous?.value
-            guard !shuttingDown else { return }
-            // A única falha possível é o player já estar encerrando.
-            _ = try? await Task.detached { [player] in try player.recover() }.value
-            await reloadFormat()
-            refresh()
-        }
-        serializedCommand = task
-        pendingCommand = task
-    }
-
     /// O comando que põe a faixa para tocar pode reabrir o arquivo dela, trocado no disco desde a carga, e
     /// o que falha pode deixar outra faixa carregada: a linha técnica mostra a que está no core. Fora da
     /// main actor, porque espera o engine.
-    private func reloadFormat() async {
+    func reloadFormat() async {
         format = await Task.detached { [player] in player.loadedTrack() }.value
     }
 
-    private func show(failure: any Error) async {
+    func show(failure: any Error) async {
         errorMessage = "\(failure)"
         await showLoadedTrack()
     }
 
     /// Um comando que não fez tocar a faixa que pediu pode ter mudado a fila mesmo assim, ou tê-la
     /// esvaziado: formato, título e capa passam a ser os da faixa em que ela parou.
-    private func showLoadedTrack() async {
+    func showLoadedTrack() async {
         await reloadFormat()
         refresh()
         queueModel.reloadMetadataForCurrentTrack(refresh: refresh)
@@ -221,181 +202,10 @@ public final class PlayerViewModel {
         if format != nil { queueModel.reloadEntryForCurrentTrack() }
     }
 
-    public func open(url: URL) {
-        add(urls: [url])
-    }
-
-    public func add(urls: [URL]) {
-        guard !shuttingDown else { return }
-        let queuedAt = ContinuousClock.now
-        let previous = serializedCommand
-        transportCommandsInFlight += 1
-        let task = Task {
-            defer { transportCommandsInFlight -= 1 }
-            await previous?.value
-            guard !shuttingDown else { return }
-            let wasEmpty = queue.isEmpty
-            let files = await Task.detached { [findAudioFiles] in findAudioFiles(urls) }.value
-            guard !files.isEmpty else {
-                errorMessage = "nenhum arquivo de áudio encontrado"
-                return
-            }
-            let paths = files.map(\.path)
-            _ = await Task.detached { [player] in player.appendTracks(paths: paths) }.value
-            refresh()
-            if wasEmpty {
-                // `appendTracks` mantém a assinatura simples da fronteira e não propaga a
-                // falha da carga inicial. A seleção explícita torna esse erro visível. A fila
-                // estava vazia e os comandos são encadeados: a posição 0 é a faixa que entrou.
-                await loadSelection(command: "carga inicial", queuedAt: queuedAt) { [player] in
-                    try player.selectTrack(index: 0)
-                }
-            }
-        }
-        serializedCommand = task
-        pendingCommand = task
-    }
-
-    /// Por id, não por índice: a fila da tela pode estar defasada em relação à do engine, e
-    /// o índice de uma linha muda a cada remoção.
-    public func selectTrack(id: UInt64) {
-        guard !shuttingDown else { return }
-        let queuedAt = ContinuousClock.now
-        let previous = serializedCommand
-        transportCommandsInFlight += 1
-        let task = Task {
-            defer { transportCommandsInFlight -= 1 }
-            await previous?.value
-            guard !shuttingDown else { return }
-            await loadSelection(command: "seleção", queuedAt: queuedAt) { [player] in
-                try player.selectTrackId(id: id)
-            }
-        }
-        serializedCommand = task
-        pendingCommand = task
-    }
-
-    public func next() {
-        navigate(by: 1)
-    }
-
-    public func previous() {
-        navigate(by: -1)
-    }
-
-    /// Cinco cliques rápidos em Next eram cinco cargas completas, cada uma soltando e tomando
-    /// o device. Enquanto a navegação ainda espera o comando anterior, cliques novos só somam
-    /// passos nela; quando ela chega ao Rust, uma carga só leva à faixa final.
-    private func navigate(by delta: Int32) {
-        guard !shuttingDown else { return }
-        if let pending = pendingNavigation {
-            pending.steps += delta
-            return
-        }
-        let request = NavigationRequest(steps: delta)
-        pendingNavigation = request
-        let queuedAt = ContinuousClock.now
-        let previous = serializedCommand
-        transportCommandsInFlight += 1
-        let task = Task {
-            defer { transportCommandsInFlight -= 1 }
-            await previous?.value
-            // Daqui em diante esta navegação vai ao Rust: um clique novo abre outra.
-            if pendingNavigation === request {
-                pendingNavigation = nil
-            }
-            guard !shuttingDown else { return }
-            let steps = request.steps
-            guard steps != 0 else { return }
-            trackChanging = true
-            do {
-                let loaded = try await timed("navegação \(steps)", queuedAt: queuedAt) {
-                    [player] in try player.navigate(steps: steps)
-                }
-                apply(loaded: loaded)
-            } catch {
-                await show(failure: error)
-            }
-        }
-        serializedCommand = task
-        pendingCommand = task
-    }
-
-    public func removeTrack(id: UInt64) {
-        guard !shuttingDown else { return }
-        let queuedAt = ContinuousClock.now
-        let previous = serializedCommand
-        transportCommandsInFlight += 1
-        let task = Task {
-            defer { transportCommandsInFlight -= 1 }
-            await previous?.value
-            guard !shuttingDown else { return }
-            let removedCurrent = currentItemID == id
-            trackChanging = removedCurrent
-            do {
-                // Removida a atual, o engine já carregou quem assumiu a posição e devolve o
-                // formato dela.
-                let loaded = try await timed("remoção", queuedAt: queuedAt) { [player] in
-                    try player.removeTrackId(id: id)
-                }
-                if let loaded {
-                    apply(loaded: loaded)
-                } else {
-                    clearErrorFromBeforeCommand()
-                    if removedCurrent {
-                        queueModel.forgetMetadata()
-                        format = nil
-                    }
-                    refresh()
-                }
-            } catch {
-                await show(failure: error)
-            }
-        }
-        serializedCommand = task
-        pendingCommand = task
-    }
-
-    public func clearQueue() {
-        guard !shuttingDown else { return }
-        let previous = serializedCommand
-        transportCommandsInFlight += 1
-        let task = Task {
-            defer { transportCommandsInFlight -= 1 }
-            await previous?.value
-            guard !shuttingDown else { return }
-            do {
-                try await Task.detached { [player] in try player.clearQueue() }.value
-                queueModel.forgetMetadata()
-                format = nil
-                errorMessage = nil
-                refresh()
-            } catch {
-                await show(failure: error)
-            }
-        }
-        serializedCommand = task
-        pendingCommand = task
-    }
-
-    private func loadSelection(
-        command: String,
-        queuedAt: ContinuousClock.Instant,
-        _ select: @escaping @Sendable () throws -> TrackFormat
-    ) async {
-        trackChanging = true
-        do {
-            let loaded = try await timed(command, queuedAt: queuedAt, select)
-            apply(loaded: loaded)
-        } catch {
-            await show(failure: error)
-        }
-    }
-
     /// Não espera os metadados: antes, o comando seguinte ficava atrás da leitura inteira da
     /// capa pelo AVFoundation. O título aparece na hora pela linha da fila
     /// (`shownMetadata`) e a capa chega quando a leitura terminar.
-    private func apply(loaded: TrackFormat) {
+    func apply(loaded: TrackFormat) {
         format = loaded
         clearErrorFromBeforeCommand()
         refresh()
@@ -406,7 +216,7 @@ public final class PlayerViewModel {
     /// Roda uma chamada bloqueante ao Rust fora da main actor e registra quanto ela levou —
     /// a espera na fila de comandos, a chamada em si e as etapas que o engine mediu dentro
     /// dela. É o que permite comparar antes e depois com números do device real.
-    private func timed<T: Sendable>(
+    func timed<T: Sendable>(
         _ command: String,
         queuedAt: ContinuousClock.Instant,
         _ work: @escaping @Sendable () throws -> T
@@ -437,119 +247,6 @@ public final class PlayerViewModel {
         playbackLogger.notice("\(message, privacy: .public)")
     }
 
-    private func advanceFromFinished(index: UInt32) {
-        advancing = true
-        advancedFinishedIndex = index
-        let queuedAt = ContinuousClock.now
-        let previous = serializedCommand
-        transportCommandsInFlight += 1
-        let task = Task {
-            defer {
-                advancing = false
-                transportCommandsInFlight -= 1
-            }
-            await previous?.value
-            guard !shuttingDown else { return }
-            trackChanging = true
-            do {
-                let advanced: TrackFormat? = try await timed("auto-avanço", queuedAt: queuedAt) {
-                    [player] in try player.advance()
-                }
-                if let loaded = advanced {
-                    apply(loaded: loaded)
-                } else {
-                    await showLoadedTrack()
-                }
-            } catch {
-                await show(failure: error)
-            }
-        }
-        serializedCommand = task
-        pendingCommand = task
-    }
-
-    public func toggle() {
-        guard !shuttingDown else { return }
-        // O trabalho bloqueante (adquirir o hog, trocar o rate, esperar o hardware) roda
-        // isolado num `Task.detached`, que só captura `player`, `Sendable` pelo protocolo.
-        // A task externa não é detached: herda a main actor, então é o lugar seguro
-        // para tocar `self` de volta ao fim, sem violar o checking estrito de Swift 6.
-        // Guardada em `pendingCommand` para que o comando seja observável sem depender de
-        // relógio: quem precisar saber quando terminou aguarda a task, não um `sleep`.
-        //
-        // Encadeia com navegação e auto-avanço: todos podem soltar e readquirir o mesmo device,
-        // então ordem de chegada precisa ser preservada fora da main actor.
-        let queuedAt = ContinuousClock.now
-        let previous = serializedCommand
-        transportCommandsInFlight += 1
-        let task = Task {
-            defer { transportCommandsInFlight -= 1 }
-            await previous?.value
-            guard !shuttingDown else { return }
-            let shouldPlay = display.canPlay
-            let shouldPause = display.canPause
-            guard shouldPlay || shouldPause else { return }
-            // A pausa não reabre o arquivo.
-            if shouldPlay { trackChanging = true }
-            do {
-                try await timed(shouldPause ? "pause" : "play", queuedAt: queuedAt) { [player] in
-                    if shouldPause {
-                        try player.pause()
-                    } else {
-                        try player.play()
-                    }
-                }
-                // Limpa uma falha anterior: sem isto, um play() que falhou deixaria a
-                // mensagem de erro presa na tela mesmo depois de um pause() bem-sucedido.
-                clearErrorFromBeforeCommand()
-            } catch {
-                errorMessage = "\(error)"
-            }
-            if shouldPlay { await reloadFormat() }
-            // Só o `play()` publica volume no `SharedStatus` do lado Rust — quando o teto de
-            // segurança agiu, é aqui, ao fim do comando, que o slider precisa reler o valor
-            // real do hardware.
-            volumeModel.showDeviceVolume(player.snapshot())
-            refresh()
-            if shouldPlay, format != nil { queueModel.reloadEntryForCurrentTrack() }
-        }
-        serializedCommand = task
-        pendingCommand = task
-    }
-
-    /// Alterna entre o exclusivo e o compartilhado, na hora (ADR 0005). Encadeado com o
-    /// transporte, porque a troca solta e toma o device. O modo alternado é o que o core tem
-    /// quando chega a vez deste comando, para cliques seguidos não se anularem pela tela velha.
-    public func toggleOutputMode() {
-        guard !shuttingDown else { return }
-        let queuedAt = ContinuousClock.now
-        let previous = serializedCommand
-        transportCommandsInFlight += 1
-        let task = Task {
-            defer { transportCommandsInFlight -= 1 }
-            await previous?.value
-            guard !shuttingDown else { return }
-            let target: OutputMode = player.snapshot().outputMode == .shared ? .exclusive : .shared
-            trackChanging = true
-            do {
-                try await timed("troca de modo", queuedAt: queuedAt) { [player] in
-                    try player.setOutputMode(mode: target)
-                }
-                clearErrorFromBeforeCommand()
-            } catch {
-                errorMessage = "\(error)"
-            }
-            await reloadFormat()
-            // Mesmo recusada, a escolha fica no core: guarda-se a dele.
-            let snapshot = player.snapshot()
-            outputModePreference.save(snapshot.outputMode)
-            volumeModel.showDeviceVolume(snapshot)
-            refresh()
-        }
-        serializedCommand = task
-        pendingCommand = task
-    }
-
     /// Não entra na cadeia dos comandos: a escrita do volume tem o worker dela.
     public func applyVolume(_ scalar: Double) {
         guard !shuttingDown else { return }
@@ -578,16 +275,5 @@ public final class PlayerViewModel {
             playbackLogger.error(
                 "falha ao encerrar o player: \(String(describing: error), privacy: .public)")
         }
-    }
-}
-
-/// Os passos somados de uma navegação que ainda não chegou ao Rust. Classe porque os cliques
-/// seguintes alteram a mesma instância que a task já capturou; isolada na main actor, como
-/// tudo o que a toca.
-private final class NavigationRequest {
-    var steps: Int32
-
-    init(steps: Int32) {
-        self.steps = steps
     }
 }
