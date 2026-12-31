@@ -646,6 +646,7 @@ unsafe fn selector_at(
     object: AudioObjectID,
     address: *const AudioObjectPropertyAddress,
 ) -> Result<u32, OSStatus> {
+    const RIGHT: u32 = 2;
     // SAFETY: é o contrato desta função.
     let AudioObjectPropertyAddress {
         mSelector: selector,
@@ -657,7 +658,9 @@ unsafe fn selector_at(
     let is_mute = selector == kAudioDevicePropertyMute;
     let only_per_channel = is_volume && has_fault(object, Fault::VolumePerChannel)
         || is_mute && has_fault(object, Fault::MutePerChannel);
-    let also_per_channel = is_volume && has_fault(object, Fault::VolumeAlsoPerChannel);
+    let also_per_channel = is_volume
+        && (has_fault(object, Fault::VolumeAlsoPerChannel)
+            || element == RIGHT && has_fault(object, Fault::VolumeAlsoOnTheRight));
     let known = if element == kAudioObjectPropertyElementMain {
         !only_per_channel
     } else {

@@ -222,6 +222,8 @@ pub(crate) enum Fault {
     VolumePerChannel,
     /// Cada canal tem volume, além do que é do device inteiro.
     VolumeAlsoPerChannel,
+    /// Só o lado direito tem volume próprio, além do que é do device inteiro.
+    VolumeAlsoOnTheRight,
     /// Só cada canal tem mudo: o do device inteiro não existe.
     MutePerChannel,
     MuteUnreadable,
