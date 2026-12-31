@@ -1,5 +1,5 @@
-// swiftlint:disable file_length - a tela de reprodução inteira, da capa à fila
 import AppKit
+import DesignSystem
 import Domain
 import HogAudioKit
 import SwiftUI
@@ -22,10 +22,6 @@ private final class DropCollector: @unchecked Sendable {
         guard remaining == 0 else { return nil }
         return (urls, urls.isEmpty ? failures.first : nil)
     }
-}
-
-extension Color {
-    static var hogAccent: Color { Color(red: 0.98, green: 0.38, blue: 0.07) }
 }
 
 /// A tela lê o `PlayerViewModel` por `@Observable`: cada body é recalculado só quando muda
@@ -246,70 +242,6 @@ struct ContentView: View {
             }
         }
         return true
-    }
-}
-
-/// Struct própria, e não propriedade computada do `ContentView`: com a mesma imagem, o
-/// SwiftUI pula este body nos ticks do poll.
-private struct CoverArt: View {
-    let image: CGImage?
-
-    var body: some View {
-        // `Color.clear` fixa o tamanho proposto; a imagem em `fill` transborda por cima e o
-        // recorte devolve o quadrado — sem isso o `fill` inflaria o layout da coluna.
-        Color.clear
-            .overlay {
-                if let image {
-                    Image(decorative: image, scale: 2)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    LinearGradient(
-                        colors: [.hogAccent, Color(red: 0.72, green: 0.18, blue: 0.02)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    .overlay {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 64, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.92))
-                    }
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(.white.opacity(0.12), lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.3), radius: 24, y: 12)
-    }
-}
-
-/// Fundo da janela: a capa da faixa atual, já borrada, sob um véu da cor da janela que mantém
-/// o texto legível no modo claro e no escuro. Sem capa, o gradiente discreto de antes.
-private struct ArtworkBackdrop: View {
-    let image: CGImage?
-
-    var body: some View {
-        LinearGradient(
-            colors: [Color(nsColor: .windowBackgroundColor), Color.hogAccent.opacity(0.055)],
-            startPoint: .top,
-            endPoint: .bottomTrailing
-        )
-        .overlay {
-            if let image {
-                Image(decorative: image, scale: 1)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-                    .overlay(Color(nsColor: .windowBackgroundColor).opacity(0.6))
-                    .id(ObjectIdentifier(image))
-                    .transition(.opacity)
-            }
-        }
-        .clipped()
-        .animation(.easeInOut(duration: 0.4), value: image.map(ObjectIdentifier.init))
-        .ignoresSafeArea()
     }
 }
 

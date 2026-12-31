@@ -13,6 +13,7 @@ let package = Package(
     targets: [
         .target(name: "Domain"),
         .target(name: "Infra", dependencies: ["Domain", bindings]),
+        .target(name: "DesignSystem"),
         // As pastas já são as das camadas, que ainda não têm todas o seu alvo.
         .target(
             name: "HogAudioKit",
@@ -22,9 +23,9 @@ let package = Package(
         ),
         .executableTarget(
             name: "HogAudio",
-            dependencies: ["Domain", "HogAudioKit", "Infra"],
+            dependencies: ["DesignSystem", "Domain", "HogAudioKit", "Infra"],
             path: "Sources",
-            exclude: ["Domain", "Infra"],
+            exclude: ["DesignSystem", "Domain", "Infra"],
             sources: views.map { "Features/\($0)" } + ["HogAudio"]
         ),
         .testTarget(name: "DomainTests", dependencies: ["Domain"]),
@@ -38,7 +39,7 @@ let package = Package(
     ]
 )
 
-let layers = ["Domain", "Infra", "DomainTests", "InfraTests", "HogAudioTests"]
+let layers = ["DesignSystem", "Domain", "Infra", "DomainTests", "InfraTests", "HogAudioTests"]
 for target in package.targets {
     var settings: [SwiftSetting] = [
         .swiftLanguageMode(.v6),
