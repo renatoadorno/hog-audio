@@ -6,9 +6,12 @@ import HogAudioBindings
 
 /// O player do core. Cada chamada é repassada como veio; só os tipos mudam.
 public final class CorePlayer: Domain.AudioPlayer {
-    private let core = HogAudioBindings.AudioPlayer()
+    private let core: any AudioPlayerProtocol
 
-    public init() {}
+    public convenience init() { self.init(core: HogAudioBindings.AudioPlayer()) }
+
+    /// Com um dublê no lugar do core, o teste vê cada repasse sem tomar o device.
+    init(core: any AudioPlayerProtocol) { self.core = core }
 
     public func snapshot() -> Domain.Snapshot { .init(core.snapshot()) }
 
