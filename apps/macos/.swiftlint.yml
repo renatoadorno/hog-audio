@@ -108,6 +108,12 @@ custom_rules:
     message: "Receba a leitura ou o player pelo init; quem liga as peças é a casca."
     severity: error
 
+  exception_needs_reason:
+    name: "Exceção do SwiftLint leva o motivo"
+    regex: 'swiftlint:disable(?![^\n]* - \S)'
+    message: "Escreva o motivo na mesma linha, depois da regra: `disable:next force_try - o motivo`."
+    severity: error
+
   no_print:
     name: "Sem print em produção"
     regex: '\bprint\s*\('
