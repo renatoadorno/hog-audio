@@ -94,8 +94,8 @@ part of that path is not public. The whole rule is in
 
 Hog Audio plays through macOS's own audio system, Core Audio, with no third-party driver or
 library. Sound goes out through the Mac's converter, which drives the headphone jack and the
-speakers, or through any external DAC that macOS recognizes. So far it has been tested on the
-built-in output of a MacBook Air M1.
+speakers, or through any external DAC that macOS recognizes. It is tested on the built-in output of
+a MacBook Air M1 and of a MacBook Pro M4 Pro; external DACs, only on a simulated device.
 
 And it plays exclusively. The name comes from *hog mode* (`kAudioDevicePropertyHogMode`), Core
 Audio's exclusive mode: to hog something is to keep it all to yourself. That is what the player
@@ -122,10 +122,10 @@ does with the DAC while it plays, so no other app can interfere with the sound t
 
 ## Install
 
-There is no prebuilt download yet: the app is built from source.
+There is no prebuilt download: the app is built from source.
 
 Requirements:
-- macOS 14 or later, tested on a MacBook Air M1;
+- macOS 14 or later, on Apple Silicon;
 - [mise](https://mise.jdx.dev) (`brew install mise`), which runs the project's commands and
   installs the pinned Rust, 1.100.0, and the test and lint tools;
 - Xcode with Swift 6.2 or later, tested with 6.4.4 (the Command Line Tools alone cannot build the
@@ -231,7 +231,7 @@ Other options:
 - `--max-volume 60`: changes the safety ceiling, which defaults to 50%;
 - `--shared`: plays in shared mode, where `--max-volume` has no effect;
 - `--start-at 100000`: starts the track at a frame, counted at the file's sample rate;
-- `--tuning curve.txt`: turns on tuning, still in development (see below);
+- `--tuning curve.txt`: turns on tuning, which is experimental (see below);
 - `--dump file.raw`: writes the bytes the player would hand to macOS to a file, without playing.
 
 ## Volume and safety
@@ -257,10 +257,10 @@ The code works around two Core Audio pitfalls:
   the wrong device. That is why the player never relies on the default output while it holds a
   device.
 
-## Tuning (`--tuning`), in development
+## Tuning (`--tuning`), experimental
 
-> Experimental: available only from the command line, not in the app yet. The remaining work is
-> tracked in [#3](https://github.com/renatoadorno/hog-audio/issues/3).
+> Available only from the command line. Bringing it to the app is tracked in
+> [#3](https://github.com/renatoadorno/hog-audio/issues/3).
 
 A second playback mode that applies a frequency-response curve of your choice. **With tuning on,
 the output is no longer bit-perfect**, because applying a filter means changing every sample. Hog
@@ -382,7 +382,8 @@ What comes next is in the [ROADMAP](docs/ROADMAP.md) (in Portuguese).
 ## Structure
 
 Two languages, each with one role
-([ADR 0002](docs/adr/0002-consolidar-o-core-em-rust.md), in Portuguese):
+([ADR 0002](docs/adr/0002-consolidar-o-core-em-rust.md)), split into crates and layers
+([ADR 0009](docs/adr/0009-monorepo-cinco-crates-e-app-em-camadas.md)), both in Portuguese:
 
 ```
 core/      the whole core, in crates: pure rules, HAL, engine, the app's API and the CLI

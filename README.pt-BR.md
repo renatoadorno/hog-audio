@@ -89,8 +89,8 @@ parte desse caminho não é pública. A regra inteira está na
 
 O Hog Audio toca pelo próprio sistema de áudio do macOS, o Core Audio, sem driver nem biblioteca
 de terceiros. O som sai pelo conversor do Mac, que alimenta a saída de fone e as caixas, ou por um
-DAC externo que o macOS reconheça. Até aqui, os testes foram feitos na saída interna de um
-MacBook Air M1.
+DAC externo que o macOS reconheça. Os testes são feitos na saída interna de um MacBook Air M1 e de
+um MacBook Pro M4 Pro; com DAC externo, só num dispositivo simulado.
 
 E ele toca com exclusividade. O nome vem do *hog mode* (`kAudioDevicePropertyHogMode`), o modo
 exclusivo do Core Audio: em inglês, *to hog* é tomar algo só para si. É o que o player faz com o
@@ -117,10 +117,10 @@ DAC enquanto toca, para que nenhum outro app interfira no som que chega a ele.
 
 ## Instalar
 
-Ainda não há versão pronta para baixar: o app é compilado a partir do código-fonte.
+Não há versão pronta para baixar: o app é compilado a partir do código-fonte.
 
 Requisitos:
-- macOS 14 ou mais novo, testado num MacBook Air M1;
+- macOS 14 ou mais novo, em Apple Silicon;
 - [mise](https://mise.jdx.dev) (`brew install mise`), que roda os comandos do projeto e instala
   o Rust na versão fixada, a 1.100.0, e as ferramentas de teste e de lint;
 - Xcode com o Swift 6.2 ou mais novo, testado com o 6.4.4 (só as Command Line Tools não compilam o
@@ -223,7 +223,7 @@ Outras opções:
 - `--max-volume 60`: muda o teto de segurança, que por padrão é de 50%;
 - `--shared`: toca no modo compartilhado, em que o `--max-volume` não tem efeito;
 - `--start-at 100000`: começa a faixa num frame, contado na taxa do arquivo;
-- `--tuning curva.txt`: liga a afinação, ainda em desenvolvimento (veja abaixo);
+- `--tuning curva.txt`: liga a afinação, que é experimental (veja abaixo);
 - `--dump arquivo.raw`: grava num arquivo os bytes que o player entregaria ao macOS, sem reproduzir.
 
 ## Volume e segurança
@@ -247,9 +247,9 @@ O código contorna duas armadilhas do Core Audio:
   consulta a saída padrão durante a reprodução, inclusive o `system_profiler`, vê o volume do
   dispositivo errado. Por isso o player nunca usa a saída padrão enquanto ocupa um dispositivo.
 
-## Afinação (`--tuning`), em desenvolvimento
+## Afinação (`--tuning`), experimental
 
-> Experimental: por enquanto só na linha de comando, ainda não no app. O que falta está na
+> Só na linha de comando. Levá-la ao app é a
 > [issue #3](https://github.com/renatoadorno/hog-audio/issues/3).
 
 É um segundo modo de reprodução, que aplica uma curva de resposta em frequência escolhida por
@@ -368,7 +368,8 @@ O que vem a seguir está no [ROADMAP](docs/ROADMAP.md).
 
 ## Estrutura
 
-Duas linguagens, cada uma com um papel ([ADR 0002](docs/adr/0002-consolidar-o-core-em-rust.md)):
+Duas linguagens, cada uma com um papel ([ADR 0002](docs/adr/0002-consolidar-o-core-em-rust.md)), divididas
+em crates e camadas ([ADR 0009](docs/adr/0009-monorepo-cinco-crates-e-app-em-camadas.md)):
 
 ```
 core/      o núcleo inteiro, em crates: regras puras, HAL, engine, a API do app e a CLI
