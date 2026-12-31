@@ -31,9 +31,9 @@ O que o core recusa (`core/crates/audio-hal/src/source.rs`, `core/crates/audio-d
 - **Formatos com perda fora de AAC-LC e MP3** (HE-AAC, Opus, µ-law, A-law e outros): recusados com o
   nome do codec na mensagem.
 - **Rate que o device não suporta:** a faixa é recusada, porque "Reproduzir exigiria resample".
-- **Arquivo que o device não guarda inteiro:** o inteiro de 32 bits onde o callback recebe float32, o
-  float de 32 bits num device inteiro, o float de 64 bits em qualquer um, e o que tem mais canais do
-  que os formatos do device.
+- **Arquivo que o device não guarda inteiro:** o inteiro de 32 bits nas saídas do Mac e, no exclusivo,
+  onde o callback recebe float32; o float de 32 bits num device inteiro; o float de 64 bits em qualquer
+  um; e o que tem mais canais do que os formatos do device.
 
 O que falta para virar um player completo:
 - **Nada persiste:** fechar o app perde a fila, e as músicas precisam ser adicionadas de novo a

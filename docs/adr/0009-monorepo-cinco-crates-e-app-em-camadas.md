@@ -7,7 +7,8 @@ Data: 2026-12-31
 Aceito. Completa a [ADR 0002](0002-consolidar-o-core-em-rust.md): as duas linguagens e o papel de cada uma
 continuam. O que muda é como o código de cada uma se divide.
 
-As que levam a marca "decisão do usuário" são dele. As outras foram tomadas na implementação.
+As que levam a marca "decisão do usuário" são dele. As outras vieram do plano que ele aprovou ou foram tomadas na
+implementação.
 
 ## Contexto
 
@@ -41,7 +42,7 @@ assets/          a logo (brand/) e a curva de referência (curves/)
 ```
 
 - **O player são cinco crates** (decisão do usuário). Os outros dois não entram nele.
-- **O nome é Hog Audio em tudo,** menos onde trocar custaria algo ao ouvinte: o bundle id
+- **O nome é Hog Audio em tudo** (decisão do usuário), menos onde trocar custaria algo ao ouvinte: o bundle id
   `local.hogaudio.player` e o `HogAudio.app` ficam, porque a preferência do modo e o "Abrir com" do Finder
   dependem deles.
 - **O código é em inglês, e o nome da função de teste é uma frase em pt-BR** (decisão do usuário).
@@ -70,7 +71,7 @@ crate pode usar qualquer um abaixo dele.
 - **O device guarda a memória que o callback lê** e só a solta depois de destruí-lo. Se a destruição falha, a
   memória vaza de propósito, cerca de 3,6 MB a 96 kHz: o callback pode ainda correr.
 - **O engine mantém uma segunda referência** até o device ser devolvido. O cabeçalho da Apple não promete que
-  nenhum callback chegue depois da parada.
+  nenhum callback corra depois de destruído.
 - **Buffers de tamanhos diferentes seguem o menor.** Nenhum canal perde música: o resto espera no ring.
 - **No compartilhado, a volta do rate que falhou fica devida** e é tentada de novo na soltura final seguinte, pela
   regra da [ADR 0005](0005-modo-compartilhado-ao-lado-do-exclusivo.md): só se o device continua vivo, sem dono e no
@@ -94,8 +95,8 @@ crate pode usar qualquer um abaixo dele.
 
 - **O core chega ao app num XCFramework,** dentro de um pacote à parte. O código do uniffi não segue as travas do
   app, e o `.unsafeFlags` deixa de ser preciso.
-- **O cargo decide se o core mudou.** A task compara a biblioteca que ele compilou, pelo conteúdo, e só gera o
-  pacote de novo se ela for outra.
+- **O cargo decide se o core mudou.** A task compara, pelo conteúdo, a biblioteca que ele compilou, e só gera o
+  pacote de novo se mudar ela, o gerador, o `Cargo.lock` ou o script.
 - **O `tools/check_bindings.sh` reprova o core velho.** Se outro terminal recompila o core durante a geração, a task
   passaria a achar o pacote em dia. Antes de montar o app e de rodar os testes Swift, o script exige que a
   biblioteca do pacote seja a que o cargo acabou de compilar.
@@ -106,6 +107,8 @@ crate pode usar qualquer um abaixo dele.
   lint, e o `mise.toml` de cada pasta tem as tasks dela.
 - **O gate roda na máquina de quem muda o código** (decisão do usuário). O `lefthook` confere segredo, formatação e
   lint no commit, e o `mise run check` inteiro e o `cargo deny` no push.
+- **O som só muda com o ok do usuário,** pedido antes do código, com o que muda, o risco e como se prova. A prova que
+  falha não se ajusta, e a referência dela não se regrava para passar (decisão do usuário).
 - **Aviso é erro,** no Rust e no Swift, e toda exceção de lint leva o motivo.
 - **O AAC pode mudar de saída quando código muda de lugar.** O decodificador da Apple dá uma de duas, conforme o
   alinhamento da pilha. As provas aceitam as duas, com o dump inteiro igual a uma delas (decisão do usuário).
@@ -135,8 +138,8 @@ crate pode usar qualquer um abaixo dele.
 - **Montar o app pede o Xcode.** As Command Line Tools não têm o `xcodebuild` nem o plugin de macros do SwiftUI.
 - **Uma mudança na API passa por três lugares:** o `audio-ffi`, o tipo do `Domain` e o `CorePlayer`. O compilador
   acusa o caso de enum que faltar.
-- **Um teste que trava reprova em 90 s,** em vez de prender o gate. Os de hardware não têm limite: encerrar um no
-  meio deixaria o device noutro rate.
+- **Um teste do Rust que trava reprova em 90 s,** em vez de prender o gate. Os de hardware não têm limite, porque
+  encerrar um no meio deixaria o device noutro rate. Os do Swift também não: o que pode travar leva prazo próprio.
 
 **Limites conhecidos:**
 
@@ -149,4 +152,4 @@ crate pode usar qualquer um abaixo dele.
 - **Com `CARGO_TARGET_DIR` no ambiente,** o cargo compila noutra pasta, e o app sai com o core de antes. O
   `check_bindings.sh` não percebe, porque compara duas cópias velhas.
 - **O lint das camadas lê o texto do `import`.** Escapam as formas raras, como o nome entre crases, e uma pasta nova
-  em `Sources/` nasce sem regra.
+  em `Sources/` nasce só com a regra dos bindings.
