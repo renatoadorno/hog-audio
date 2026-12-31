@@ -4,13 +4,6 @@ public import Foundation
 public import Observation
 import os
 
-private let logger = Logger(subsystem: "local.hogaudio.player", category: "PlayerViewModel")
-
-private func milliseconds(_ duration: Duration) -> Double {
-    let (seconds, attoseconds) = duration.components
-    return Double(seconds) * 1000 + Double(attoseconds) / 1e15
-}
-
 /// Só o que a tela lê é observado; o resto é `@ObservationIgnored`. Uma atribuição de valor
 /// igual não notifica: a macro compara os tipos `Equatable` antes de avisar quem observa.
 @Observable
@@ -25,15 +18,16 @@ public final class PlayerViewModel {
     public var volumeHelp: String { hasVolume ? "" : "O player não ajusta o volume deste device" }
     public var muted: Bool { volumeModel.muted }
     public private(set) var errorMessage: String?
-    public private(set) var queue: [QueueItem] = []
-    public private(set) var currentIndex: UInt32?
-    /// Título, capa, qualidade e duração de cada faixa da fila, pelo caminho. Chega aos poucos
-    /// depois que a faixa entra na fila; até lá a linha mostra o nome do arquivo.
-    public private(set) var entries: [String: QueueEntryInfo] = [:]
+    public var queue: [QueueItem] { queueModel.queue }
+    public var currentIndex: UInt32? { queueModel.currentIndex }
+    /// A linha da faixa atual: é por ela que a fila marca a seleção e rola até a atual.
+    public var currentItemID: UInt64? { queueModel.currentItemID }
+    public var entries: [String: QueueEntryInfo] { queueModel.entries }
 
-    /// A carga das linhas em andamento, exposta pelo mesmo motivo de `pendingCommand`: quem
-    /// precisar saber quando terminou aguarda a task em vez de adivinhar por tempo.
-    @ObservationIgnored public private(set) var entryLoading: Task<Void, Never>?
+    /// As leituras em andamento, expostas pelo mesmo motivo de `pendingCommand`: quem
+    /// precisar saber quando terminaram aguarda a task em vez de adivinhar por tempo.
+    public var entryLoading: Task<Void, Never>? { queueModel.entryLoading }
+    public var metadataLoading: Task<Void, Never>? { queueModel.metadataLoading }
 
     /// A task do último comando emitido. Existe para que quem precise saber quando o comando
     /// terminou possa aguardá-la, em vez de adivinhar por tempo — e para que dois comandos
@@ -47,10 +41,9 @@ public final class PlayerViewModel {
 
     private let player: any AudioPlayer
     private let volumeModel: VolumeModel
+    private let queueModel: QueueModel
     private let outputModePreference: OutputModePreference
-    private let loadEntry: @Sendable (String) async -> QueueEntryInfo
     private let findAudioFiles: @Sendable ([URL]) -> [URL]
-    @ObservationIgnored private var metadata: TrackMetadata?
     @ObservationIgnored private var format: TrackFormat? {
         didSet { trackChanging = false }
     }
@@ -58,7 +51,6 @@ public final class PlayerViewModel {
     /// responder pelo novo, e `format` ainda é o do antigo.
     @ObservationIgnored private var trackChanging = false
     @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var lastQueueVersion: UInt64?
     @ObservationIgnored private var advancing = false
     @ObservationIgnored private var advancedFinishedIndex: UInt32?
     @ObservationIgnored private var transportCommandsInFlight = 0
@@ -70,21 +62,6 @@ public final class PlayerViewModel {
     /// O `lastProblemSeq` quando o comando de transporte atual começou. Os comandos de
     /// transporte são encadeados, então um valor só basta.
     @ObservationIgnored private var problemSeqAtCommandStart: UInt64 = 0
-
-    /// Soltar uma pasta de mil faixas não pode disparar mil leituras de tag e decodificações
-    /// de capa ao mesmo tempo: quatro mantêm a lista enchendo de cima para baixo sem disputar
-    /// CPU e disco com a reprodução.
-    private let maxConcurrentEntryLoads = 4
-    @ObservationIgnored private var pendingEntryPaths: [String] = []
-    @ObservationIgnored private var loadingEntryPaths: Set<String> = []
-    @ObservationIgnored private var queuedPaths: Set<String> = []
-
-    /// Os metadados completos (com a capa em resolução cheia) da faixa atual carregam fora da
-    /// cadeia de comandos: o próximo Next não espera por eles. `metadataPath` diz de qual
-    /// faixa são os que estão em `metadata`.
-    private let metadataLoader: @Sendable (URL) async -> TrackMetadata
-    @ObservationIgnored private var metadataPath: String?
-    @ObservationIgnored public private(set) var metadataLoading: Task<Void, Never>?
 
     /// A navegação que ainda espera o comando anterior terminar. Cliques novos somam nela em
     /// vez de enfileirar outra carga; `nil` quando nenhuma está esperando.
@@ -102,8 +79,6 @@ public final class PlayerViewModel {
         self.player = player
         self.volumeModel = VolumeModel(player: player)
         self.outputModePreference = outputModePreference
-        self.loadEntry = loadEntry
-        self.metadataLoader = metadataLoader
         self.findAudioFiles = findAudioFiles
         // Nada está carregado ainda: o core só registra o modo, sem tocar no device.
         let saved = outputModePreference.load()
@@ -113,12 +88,11 @@ public final class PlayerViewModel {
         let snapshot = player.snapshot()
         self.display = displayState(snapshot: snapshot, metadata: nil, format: nil)
         self.clock = clockState(snapshot: snapshot)
-        self.currentIndex = snapshot.currentIndex
-        self.queue = player.queueItems()
-        self.lastQueueVersion = snapshot.queueVersion
+        self.queueModel = QueueModel(
+            player: player, snapshot: snapshot, loadEntry: loadEntry, metadataLoader: metadataLoader
+        )
         // Um problema de antes de a janela abrir não é notícia.
         self.lastProblemSeq = snapshot.problemSeq
-        syncEntries()
     }
 
     public func startPolling() {
@@ -155,20 +129,13 @@ public final class PlayerViewModel {
 
     public func refresh() {
         let snapshot = player.snapshot()
-        currentIndex = snapshot.currentIndex
-        // `tryQueueItems` nunca espera o engine: com um comando segurando o lock (troca de
-        // device leva segundos), a versão não avança e o próximo tique tenta de novo.
-        if lastQueueVersion != snapshot.queueVersion, let items = player.tryQueueItems() {
-            queue = items
-            lastQueueVersion = snapshot.queueVersion
-            syncEntries()
-        }
+        queueModel.follow(snapshot)
         var shown = snapshot
         // Sem isto, a linha técnica diria "AAC" e "bit-perfect" até o comando voltar.
         if trackChanging { shown.verdict = nil }
         display = displayState(
             snapshot: shown,
-            metadata: shownMetadata(for: snapshot.currentIndex),
+            metadata: queueModel.shownMetadata(for: snapshot.currentIndex),
             format: format
         )
         clock = clockState(snapshot: snapshot)
@@ -249,101 +216,13 @@ public final class PlayerViewModel {
     private func showLoadedTrack() async {
         await reloadFormat()
         refresh()
-        reloadMetadataForCurrentTrack()
+        queueModel.reloadMetadataForCurrentTrack(refresh: refresh)
         // Com formato, a carga deu certo, e quem falhou foi a partida.
-        if format != nil { reloadEntryForCurrentTrack() }
+        if format != nil { queueModel.reloadEntryForCurrentTrack() }
     }
 
     public func open(url: URL) {
         add(urls: [url])
-    }
-
-    /// O que a tela mostra da faixa atual. Logo depois de uma troca os metadados completos
-    /// ainda não chegaram: o título vem da linha da fila (ou do nome do arquivo), e a capa da
-    /// faixa anterior fica na tela até a nova chegar, em vez de piscar o placeholder.
-    private func shownMetadata(for index: UInt32?) -> TrackMetadata? {
-        guard let index, Int(index) < queue.count else { return metadata }
-        let path = queue[Int(index)].path
-        if metadataPath == path { return metadata }
-        let entry = entries[path]
-        return TrackMetadata(
-            title: entry?.title
-                ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent,
-            artist: entry?.artist,
-            album: entry?.album,
-            artwork: metadata?.artwork
-        )
-    }
-
-    private var currentPath: String? {
-        guard let currentIndex, Int(currentIndex) < queue.count else { return nil }
-        return queue[Int(currentIndex)].path
-    }
-
-    /// A linha da faixa atual: é por ela que a fila marca a seleção e rola até a atual.
-    public var currentItemID: UInt64? {
-        guard let currentIndex, Int(currentIndex) < queue.count else { return nil }
-        return queue[Int(currentIndex)].id
-    }
-
-    /// Alinha as linhas carregadas com a fila atual: descarta as de caminhos que saíram e
-    /// enfileira, na ordem da fila, as que ainda não existem — o topo visível preenche primeiro.
-    private func syncEntries() {
-        queuedPaths = Set(queue.map(\.path))
-        if entries.keys.contains(where: { !queuedPaths.contains($0) }) {
-            entries = entries.filter { queuedPaths.contains($0.key) }
-        }
-        pendingEntryPaths.removeAll { !queuedPaths.contains($0) }
-
-        var known = Set(entries.keys).union(loadingEntryPaths).union(pendingEntryPaths)
-        for item in queue where !known.contains(item.path) {
-            pendingEntryPaths.append(item.path)
-            known.insert(item.path)
-        }
-        startEntryLoads()
-    }
-
-    /// A faixa carregou, e o arquivo pode não ser mais o que a fila leu: a cópia dele não tinha acabado,
-    /// ou ele foi trocado depois. A linha antiga fica até a nova chegar, para a tela não piscar.
-    private func reloadEntryForCurrentTrack() {
-        guard let path = currentPath else { return }
-        pendingEntryPaths.removeAll { $0 == path }
-        pendingEntryPaths.insert(path, at: 0)
-        startEntryLoads()
-    }
-
-    private func startEntryLoads() {
-        guard entryLoading == nil, !pendingEntryPaths.isEmpty, !shuttingDown else { return }
-        entryLoading = Task {
-            await drainEntryLoads()
-            entryLoading = nil
-        }
-    }
-
-    private func drainEntryLoads() async {
-        await withTaskGroup(of: (String, QueueEntryInfo).self) { group in
-            var running = 0
-            while true {
-                // A faixa que carregou com a leitura dela em curso espera essa acabar, e é lida de novo.
-                while running < maxConcurrentEntryLoads, !shuttingDown,
-                    let next = pendingEntryPaths.firstIndex(where: {
-                        !loadingEntryPaths.contains($0)
-                    })
-                {
-                    let path = pendingEntryPaths.remove(at: next)
-                    loadingEntryPaths.insert(path)
-                    group.addTask { [loadEntry] in (path, await loadEntry(path)) }
-                    running += 1
-                }
-                guard let (path, info) = await group.next() else { return }
-                running -= 1
-                loadingEntryPaths.remove(path)
-                // A faixa pode ter saído da fila enquanto carregava.
-                if !shuttingDown, queuedPaths.contains(path) {
-                    entries[path] = info
-                }
-            }
-        }
     }
 
     public func add(urls: [URL]) {
@@ -464,9 +343,7 @@ public final class PlayerViewModel {
                 } else {
                     clearErrorFromBeforeCommand()
                     if removedCurrent {
-                        metadataLoading?.cancel()
-                        metadata = nil
-                        metadataPath = nil
+                        queueModel.forgetMetadata()
                         format = nil
                     }
                     refresh()
@@ -489,9 +366,7 @@ public final class PlayerViewModel {
             guard !shuttingDown else { return }
             do {
                 try await Task.detached { [player] in try player.clearQueue() }.value
-                metadataLoading?.cancel()
-                metadata = nil
-                metadataPath = nil
+                queueModel.forgetMetadata()
                 format = nil
                 errorMessage = nil
                 refresh()
@@ -524,33 +399,8 @@ public final class PlayerViewModel {
         format = loaded
         clearErrorFromBeforeCommand()
         refresh()
-        reloadMetadataForCurrentTrack()
-        reloadEntryForCurrentTrack()
-    }
-
-    private func reloadMetadataForCurrentTrack() {
-        metadataLoading?.cancel()
-        guard let path = currentPath else {
-            metadata = nil
-            metadataPath = nil
-            refresh()
-            return
-        }
-        // Previous que rebobina recarrega a mesma faixa: os metadados já são dela.
-        guard path != metadataPath else { return }
-        let metadataLoader = self.metadataLoader
-        metadataLoading = Task {
-            let startedAt = ContinuousClock.now
-            let loaded = await metadataLoader(URL(fileURLWithPath: path))
-            // Outra faixa pode ter assumido enquanto esta lia: o resultado dela não vale mais.
-            guard !Task.isCancelled, currentPath == path else { return }
-            let elapsed = milliseconds(ContinuousClock.now - startedAt)
-            logger.notice(
-                "metadados: \(unsafe String(format: "%.0f", elapsed), privacy: .public) ms")
-            metadata = loaded
-            metadataPath = path
-            refresh()
-        }
+        queueModel.reloadMetadataForCurrentTrack(refresh: refresh)
+        queueModel.reloadEntryForCurrentTrack()
     }
 
     /// Roda uma chamada bloqueante ao Rust fora da main actor e registra quanto ela levou —
@@ -584,7 +434,7 @@ public final class PlayerViewModel {
             phases.openMs, phases.releaseMs, phases.reopenMs, phases.acquireMs,
             phases.volumeMs, phases.prefillMs, phases.startMs
         )
-        logger.notice("\(message, privacy: .public)")
+        playbackLogger.notice("\(message, privacy: .public)")
     }
 
     private func advanceFromFinished(index: UInt32) {
@@ -661,7 +511,7 @@ public final class PlayerViewModel {
             // real do hardware.
             volumeModel.showDeviceVolume(player.snapshot())
             refresh()
-            if shouldPlay, format != nil { reloadEntryForCurrentTrack() }
+            if shouldPlay, format != nil { queueModel.reloadEntryForCurrentTrack() }
         }
         serializedCommand = task
         pendingCommand = task
@@ -716,9 +566,7 @@ public final class PlayerViewModel {
         guard !shuttingDown else { return }
         shuttingDown = true
         stopPolling()
-        entryLoading?.cancel()
-        metadataLoading?.cancel()
-        pendingEntryPaths.removeAll()
+        queueModel.shutdown()
         // `shutdown()` lança justamente para sinalizar quando o device não volta ao estado
         // original — engolir em silêncio deixaria o Mac com outro sample rate sem aviso. A
         // janela que exibiria `errorMessage` já está sendo destruída neste instante: o log é
@@ -727,7 +575,7 @@ public final class PlayerViewModel {
             try player.shutdown()
         } catch {
             errorMessage = "\(error)"
-            logger.error(
+            playbackLogger.error(
                 "falha ao encerrar o player: \(String(describing: error), privacy: .public)")
         }
     }
