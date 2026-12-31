@@ -25,7 +25,11 @@ let package = Package(
             path: "Sources",
             sources: views + ["HogAudio"]
         ),
-        .testTarget(name: "HogAudioKitTests", dependencies: ["HogAudioKit", bindings]),
+        .testTarget(
+            name: "HogAudioKitTests",
+            dependencies: ["HogAudioKit", bindings],
+            path: "Tests"
+        ),
     ]
 )
 
