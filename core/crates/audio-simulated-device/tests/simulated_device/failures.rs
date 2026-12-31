@@ -217,6 +217,19 @@ fn volume_pedido_que_o_device_nao_cumpre_impede_a_partida() {
     }
 }
 
+/// Pedidos 87%, este device vai a 90%: a faixa sairia mais alta do que se pediu.
+#[test]
+fn volume_pedido_que_o_device_so_cumpre_acima_impede_a_partida() {
+    for mode in BOTH_MODES {
+        let device = device_for(mode).with_faults(&[Fault::CoarseVolume]);
+        let ask = |engine: &Engine| {
+            let volume = request(0.87, VolumeUnit::Percent);
+            engine.set_requested_volume(Some(volume), 1.0);
+        };
+        start_fails(mode, device, ask, "o device não assumiu o volume pedido");
+    }
+}
+
 #[test]
 fn volume_que_o_device_nao_tem_como_receber_impede_a_partida() {
     for mode in BOTH_MODES {

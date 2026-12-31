@@ -138,6 +138,19 @@ fn a_partida_espera_o_device_assumir_o_rate_e_o_formato() {
     assert_eq!(hal::settings(), before);
 }
 
+/// Conferido antes da hora, o volume seria o do cache do HAL, e a faixa sairia nos 90% de antes do player.
+#[test]
+fn a_conferencia_do_volume_espera_o_cache_do_hal() {
+    let device = Device::headphones()
+        .with_volume(Some(LOUD))
+        .with_faults(&[Fault::FirstVolumeOnlyCached]);
+    let rig = Rig::with(device);
+
+    rig.play(&Track::noise(Spec::stereo24(44_100, 1)));
+
+    assert_eq!(hal::settings().volume, Some(0.5));
+}
+
 /// O HAL descarta em silêncio a primeira mudança de volume depois de reconfigurar o formato. Nada
 /// pode sair antes de o volume baixar de verdade.
 #[test]
