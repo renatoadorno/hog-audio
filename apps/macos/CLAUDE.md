@@ -2,11 +2,11 @@
 
 ## Build
 
-- `Sources/HogAudioBindings` e `Sources/HogAudioFFI` são gerados pela task
-  `mise run //apps/macos:bindings` e ficam fora do git. Para mudar a API, edite
-  `core/crates/audio-ffi/src/api.rs` e gere de novo.
-- Use `mise run //apps/macos:test` no lugar de `swift test`: ela recompila o core e as bindings antes.
-  Sem elas, o pacote não compila; velhas, ele testa a API anterior.
+- O core chega pelo pacote `HogAudioBindings`, em `bindings/swift/`. O conteúdo dele, o XCFramework e o
+  código do uniffi, é gerado em `bindings/swift/generated/` por `mise run //bindings/swift:build` e fica
+  fora do git. Para mudar a API, edite `core/crates/audio-ffi/src/api.rs` e gere de novo.
+- Use `mise run //apps/macos:test` no lugar de `swift test`: ela recompila o core e, se ele mudou, gera o
+  pacote de novo. Sem o pacote, o app não compila; com ele velho, os testes rodam contra o core anterior.
 
 ## Onde a mudança entra
 
@@ -28,7 +28,8 @@
 
 ## Lints
 
-- **Aviso do compilador é erro** em todo alvo, menos nos gerados.
+- **Aviso do compilador é erro** em todo alvo do app. O código gerado fica fora das travas, no pacote dele;
+  o `Package.swift` de lá passa pelas mesmas conferências daqui.
 - **Exceção do SwiftLint leva o motivo na mesma linha,** depois da regra:
   `// swiftlint:disable:next force_try - o motivo`.
 - **`unsafe` marca a chamada que o compilador não confere.** No `String(format:)`, confira cada `%`
