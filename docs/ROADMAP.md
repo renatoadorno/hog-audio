@@ -6,7 +6,7 @@ descartado. O desenho de cada fase sai depois, numa spec própria; o que ela dec
 
 ## Onde estamos
 
-Hoje o hog-audio é um bom reprodutor, mas ainda não é um player completo.
+O Hog Audio é um bom reprodutor, mas ainda não é um player completo.
 
 O que já existe:
 - Reprodução em modo exclusivo, com o DAC travado no rate do arquivo. O player não altera as amostras,
@@ -23,14 +23,17 @@ O que já existe:
   - pastas entram recursivamente, em ordem de caminho;
   - Delete remove uma faixa, "Limpar" esvazia;
   - o auto-avanço passa à faixa seguinte;
+  - a faixa que acaba antes da hora avisa e fica marcada
+    ([ADR 0007](adr/0007-faixa-que-acaba-antes-da-hora-e-ultimo-trecho.md));
   - o device perdido é recuperado.
 
-O que o core recusa hoje (`rust/src/source.rs`, `rust/src/format.rs`):
-- **Formatos com perda fora de AAC-LC e MP3** (HE-AAC, Opus e outros): recusados com o nome do
-  codec na mensagem.
+O que o core recusa (`core/crates/audio-hal/src/source.rs`, `core/crates/audio-domain/src/format.rs`):
+- **Formatos com perda fora de AAC-LC e MP3** (HE-AAC, Opus, µ-law, A-law e outros): recusados com o
+  nome do codec na mensagem.
 - **Rate que o device não suporta:** a faixa é recusada, porque "Reproduzir exigiria resample".
-- **Arquivo acima de 24 bits** num device que só tem float32, e arquivo com mais canais do que o
-  device.
+- **Arquivo que o device não guarda inteiro:** o inteiro de 32 bits onde o callback recebe float32, o
+  float de 32 bits num device inteiro, o float de 64 bits em qualquer um, e o que tem mais canais do
+  que os formatos do device.
 
 O que falta para virar um player completo:
 - **Nada persiste:** fechar o app perde a fila, e as músicas precisam ser adicionadas de novo a
@@ -44,14 +47,14 @@ O que falta para virar um player completo:
 ## Princípios que não mudam
 
 - **Bit-perfect continua sendo a identidade do player.** O caminho exclusivo e sem perda
-  continua intacto e verificado (`make verify*`). A regra das exceções foi decidida em
+  continua intacto e verificado (`mise run verify*`). A regra das exceções foi decidida em
   11/10/2026 ([ADR 0004](adr/0004-arquivo-com-perda-sem-perda-do-app.md)): o app nunca altera uma
   amostra do que o decodificador entrega, e a perda aceita é só a do arquivo. O player diz sempre
   na tela por que não está bit-perfect: arquivo ou streaming com perda, modo compartilhado, modo
   afinado, caixas do Mac, fone abaixo de 100% e, se um dia existir, resample. A lista inteira está na
   [ADR 0008](adr/0008-veredito-do-core-e-conferencia-do-device.md).
 - **Fora, mesmo assim:** equalizador, ReplayGain aplicado ao sinal e crossfade. O modo afinado
-  (`--tuning`, em `rust/src/tuning/`) não contradiz isso: aplica uma curva pronta, só quando o
+  (`--tuning`, em `core/crates/audio-domain/src/tuning/`) não contradiz isso: aplica uma curva pronta, só quando o
   ouvinte a liga, e é a única exceção declarada
   ([ADR 0003](adr/0003-modo-afinado-ao-lado-do-bit-perfect.md)).
 - **Não existe gapless.** Cada troca de faixa solta e retoma o device, com um silêncio no meio, e
@@ -68,8 +71,15 @@ O que falta para virar um player completo:
 - **0.2 Modo compartilhado, ligável por um botão:** feita em 31/10/2026
   ([ADR 0005](adr/0005-modo-compartilhado-ao-lado-do-exclusivo.md)).
 
-As duas foram desenhadas e testadas só num MacBook Air M1, cujo fone e caixas publicam apenas
-float32.
+- **0.3 Aviso de faixa cortada e último trecho inteiro:** feita em 30/12/2026
+  ([ADR 0007](adr/0007-faixa-que-acaba-antes-da-hora-e-ultimo-trecho.md)).
+- **0.4 Veredito do core e conferência do device:** feita em 30/12/2026
+  ([ADR 0008](adr/0008-veredito-do-core-e-conferencia-do-device.md)).
+- **0.5 Repositório reorganizado:** o core em cinco crates e o app em camadas, feita em 31/12/2026
+  ([ADR 0009](adr/0009-monorepo-cinco-crates-e-app-em-camadas.md)).
+
+As provas foram feitas na saída interna de dois Macs, um MacBook Air M1 e um MacBook Pro M4 Pro, que só
+publica float32. DAC externo, HDMI, Bluetooth e AirPlay só foram provados num device simulado.
 
 ### O que ficou para depois
 
@@ -81,20 +91,27 @@ float32.
 - **HE-AAC (`aach`, `aacp`), Opus e outros codecs com perda:** ficam recusados até um teste
   provar o rate e o formato de entrega de cada um. No HE-AAC, o rate declarado pode ser o do
   núcleo, metade do de saída, e o `ExtAudioFile` resamplearia em silêncio.
-- **WAV, AIFF e CAF float de 32 bits:** recusados num device float32, embora float32 para float32
-  seja exato. É um falso negativo do `preserves_every_bit`, que olha só o bit depth (conferido
-  com `--info` em 11/10/2026). O inteiro de 32 bits e o float de 64 são recusados com razão.
 - **DACs que só aceitam inteiro:** AAC e MP3 são recusados neles, porque converter exigiria
   arredondar o float do decodificador, com ou sem dither.
+- **WAV de 24 bits guardado em 32:** recusado sem precisar, porque os 24 bits caberiam em float32.
 - **Arquivo com mais canais do que o device:** continua recusado.
-- **AAC com DRM (`.m4p`) e arquivo corrompido:** a faixa termina no erro de decodificação, sem
-  mensagem, como se tivesse chegado ao fim. O `read` do `source.rs` devolve zero frames nos dois
-  casos.
-- **Manter o device entre faixas.** Hoje toda troca o solta e o toma de novo, mesmo entre faixas de
-  formato idêntico, o que custa cerca de 100 ms na saída interna (medido em 26/09/2026). Trocar só a
-  produtora e o ring encurtaria o silêncio e fecharia a janela em que outro app pode tomar o device.
-  Pede ADR e teste de hardware.
-- **Afinação no app:** o modo afinado só existe na CLI (issue #3).
+- **5.1 em ALAC e AAC, e mono em device só com mais de 2 canais:** os canais podem sair trocados ou só
+  de um lado. O conserto pede um device para conferir.
+- **MP3 VBR sem índice Xing:** a troca de modo pode errar a posição em até 61 ms.
+- **Arquivo WAV, CAF ou W64 cortado:** toca o que restou, sem aviso, porque o macOS ajusta a duração
+  declarada.
+- **Manter o device entre faixas.** Toda troca o solta e o toma de novo, mesmo entre faixas de formato
+  idêntico, com 227 ms de silêncio no fone (medido em 29/12/2026). Trocar só a produtora e o ring
+  encurtaria o silêncio e fecharia a janela em que outro app pode tomar o device. Pede ADR e teste de
+  hardware.
+- **Caminho do fone sem o processamento do macOS:** existe, mas usa uma propriedade privada da Apple e
+  toca sempre no volume máximo. Só faz sentido com amplificador externo, e pede ADR própria.
+- **Ciclo perdido do HAL:** o aviso existe no macOS, e lê-lo deixaria o contador de underruns mais
+  preciso.
+- **Afinação no app:** o modo afinado só existe na CLI (issue #3). Num DAC que alinha os 24 bits no
+  topo do contêiner, o som dele sai destruído.
+- **CI e XcodeGen:** o gate roda só nos hooks locais, e o SwiftPM monta o app. O XcodeGen entra com
+  assets, entitlements, Now Playing ou assinatura.
 
 ## Fase 1: biblioteca persistente
 
@@ -196,7 +213,7 @@ O que cada serviço entrega, levantado em 08 e 09/2026 e a reconferir no spec:
   - `track/getFileUrl` devolve uma URL HTTP assinada, e tocar e baixar usam a mesma API;
   - toca bit-perfect pelas regras de hoje: um rate acima do que o device aceita continua
     recusado;
-  - no core, `rust/src/source.rs` só abre `file://` (`ExtAudioFileOpenURL`). Abrir da rede pede
+  - no core, `core/crates/audio-hal/src/source.rs` só abre `file://` (`ExtAudioFileOpenURL`). Abrir da rede pede
     `AudioFileOpenWithCallbacks` com `ExtAudioFileWrapAudioFileID`, que mantém a negociação e a
     leitura como estão.
 - **Spotify:**
@@ -276,8 +293,5 @@ Ainda em aberto:
 
 ## Próximo passo
 
-Decidido em 27/12/2026:
-1. **Refatorar a estrutura do repositório** (`rust/` e `apps/player/`). Vem antes da biblioteca para
-   que ela já nasça nos caminhos definitivos. O layout novo ainda está em aberto.
-2. **Fase 1, a biblioteca persistente.** O desenho das telas já está aprovado, inclusive as do Qobuz e
-   do Spotify.
+**Fase 1, a biblioteca persistente.** O desenho das telas está aprovado, inclusive as do Qobuz e do
+Spotify. As telas novas nascem em `apps/macos/Sources/Features/`, ao lado de `Playback/`.
