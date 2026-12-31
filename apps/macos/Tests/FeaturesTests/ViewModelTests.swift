@@ -1,6 +1,6 @@
 // swiftlint:disable file_length - acompanha o PlayerViewModel, do dublê aos testes
+import Domain
 import Foundation
-import HogAudioBindings
 import Testing
 
 @testable import HogAudioKit
@@ -12,7 +12,7 @@ import Testing
 /// fora da main actor, mais de um `Task.detached` pode chamar este dublê ao mesmo tempo (é
 /// exatamente o que o teste de corrida de metadados provoca de propósito) — daí o `lock`
 /// em vez de confiar apenas no `@unchecked Sendable`.
-final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
+final class FakePlayer: AudioPlayer, @unchecked Sendable {
     private let lock = NSLock()
     var calls: [String] = []
     var state: PlayerState = .idle
@@ -140,30 +140,12 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         defer { holdTrackChange() }
         lock.lock()
         defer { lock.unlock() }
-        guard Int(index) < items.count else { throw PlayerError.State(message: "índice inválido") }
+        guard Int(index) < items.count else { throw PlayerError.state(message: "índice inválido") }
         calls.append("select")
         currentIndex = index
         if let loadFailure { throw loadFailure }
         if state != .playing { state = .loaded }
         if let startFailure { throw startFailure }
-        return track()
-    }
-    func nextTrack() throws -> TrackFormat {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let current = currentIndex, Int(current + 1) < items.count else {
-            throw PlayerError.State(message: "fim")
-        }
-        currentIndex = current + 1
-        return track()
-    }
-    func previousTrack() throws -> TrackFormat {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let current = currentIndex, current > 0 else {
-            throw PlayerError.State(message: "início")
-        }
-        currentIndex = current - 1
         return track()
     }
     func advance() throws -> TrackFormat? {
@@ -189,7 +171,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
             defer { lock.unlock() }
             return items.firstIndex { $0.id == id }
         }()
-        guard let index else { throw PlayerError.State(message: "a faixa não está mais na fila") }
+        guard let index else { throw PlayerError.state(message: "a faixa não está mais na fila") }
         return try selectTrack(index: UInt32(index))
     }
     func play() throws {
@@ -287,7 +269,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         defer { lock.unlock() }
         navigations.append(steps)
         guard let current = currentIndex, !items.isEmpty else {
-            throw PlayerError.State(message: "sem faixa")
+            throw PlayerError.state(message: "sem faixa")
         }
         let target = min(max(Int(current) + Int(steps), 0), items.count - 1)
         currentIndex = UInt32(target)
@@ -311,7 +293,7 @@ extension FakePlayer {
         lock.lock()
         defer { lock.unlock() }
         guard let index = items.firstIndex(where: { $0.id == id }) else {
-            throw PlayerError.State(message: "a faixa não está mais na fila")
+            throw PlayerError.state(message: "a faixa não está mais na fila")
         }
         calls.append("remove")
         let currentBefore = currentIndex.map(Int.init)
@@ -388,7 +370,7 @@ func makeItems(_ paths: [String]) -> [QueueItem] {
 @Test @MainActor func volumeQueFalhaVoltaAoValorDoDeviceENaoAoPedido() async {
     let fake = FakePlayer()
     fake.actualVolume = 0.5
-    fake.volumeFailure = PlayerError.Device(message: "device recusou o volume")
+    fake.volumeFailure = PlayerError.device(message: "device recusou o volume")
     let model = PlayerViewModel(player: fake)
 
     model.applyVolume(0.9)
@@ -444,7 +426,7 @@ func makeItems(_ paths: [String]) -> [QueueItem] {
 
 @Test @MainActor func erroDeVolumeSomeDepoisDeUmComandoBemSucedido() async {
     let fake = FakePlayer()
-    fake.volumeFailure = PlayerError.Device(message: "device recusou o volume")
+    fake.volumeFailure = PlayerError.device(message: "device recusou o volume")
     let model = PlayerViewModel(player: fake)
 
     model.applyVolume(0.9)

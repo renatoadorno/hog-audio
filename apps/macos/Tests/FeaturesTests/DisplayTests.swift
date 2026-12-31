@@ -1,5 +1,5 @@
+import Domain
 import Foundation
-import HogAudioBindings
 import Testing
 
 @testable import HogAudioKit

@@ -1,10 +1,10 @@
+import Domain
 import Foundation
-import HogAudioBindings
 import Testing
 
 @testable import HogAudioKit
 
-private let refused = PlayerError.Device(message: "o device é de outro app")
+private let refused = PlayerError.device(message: "o device é de outro app")
 
 /// A primeira faixa tocando, com o título e a capa dela na tela. A capa de cada faixa é o próprio caminho.
 @MainActor

@@ -1,12 +1,9 @@
 // swiftlint:disable file_length - transporte, fila e volume leem o estado um do outro
+import Domain
 import Foundation
-import HogAudioBindings
+import Infra
 import Observation
 import os
-
-// O protocolo que o ViewModel consome é o `AudioPlayerProtocol` **gerado pelo uniffi** — ele já
-// declara exatamente a fronteira atual e já é `Sendable`. Escrever um protocolo próprio aqui
-// duplicaria a fronteira e sairia de sincronia no dia em que a API do Rust mudasse.
 
 private let logger = Logger(subsystem: "local.hogaudio.player", category: "PlayerViewModel")
 
@@ -52,7 +49,7 @@ public final class PlayerViewModel {
     @ObservationIgnored public private(set) var pendingCommand: Task<Void, Never>?
     @ObservationIgnored private var serializedCommand: Task<Void, Never>?
 
-    private let player: any AudioPlayerProtocol
+    private let player: any AudioPlayer
     private let outputModePreference: OutputModePreference
     private let loadEntry: @Sendable (String) async -> QueueEntryInfo
     @ObservationIgnored private var metadata: TrackMetadata?
@@ -105,7 +102,7 @@ public final class PlayerViewModel {
 
     /// `outputModePreference` em memória por padrão: só o app guarda a escolha no `UserDefaults`.
     public init(
-        player: any AudioPlayerProtocol,
+        player: any AudioPlayer,
         outputModePreference: OutputModePreference = .inMemory(),
         loadEntry: @escaping @Sendable (String) async -> QueueEntryInfo = loadQueueEntry(path:),
         metadataLoader: @escaping @Sendable (URL) async -> TrackMetadata = loadMetadata(from:)
@@ -131,7 +128,7 @@ public final class PlayerViewModel {
     }
 
     public convenience init() {
-        self.init(player: AudioPlayer(), outputModePreference: .userDefaults())
+        self.init(player: CorePlayer(), outputModePreference: .userDefaults())
     }
 
     public func startPolling() {
@@ -636,8 +633,8 @@ public final class PlayerViewModel {
     public func toggle() {
         guard !shuttingDown else { return }
         // O trabalho bloqueante (adquirir o hog, trocar o rate, esperar o hardware) roda
-        // isolado num `Task.detached`, que só captura `player` — `Sendable` pelo protocolo
-        // gerado. A task externa não é detached: herda a main actor, então é o lugar seguro
+        // isolado num `Task.detached`, que só captura `player`, `Sendable` pelo protocolo.
+        // A task externa não é detached: herda a main actor, então é o lugar seguro
         // para tocar `self` de volta ao fim, sem violar o checking estrito de Swift 6.
         // Guardada em `pendingCommand` para que o comando seja observável sem depender de
         // relógio: quem precisar saber quando terminou aguarda a task, não um `sleep`.

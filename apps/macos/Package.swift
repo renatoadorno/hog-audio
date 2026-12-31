@@ -22,7 +22,7 @@ let package = Package(
         // As pastas já são as das camadas, que ainda não têm cada uma o seu alvo.
         .target(
             name: "HogAudioKit",
-            dependencies: [bindings],
+            dependencies: ["Domain", "Infra"],
             path: "Sources",
             exclude: views + ["HogAudio"],
             sources: [
@@ -44,7 +44,7 @@ let package = Package(
         ),
         .testTarget(
             name: "HogAudioKitTests",
-            dependencies: ["HogAudioKit", bindings],
+            dependencies: ["Domain", "HogAudioKit", "Infra", bindings],
             path: "Tests",
             exclude: ["InfraTests/CorePlayerTests.swift"]
         ),

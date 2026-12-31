@@ -1,7 +1,8 @@
 import CoreGraphics
+import Domain
 import Foundation
-import HogAudioBindings
 import ImageIO
+import Infra
 
 /// O que uma linha da fila mostra. Chega depois que a faixa entra na fila; até lá a linha usa
 /// o nome do arquivo.
@@ -91,9 +92,10 @@ public func loadQueueEntry(path: String) async -> QueueEntryInfo {
     let metadata = await loadMetadata(from: URL(fileURLWithPath: path))
     let probe = await Task.detached { () -> ProbeOutcome in
         do {
-            return .probed(try probeTrack(path: path))
+            return .probed(try probeFormat(path: path))
         } catch let error as PlayerError {
-            return .failed(message(of: error))
+            // Só o texto do core. Interpolar o erro daria `Load(message: "...")`.
+            return .failed(error.message)
         } catch {
             return .failed("\(error)")
         }
@@ -102,13 +104,4 @@ public func loadQueueEntry(path: String) async -> QueueEntryInfo {
         makeThumbnail(from: $0, maxPixelSize: queueThumbnailPixels)
     }
     return queueEntryInfo(metadata: metadata, probe: probe, thumbnail: thumbnail)
-}
-
-/// O texto que o Rust escreveu. Interpolar o erro direto daria `Load(message: "...")`, a
-/// descrição do enum que o uniffi gera.
-private func message(of error: PlayerError) -> String {
-    switch error {
-    case .Load(let message), .Device(let message), .State(let message):
-        return message
-    }
 }

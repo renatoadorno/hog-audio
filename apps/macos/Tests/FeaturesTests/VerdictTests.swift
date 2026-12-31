@@ -1,5 +1,5 @@
 import AppKit
-import HogAudioBindings
+import Domain
 import Testing
 
 @testable import HogAudioKit

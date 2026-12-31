@@ -1,6 +1,7 @@
 import CoreGraphics
+import Domain
 import Foundation
-import HogAudioBindings
+import Infra
 import Testing
 
 @testable import HogAudioKit
@@ -121,7 +122,7 @@ private let probe = TrackProbe(
     let info = await loadQueueEntry(path: "/tmp/hog-audio-nao-existe-fila.flac")
     let problem = info.problem ?? ""
     #expect(!problem.isEmpty)
-    // A mensagem do Rust, não a descrição do enum gerado pelo uniffi.
+    // A mensagem do Rust, não a descrição do erro.
     #expect(!problem.hasPrefix("Load("))
     #expect(info.title == "hog-audio-nao-existe-fila")
 }
@@ -129,7 +130,7 @@ private let probe = TrackProbe(
 @Test func cargaRealDeAacMostraCodecEBitrate() async throws {
     let path = try fixture("t44_aac.m4a").path
     // O bitrate do AAC é VBR e depende do encoder: o esperado vem da mesma sondagem do core.
-    let kbps = try #require(try probeTrack(path: path).bitrateKbps)
+    let kbps = try #require(try probeFormat(path: path).bitrateKbps)
     let info = await loadQueueEntry(path: path)
     #expect(info.problem == nil)
     #expect(info.quality == "AAC \(kbps)")

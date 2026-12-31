@@ -1,4 +1,4 @@
-import HogAudioBindings
+import Domain
 
 // O único lugar do app que escreve "bit-perfect", e só quando o core o afirma (ADR 0008). Quem decide é o
 // core; aqui cada resposta dele vira texto.

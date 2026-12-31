@@ -1,5 +1,5 @@
+import Domain
 import Foundation
-import HogAudioBindings
 import Testing
 
 @testable import HogAudioKit
@@ -57,7 +57,7 @@ import Testing
 /// a do core, e a recusa aparece.
 @Test @MainActor func aRecusaDoModoNovoApareceEAEscolhaFicaADoCore() async {
     let fake = FakePlayer()
-    fake.modeFailure = PlayerError.Device(
+    fake.modeFailure = PlayerError.device(
         message: "não consegui trocar para o modo compartilhado: recusado; a reprodução pausou"
     )
     let preferencia = OutputModePreference.inMemory()

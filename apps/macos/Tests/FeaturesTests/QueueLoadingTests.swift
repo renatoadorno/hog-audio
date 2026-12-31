@@ -1,5 +1,5 @@
+import Domain
 import Foundation
-import HogAudioBindings
 import Testing
 
 @testable import HogAudioKit
@@ -239,7 +239,7 @@ private func modelWithFileBeingCopied(
     let (model, fake) = modelWithFileBeingCopied(FileBeingCopied())
     await model.entryLoading?.value
 
-    fake.startFailure = PlayerError.Device(message: "o device é de outro app")
+    fake.startFailure = PlayerError.device(message: "o device é de outro app")
     model.selectTrack(id: 1)
     await model.pendingCommand?.value
     await model.entryLoading?.value
@@ -252,7 +252,7 @@ private func modelWithFileBeingCopied(
 @Test @MainActor func oPlayTambemTiraOTriangulo() async {
     let (model, fake) = modelWithFileBeingCopied(FileBeingCopied())
     await model.entryLoading?.value
-    fake.loadFailure = PlayerError.Device(message: "o device é de outro app")
+    fake.loadFailure = PlayerError.device(message: "o device é de outro app")
     model.selectTrack(id: 1)
     await model.pendingCommand?.value
     await model.entryLoading?.value
@@ -272,13 +272,13 @@ private func modelWithFileBeingCopied(
 @Test @MainActor func oPlayQueODeviceRecusaTambemTiraOTriangulo() async {
     let (model, fake) = modelWithFileBeingCopied(FileBeingCopied())
     await model.entryLoading?.value
-    fake.loadFailure = PlayerError.Device(message: "o device é de outro app")
+    fake.loadFailure = PlayerError.device(message: "o device é de outro app")
     model.selectTrack(id: 1)
     await model.pendingCommand?.value
     await model.entryLoading?.value
 
     fake.loadFailure = nil
-    fake.playFailure = PlayerError.Device(message: "o device é de outro app")
+    fake.playFailure = PlayerError.device(message: "o device é de outro app")
     fake.state = .loaded
     model.refresh()
     model.toggle()

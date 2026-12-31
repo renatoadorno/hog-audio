@@ -1,5 +1,5 @@
+import Domain
 import Foundation
-import HogAudioBindings
 import Testing
 
 @testable import HogAudioKit
@@ -47,7 +47,7 @@ private func modelWithReplacedFile(state: PlayerState) async -> (PlayerViewModel
 /// O core reabre o arquivo antes de tomar o device: a partida que o device recusa já é a do arquivo novo.
 @Test @MainActor func oComandoQueFalhaTambemMostraOFormatoDoArquivoQueReabriu() async {
     let (model, fake) = await modelWithReplacedFile(state: .loaded)
-    let refused = PlayerError.Device(message: "o device é de outro app")
+    let refused = PlayerError.device(message: "o device é de outro app")
 
     fake.playFailure = refused
     model.toggle()
@@ -85,7 +85,7 @@ private func modelWithReplacedFile(state: PlayerState) async -> (PlayerViewModel
         await model.pendingCommand?.value
         #expect(model.display.technicalLine.contains("44.1 kHz"))
 
-        fake.loadFailure = PlayerError.Device(message: "o device é de outro app")
+        fake.loadFailure = PlayerError.device(message: "o device é de outro app")
         command(model, fake)
         await model.pendingCommand?.value
 
