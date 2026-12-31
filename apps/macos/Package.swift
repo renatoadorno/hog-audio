@@ -2,6 +2,7 @@
 import PackageDescription
 
 let bindings = Target.Dependency.product(name: "HogAudioBindings", package: "HogAudioBindings")
+let views = ["Features/Playback/ContentView.swift", "Features/Playback/QueueRow.swift"]
 
 let package = Package(
     name: "HogAudio",
@@ -10,8 +11,20 @@ let package = Package(
         .package(name: "HogAudioBindings", path: "../../bindings/swift")
     ],
     targets: [
-        .target(name: "HogAudioKit", dependencies: [bindings]),
-        .executableTarget(name: "HogAudio", dependencies: ["HogAudioKit"]),
+        // As pastas já são as das camadas, que ainda não têm cada uma o seu alvo.
+        .target(
+            name: "HogAudioKit",
+            dependencies: [bindings],
+            path: "Sources",
+            exclude: views + ["HogAudio"],
+            sources: ["Domain", "Infra", "Features"]
+        ),
+        .executableTarget(
+            name: "HogAudio",
+            dependencies: ["HogAudioKit"],
+            path: "Sources",
+            sources: views + ["HogAudio"]
+        ),
         .testTarget(name: "HogAudioKitTests", dependencies: ["HogAudioKit", bindings]),
     ]
 )
