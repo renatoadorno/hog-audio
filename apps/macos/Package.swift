@@ -2,7 +2,7 @@
 import PackageDescription
 
 let bindings = Target.Dependency.product(name: "HogAudioBindings", package: "HogAudioBindings")
-let views = ["Features/Playback/ContentView.swift", "Features/Playback/QueueRow.swift"]
+let views = ["Playback/ContentView.swift", "Playback/QueueRow.swift"]
 
 let package = Package(
     name: "HogAudio",
@@ -11,47 +11,34 @@ let package = Package(
         .package(name: "HogAudioBindings", path: "../../bindings/swift")
     ],
     targets: [
-        .target(
-            name: "Domain",
-            sources: [
-                "AudioPlayer.swift", "PlayerError.swift", "Snapshot.swift", "Track.swift",
-                "Verdict.swift",
-            ]
-        ),
-        .target(name: "Infra", dependencies: ["Domain", bindings], sources: ["CorePlayer.swift"]),
-        // As pastas já são as das camadas, que ainda não têm cada uma o seu alvo.
+        .target(name: "Domain"),
+        .target(name: "Infra", dependencies: ["Domain", bindings]),
+        // As pastas já são as das camadas, que ainda não têm todas o seu alvo.
         .target(
             name: "HogAudioKit",
             dependencies: ["Domain", "Infra"],
-            path: "Sources",
-            exclude: views + ["HogAudio"],
-            sources: [
-                "Domain/OutputModePreference.swift", "Domain/Quality.swift",
-                "Domain/QueueEntry.swift", "Domain/TimeFormat.swift", "Infra/AudioFiles.swift",
-                "Infra/Metadata.swift", "Features",
-            ]
+            path: "Sources/Features",
+            exclude: views
         ),
         .executableTarget(
             name: "HogAudio",
-            dependencies: ["HogAudioKit"],
+            dependencies: ["Domain", "HogAudioKit", "Infra"],
             path: "Sources",
-            sources: views + ["HogAudio"]
+            exclude: ["Domain", "Infra"],
+            sources: views.map { "Features/\($0)" } + ["HogAudio"]
         ),
-        .testTarget(
-            name: "InfraTests",
-            dependencies: ["Domain", "Infra", bindings],
-            sources: ["CorePlayerTests.swift"]
-        ),
+        .testTarget(name: "DomainTests", dependencies: ["Domain"]),
+        .testTarget(name: "InfraTests", dependencies: ["Domain", "Infra", bindings]),
         .testTarget(
             name: "HogAudioKitTests",
-            dependencies: ["Domain", "HogAudioKit", "Infra", bindings],
-            path: "Tests",
-            exclude: ["InfraTests/CorePlayerTests.swift"]
+            dependencies: ["Domain", "HogAudioKit"],
+            path: "Tests/FeaturesTests"
         ),
+        .testTarget(name: "HogAudioTests"),
     ]
 )
 
-let layers = ["Domain", "Infra", "InfraTests"]
+let layers = ["Domain", "Infra", "DomainTests", "InfraTests", "HogAudioTests"]
 for target in package.targets {
     var settings: [SwiftSetting] = [
         .swiftLanguageMode(.v6),

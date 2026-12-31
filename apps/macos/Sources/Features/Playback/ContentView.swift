@@ -1,7 +1,9 @@
 // swiftlint:disable file_length - a tela de reprodução inteira, da capa à fila
 import AppKit
 import CoreImage
+import Domain
 import HogAudioKit
+import Infra
 import SwiftUI
 import UniformTypeIdentifiers
 

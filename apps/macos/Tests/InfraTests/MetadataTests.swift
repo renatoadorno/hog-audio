@@ -1,7 +1,8 @@
+import Domain
 import Foundation
 import Testing
 
-@testable import HogAudioKit
+@testable import Infra
 
 private func item(_ keySpace: String, _ key: String, _ value: String) -> MetadataItem {
     MetadataItem(keySpace: keySpace, key: key, stringValue: value, dataValue: nil)

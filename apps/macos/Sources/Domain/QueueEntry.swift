@@ -1,8 +1,4 @@
-import CoreGraphics
-import Domain
-import Foundation
-import ImageIO
-import Infra
+public import CoreGraphics
 
 /// O que uma linha da fila mostra. Chega depois que a faixa entra na fila; até lá a linha usa
 /// o nome do arquivo.
@@ -16,6 +12,26 @@ public struct QueueEntryInfo: Equatable, Sendable {
     public let thumbnail: CGImage?
     public let problem: String?
 
+    public init(
+        title: String,
+        artist: String?,
+        album: String?,
+        quality: String?,
+        qualityDetail: String?,
+        duration: String?,
+        thumbnail: CGImage?,
+        problem: String?
+    ) {
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.quality = quality
+        self.qualityDetail = qualityDetail
+        self.duration = duration
+        self.thumbnail = thumbnail
+        self.problem = problem
+    }
+
     public var subtitle: String {
         [artist, album].compactMap { $0 }.joined(separator: " — ")
     }
@@ -27,10 +43,6 @@ public enum ProbeOutcome: Sendable {
     case probed(TrackProbe)
     case failed(String)
 }
-
-/// 44 pt na tela, em Retina: 88 px, com folga. A lista guarda só isto — a capa embutida
-/// inteira tem de 1 a 5 MB, e uma fila de mil faixas não pode segurar mil delas.
-let queueThumbnailPixels = 96
 
 public func queueEntryInfo(
     metadata: TrackMetadata,
@@ -71,37 +83,4 @@ public func queueEntryInfo(
             problem: reason
         )
     }
-}
-
-/// Reduz sem decodificar a imagem inteira, e já decodificada: o SwiftUI desenha a miniatura
-/// sem trabalho na main thread.
-public func makeThumbnail(from data: Data, maxPixelSize: Int) -> CGImage? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-    let options: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
-        kCGImageSourceShouldCacheImmediately: true,
-    ]
-    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-}
-
-/// Tags e capa pelo AVFoundation, formato pelo mesmo `AudioSource` que o engine usa — o selo
-/// mostra o que vai chegar ao DAC, não o que a extensão do arquivo sugere.
-public func loadQueueEntry(path: String) async -> QueueEntryInfo {
-    let metadata = await loadMetadata(from: URL(fileURLWithPath: path))
-    let probe = await Task.detached { () -> ProbeOutcome in
-        do {
-            return .probed(try probeFormat(path: path))
-        } catch let error as PlayerError {
-            // Só o texto do core. Interpolar o erro daria `Load(message: "...")`.
-            return .failed(error.message)
-        } catch {
-            return .failed("\(error)")
-        }
-    }.value
-    let thumbnail = metadata.artwork.flatMap {
-        makeThumbnail(from: $0, maxPixelSize: queueThumbnailPixels)
-    }
-    return queueEntryInfo(metadata: metadata, probe: probe, thumbnail: thumbnail)
 }

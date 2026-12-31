@@ -54,7 +54,7 @@ public final class CorePlayer: Domain.AudioPlayer {
 }
 
 /// O formato do arquivo, pelo mesmo `AudioSource` que o engine usa. Bloqueia enquanto lê.
-public func probeFormat(path: String) throws -> Domain.TrackProbe {
+func probeFormat(path: String) throws -> Domain.TrackProbe {
     .init(try translatingErrors { try probeTrack(path: path) })
 }
 

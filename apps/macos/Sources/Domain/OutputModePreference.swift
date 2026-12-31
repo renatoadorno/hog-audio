@@ -1,6 +1,3 @@
-import Domain
-import Foundation
-
 /// Onde a escolha do modo fica entre sessões: o core não guarda o modo (ADR 0005). Sem
 /// escolha guardada, vale o exclusivo.
 public struct OutputModePreference {
@@ -10,16 +7,6 @@ public struct OutputModePreference {
     public init(load: @escaping () -> OutputMode, save: @escaping (OutputMode) -> Void) {
         self.load = load
         self.save = save
-    }
-
-    public static func userDefaults(
-        _ defaults: UserDefaults = .standard,
-        key: String = "outputMode"
-    ) -> OutputModePreference {
-        OutputModePreference(
-            load: { defaults.string(forKey: key) == "shared" ? .shared : .exclusive },
-            save: { defaults.set($0 == .shared ? "shared" : "exclusive", forKey: key) }
-        )
     }
 
     /// Só enquanto o processo vive: é a dos testes, que não podem ler a escolha de quem usa o Mac.

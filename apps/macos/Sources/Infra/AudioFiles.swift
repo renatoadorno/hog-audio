@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 import UniformTypeIdentifiers
 
 /// Expande pastas recursivamente, descarta itens que não são áudio e ordena por caminho.

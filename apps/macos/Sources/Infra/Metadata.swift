@@ -1,12 +1,6 @@
 import AVFoundation
-import Foundation
-
-public struct TrackMetadata: Equatable, Sendable {
-    public let title: String
-    public let artist: String?
-    public let album: String?
-    public let artwork: Data?
-}
+public import Domain
+public import Foundation
 
 /// Um item de metadado já extraído do AVFoundation. A separação existe para que a regra de
 /// mapeamento seja testável sem arquivo nenhum.
