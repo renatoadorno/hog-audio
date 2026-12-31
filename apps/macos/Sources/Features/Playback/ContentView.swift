@@ -1,9 +1,7 @@
 // swiftlint:disable file_length - a tela de reprodução inteira, da capa à fila
 import AppKit
-import CoreImage
 import Domain
 import HogAudioKit
-import Infra
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -30,37 +28,13 @@ extension Color {
     static var hogAccent: Color { Color(red: 0.98, green: 0.38, blue: 0.07) }
 }
 
-/// A capa decodificada e o fundo já borrado, gerados uma vez por faixa e fora da main thread:
-/// decodificar uma capa grande e borrar levava dezenas de milissegundos na troca de faixa.
-private struct Artwork: Sendable {
-    let cover: CGImage
-    let backdrop: CGImage?
-
-    /// A coluna tem no máximo 560 pt (1120 px em Retina); uma capa embutida de 3000 px
-    /// decodificada inteira ocuparia 36 MB para ser desenhada a um terço do tamanho.
-    init?(data: Data) {
-        guard let cover = makeThumbnail(from: data, maxPixelSize: 1200) else { return nil }
-        self.cover = cover
-        self.backdrop = Self.blurred(data)
-    }
-
-    /// O fundo não precisa de detalhe: reduzir antes de borrar deixa o blur barato, e a
-    /// ampliação na tela só suaviza mais.
-    private static func blurred(_ data: Data) -> CGImage? {
-        guard let small = makeThumbnail(from: data, maxPixelSize: 160) else { return nil }
-        let input = CIImage(cgImage: small)
-        let blurred = input.clampedToExtent()
-            .applyingGaussianBlur(sigma: 10)
-            .cropped(to: input.extent)
-        return CIContext().createCGImage(blurred, from: input.extent)
-    }
-}
-
 /// A tela lê o `PlayerViewModel` por `@Observable`: cada body é recalculado só quando muda
 /// algo que ele leu. Por isso o relógio, o volume e a fila são structs próprias — o que muda a
 /// cada tique ou a cada quadro de arrasto não recalcula a coluna inteira.
 struct ContentView: View {
     let model: PlayerViewModel
+    /// Roda fora da main actor, uma vez por faixa.
+    let decodeArtwork: @Sendable (Data) -> Artwork?
     @State private var dropError: String?
     @State private var isDropTarget = false
     @State private var artwork: Artwork?
@@ -108,7 +82,8 @@ struct ContentView: View {
         .onDrop(of: [.fileURL], isTargeted: $isDropTarget, perform: handleDrop)
         .task(id: model.display.artwork) {
             let data = model.display.artwork
-            let decoded = await Task.detached { data.flatMap(Artwork.init(data:)) }.value
+            let decoded = await Task.detached { [decodeArtwork] in data.flatMap(decodeArtwork) }
+                .value
             // Uma troca rápida de faixa cancela esta task; a capa que chegou atrasada não vale.
             guard !Task.isCancelled else { return }
             artwork = decoded

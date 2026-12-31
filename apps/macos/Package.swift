@@ -16,7 +16,7 @@ let package = Package(
         // As pastas já são as das camadas, que ainda não têm todas o seu alvo.
         .target(
             name: "HogAudioKit",
-            dependencies: ["Domain", "Infra"],
+            dependencies: ["Domain"],
             path: "Sources/Features",
             exclude: views
         ),

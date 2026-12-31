@@ -53,6 +53,23 @@ private func makeModel(
     return (model, fake)
 }
 
+/// Quem abre a pasta e escolhe as músicas é a busca que o model recebe.
+@Test @MainActor func soEntraNaFilaOQueABuscaDeAudioDevolve() async {
+    let fake = FakePlayer()
+    let model = PlayerViewModel(
+        player: fake,
+        audioFiles: { folders in
+            folders.flatMap { [$0.appending(path: "1.flac"), $0.appending(path: "2.flac")] }
+        }
+    )
+
+    model.add(urls: [URL(fileURLWithPath: "/tmp/album")])
+    await model.pendingCommand?.value
+
+    #expect(model.queue.map(\.path) == ["/tmp/album/1.flac", "/tmp/album/2.flac"])
+    #expect(fake.calls == ["select"], "com a fila vazia, a primeira faixa carrega")
+}
+
 @Test @MainActor func cadaFaixaQueEntraNaFilaGanhaSuaLinha() async {
     let registro = LoadRecorder()
     let paths = ["/tmp/a.flac", "/tmp/b.flac", "/tmp/c.flac"]

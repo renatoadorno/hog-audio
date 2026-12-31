@@ -1,7 +1,6 @@
 // swiftlint:disable file_length - transporte, fila e volume leem o estado um do outro
 import Domain
 import Foundation
-import Infra
 import Observation
 import os
 
@@ -52,6 +51,7 @@ public final class PlayerViewModel {
     private let player: any AudioPlayer
     private let outputModePreference: OutputModePreference
     private let loadEntry: @Sendable (String) async -> QueueEntryInfo
+    private let findAudioFiles: @Sendable ([URL]) -> [URL]
     @ObservationIgnored private var metadata: TrackMetadata?
     @ObservationIgnored private var format: TrackFormat? {
         didSet { trackChanging = false }
@@ -100,17 +100,20 @@ public final class PlayerViewModel {
     /// vez de enfileirar outra carga; `nil` quando nenhuma está esperando.
     @ObservationIgnored private var pendingNavigation: NavigationRequest?
 
-    /// `outputModePreference` em memória por padrão: só o app guarda a escolha no `UserDefaults`.
+    /// Tudo o que toca o core, o disco ou as preferências vem de fora: a casca entrega o de verdade, e os
+    /// testes, os dublês.
     public init(
         player: any AudioPlayer,
-        outputModePreference: OutputModePreference = .inMemory(),
-        loadEntry: @escaping @Sendable (String) async -> QueueEntryInfo = loadQueueEntry(path:),
-        metadataLoader: @escaping @Sendable (URL) async -> TrackMetadata = loadMetadata(from:)
+        outputModePreference: OutputModePreference,
+        loadEntry: @escaping @Sendable (String) async -> QueueEntryInfo,
+        metadataLoader: @escaping @Sendable (URL) async -> TrackMetadata,
+        findAudioFiles: @escaping @Sendable ([URL]) -> [URL]
     ) {
         self.player = player
         self.outputModePreference = outputModePreference
         self.loadEntry = loadEntry
         self.metadataLoader = metadataLoader
+        self.findAudioFiles = findAudioFiles
         // Nada está carregado ainda: o core só registra o modo, sem tocar no device.
         let saved = outputModePreference.load()
         if saved != player.snapshot().outputMode {
@@ -125,10 +128,6 @@ public final class PlayerViewModel {
         // Um problema de antes de a janela abrir não é notícia.
         self.lastProblemSeq = snapshot.problemSeq
         syncEntries()
-    }
-
-    public convenience init() {
-        self.init(player: CorePlayer(), outputModePreference: .userDefaults())
     }
 
     public func startPolling() {
@@ -368,7 +367,7 @@ public final class PlayerViewModel {
             await previous?.value
             guard !shuttingDown else { return }
             let wasEmpty = queue.isEmpty
-            let files = await Task.detached { audioFiles(from: urls) }.value
+            let files = await Task.detached { [findAudioFiles] in findAudioFiles(urls) }.value
             guard !files.isEmpty else {
                 errorMessage = "nenhum arquivo de áudio encontrado"
                 return

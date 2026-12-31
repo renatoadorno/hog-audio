@@ -1,7 +1,9 @@
 import AppKit
 import Darwin
 import Dispatch
+import Domain
 import HogAudioKit
+import Infra
 import SwiftUI
 
 @main
@@ -10,7 +12,7 @@ struct HogAudioApp: App {
 
     var body: some Scene {
         Window("Hog Audio", id: "player") {
-            ContentView(model: delegate.model)
+            ContentView(model: delegate.model, decodeArtwork: decodeArtwork(from:))
                 .onAppear {
                     delegate.model.startPolling()
                     // Argumento de linha de comando: é o que permite iterar rápido durante o
@@ -30,7 +32,13 @@ struct HogAudioApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     // Criado junto com o delegate, antes de qualquer cena existir: não há instante em que o
     // encerramento do processo encontre o modelo nulo.
-    let model = PlayerViewModel()
+    let model = PlayerViewModel(
+        player: CorePlayer(),
+        outputModePreference: .userDefaults(),
+        loadEntry: loadQueueEntry(path:),
+        metadataLoader: loadMetadata(from:),
+        findAudioFiles: audioFiles(from:)
+    )
 
     // `DispatchSourceSignal` é cancelado se for desalocado — sem retê-las aqui, os handlers
     // instalados em `installSignalHandlers()` nunca disparariam.
