@@ -1,5 +1,5 @@
-import Domain
-import Foundation
+public import Domain
+public import Foundation
 
 /// O que a tela mostra — distinto de `Snapshot`, que é o estado do engine. `Snapshot` fala a
 /// língua do motor de áudio; `DisplayState` já vem traduzido para o que a interface renderiza.

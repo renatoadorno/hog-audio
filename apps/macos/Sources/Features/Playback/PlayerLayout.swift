@@ -1,4 +1,4 @@
-import CoreGraphics
+public import CoreGraphics
 
 /// A conta de tamanho da janela num lugar só. A coluna da esquerda é quadrada na capa e tem
 /// altura fixa nos controles abaixo dela; a fila, à direita, fica com o que sobrar. Função pura

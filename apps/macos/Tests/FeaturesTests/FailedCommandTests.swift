@@ -2,7 +2,7 @@ import Domain
 import Foundation
 import Testing
 
-@testable import HogAudioKit
+@testable import Features
 
 private let refused = PlayerError.device(message: "o device é de outro app")
 

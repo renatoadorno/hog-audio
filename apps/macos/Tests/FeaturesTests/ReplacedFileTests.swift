@@ -2,7 +2,7 @@ import Domain
 import Foundation
 import Testing
 
-@testable import HogAudioKit
+@testable import Features
 
 /// Uma faixa de 44,1 kHz na tela, com o arquivo dela já trocado no disco por um de 96 kHz.
 @MainActor

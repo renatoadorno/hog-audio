@@ -2,7 +2,7 @@ import Domain
 import Foundation
 import Testing
 
-@testable import HogAudioKit
+@testable import Features
 
 /// Segura uma leitura até o teste mandar soltar — é o que prova que o transporte não espera por
 /// ela, sem depender de relógio.

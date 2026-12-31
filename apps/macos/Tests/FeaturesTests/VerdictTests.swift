@@ -2,7 +2,7 @@ import AppKit
 import Domain
 import Testing
 
-@testable import HogAudioKit
+@testable import Features
 
 private let track = TrackFormat(
     sampleRate: 96000, bitDepth: 24, bitrateKbps: nil, channels: 2,

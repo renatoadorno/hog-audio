@@ -2,7 +2,7 @@ import AppKit
 import Darwin
 import Dispatch
 import Domain
-import HogAudioKit
+import Features
 import Infra
 import SwiftUI
 

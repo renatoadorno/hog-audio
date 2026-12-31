@@ -1,7 +1,7 @@
 import CoreGraphics
 import Testing
 
-@testable import HogAudioKit
+@testable import Features
 
 private func queueWidth(in size: CGSize, cover: CGFloat) -> CGFloat {
     size.width - 2 * PlayerLayout.padding - PlayerLayout.columnSpacing - cover

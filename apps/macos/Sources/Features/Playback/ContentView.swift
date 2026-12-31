@@ -1,8 +1,8 @@
 import AppKit
 import DesignSystem
-import Domain
-import HogAudioKit
-import SwiftUI
+public import Domain
+public import Foundation
+public import SwiftUI
 import UniformTypeIdentifiers
 
 private final class DropCollector: @unchecked Sendable {
@@ -27,17 +27,22 @@ private final class DropCollector: @unchecked Sendable {
 /// A tela lê o `PlayerViewModel` por `@Observable`: cada body é recalculado só quando muda
 /// algo que ele leu. Por isso o relógio, o volume e a fila são structs próprias — o que muda a
 /// cada tique ou a cada quadro de arrasto não recalcula a coluna inteira.
-struct ContentView: View {
-    let model: PlayerViewModel
-    /// Roda fora da main actor, uma vez por faixa.
-    let decodeArtwork: @Sendable (Data) -> Artwork?
+public struct ContentView: View {
+    private let model: PlayerViewModel
+    private let decodeArtwork: @Sendable (Data) -> Artwork?
     @State private var dropError: String?
     @State private var isDropTarget = false
     @State private var artwork: Artwork?
 
     private let accent = Color.hogAccent
 
-    var body: some View {
+    /// `decodeArtwork` roda fora da main actor, uma vez por faixa.
+    public init(model: PlayerViewModel, decodeArtwork: @escaping @Sendable (Data) -> Artwork?) {
+        self.model = model
+        self.decodeArtwork = decodeArtwork
+    }
+
+    public var body: some View {
         ZStack {
             ArtworkBackdrop(image: artwork?.backdrop)
 

@@ -2,8 +2,8 @@
 import PackageDescription
 
 let bindings = Target.Dependency.product(name: "HogAudioBindings", package: "HogAudioBindings")
-let views = ["Playback/ContentView.swift", "Playback/QueueRow.swift"]
 
+// Um alvo por camada. A Infra e a tela só se conhecem pelo Domain, e quem as liga é a casca.
 let package = Package(
     name: "HogAudio",
     platforms: [.macOS(.v14)],
@@ -14,43 +14,21 @@ let package = Package(
         .target(name: "Domain"),
         .target(name: "Infra", dependencies: ["Domain", bindings]),
         .target(name: "DesignSystem"),
-        // As pastas já são as das camadas, que ainda não têm todas o seu alvo.
-        .target(
-            name: "HogAudioKit",
-            dependencies: ["Domain"],
-            path: "Sources/Features",
-            exclude: views
-        ),
-        .executableTarget(
-            name: "HogAudio",
-            dependencies: ["DesignSystem", "Domain", "HogAudioKit", "Infra"],
-            path: "Sources",
-            exclude: ["DesignSystem", "Domain", "Infra"],
-            sources: views.map { "Features/\($0)" } + ["HogAudio"]
-        ),
+        .target(name: "Features", dependencies: ["Domain", "DesignSystem"]),
+        .executableTarget(name: "HogAudio", dependencies: ["Domain", "Infra", "Features"]),
         .testTarget(name: "DomainTests", dependencies: ["Domain"]),
         .testTarget(name: "InfraTests", dependencies: ["Domain", "Infra", bindings]),
-        .testTarget(
-            name: "HogAudioKitTests",
-            dependencies: ["Domain", "HogAudioKit"],
-            path: "Tests/FeaturesTests"
-        ),
+        .testTarget(name: "FeaturesTests", dependencies: ["Domain", "Features"]),
         .testTarget(name: "HogAudioTests"),
     ]
 )
 
-let layers = ["DesignSystem", "Domain", "Infra", "DomainTests", "InfraTests", "HogAudioTests"]
 for target in package.targets {
-    var settings: [SwiftSetting] = [
+    target.swiftSettings = [
         .swiftLanguageMode(.v6),
         .strictMemorySafety(),
         .treatAllWarnings(as: .error),
+        .enableUpcomingFeature("InternalImportsByDefault"),
+        .enableUpcomingFeature("MemberImportVisibility"),
     ]
-    if layers.contains(target.name) {
-        settings += [
-            .enableUpcomingFeature("InternalImportsByDefault"),
-            .enableUpcomingFeature("MemberImportVisibility"),
-        ]
-    }
-    target.swiftSettings = settings
 }

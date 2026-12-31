@@ -1,7 +1,7 @@
 // swiftlint:disable file_length - transporte, fila e volume leem o estado um do outro
-import Domain
-import Foundation
-import Observation
+public import Domain
+public import Foundation
+public import Observation
 import os
 
 private let logger = Logger(subsystem: "local.hogaudio.player", category: "PlayerViewModel")

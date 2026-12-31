@@ -3,7 +3,7 @@ import Foundation
 import Observation
 import Testing
 
-@testable import HogAudioKit
+@testable import Features
 
 /// `withObservationTracking` chama o `onChange` na thread de quem muda o valor e exige um
 /// closure `@Sendable`. Aqui o model só muda na main actor, a mesma dos testes.

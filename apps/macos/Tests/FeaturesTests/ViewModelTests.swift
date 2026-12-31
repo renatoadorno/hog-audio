@@ -3,7 +3,7 @@ import Domain
 import Foundation
 import Testing
 
-@testable import HogAudioKit
+@testable import Features
 
 /// Dublê que registra o que foi chamado. Permite testar a lógica de comando sem tomar o
 /// device de áudio da máquina onde os testes rodam.

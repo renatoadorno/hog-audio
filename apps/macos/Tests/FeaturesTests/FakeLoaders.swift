@@ -1,7 +1,7 @@
 import Domain
 import Foundation
 
-@testable import HogAudioKit
+@testable import Features
 
 /// As leituras do disco, sem disco. O título é o nome do arquivo, como na faixa sem tags.
 private func fakeTitle(_ path: String) -> String {

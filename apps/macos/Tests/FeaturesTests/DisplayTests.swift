@@ -2,7 +2,7 @@ import Domain
 import Foundation
 import Testing
 
-@testable import HogAudioKit
+@testable import Features
 
 @Test func formataSegundosComoRelogio() {
     #expect(formatTime(0) == "0:00")
