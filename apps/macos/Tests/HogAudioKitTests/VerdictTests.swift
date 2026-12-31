@@ -228,21 +228,18 @@ private let reasons = [
     let sources = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "Sources")
+    // A pasta inteira: uma frase numa camada nova passaria sem ninguém ver.
+    let files = try #require(
+        FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
     var checked = 0
-    for folder in ["HogAudioKit", "HogAudio"] {
-        // Com as subpastas: uma frase numa delas passaria sem ninguém ver.
-        let files = try #require(
-            FileManager.default.enumerator(
-                at: sources.appending(path: folder), includingPropertiesForKeys: nil))
-        for case let file as URL in files
-        where file.pathExtension == "swift" && file.lastPathComponent != "VerdictText.swift" {
-            checked += 1
-            for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n") {
-                let code = line.trimmingCharacters(in: .whitespaces)
-                #expect(
-                    code.hasPrefix("//") || !code.lowercased().contains("bit-perfect"),
-                    "\(file.lastPathComponent): \(code)")
-            }
+    for case let file as URL in files
+    where file.pathExtension == "swift" && file.lastPathComponent != "VerdictText.swift" {
+        checked += 1
+        for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n") {
+            let code = line.trimmingCharacters(in: .whitespaces)
+            #expect(
+                code.hasPrefix("//") || !code.lowercased().contains("bit-perfect"),
+                "\(file.lastPathComponent): \(code)")
         }
     }
     #expect(checked > 5)
