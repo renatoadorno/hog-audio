@@ -10,7 +10,7 @@ public func formatTime(_ seconds: Double) -> String {
     let minutes = (total % 3600) / 60
     let remainingSeconds = total % 60
     if hours > 0 {
-        return unsafe String(format: "%d:%02d:%02d", hours, minutes, remainingSeconds)
+        return unsafe String(format: "%ld:%02ld:%02ld", hours, minutes, remainingSeconds)
     }
-    return unsafe String(format: "%d:%02d", minutes, remainingSeconds)
+    return unsafe String(format: "%ld:%02ld", minutes, remainingSeconds)
 }

@@ -13,6 +13,11 @@ import Testing
     #expect(formatTime(3723) == "1:02:03")
 }
 
+/// O `Int` tem 64 bits, e o `%d` lê 32: só um número que não cabe em 32 mostra a diferença.
+@Test func asHorasSaemInteirasMesmoAcimaDe32Bits() {
+    #expect(formatTime(3600 * 3_000_000_000) == "3000000000:00:00")
+}
+
 @Test func tempoInvalidoNaoQuebraORelogio() {
     // total_seconds vem zerado antes de qualquer carga, e NaN é o que sai de uma divisão
     // por taxa zero. Nenhum dos dois pode virar "-1:-1" na tela.
