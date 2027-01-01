@@ -17,6 +17,7 @@
 6. [Interface nativa em SwiftUI](adr/0006-interface-nativa-swiftui.md)
 7. [Faixa que acaba antes da hora e último trecho](adr/0007-faixa-que-acaba-antes-da-hora-e-ultimo-trecho.md)
 8. [Veredito do core e conferência do device](adr/0008-veredito-do-core-e-conferencia-do-device.md)
+9. [Monorepo, cinco crates e app em camadas](adr/0009-monorepo-cinco-crates-e-app-em-camadas.md)
 
 Uma ADR que deixou de valer não é apagada: ganha `Superseded` no Status, com link para a que a
 substituiu.

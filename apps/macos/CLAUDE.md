@@ -6,8 +6,9 @@
   código do uniffi, é gerado em `bindings/swift/generated/` por `mise run //bindings/swift:build` e fica
   fora do git. Para mudar a API, edite `core/crates/audio-ffi/src/api.rs`, gere de novo e leve a mudança ao
   tipo do Domain e ao `CorePlayer.swift`.
-- Use `mise run //apps/macos:test` no lugar de `swift test`: ela recompila o core e, se ele mudou, gera o
-  pacote de novo. Sem o pacote, o app não compila; com ele velho, os testes rodam contra o core anterior.
+- Use as tasks do `mise` no lugar de `swift build`, `swift test` e do Xcode: `mise run //apps/macos:test` e
+  `mise run app` recompilam o core e, se ele mudou, geram o pacote de novo. Sem o pacote, o app não compila; com
+  ele velho, o app e os testes usam o core anterior.
 
 ## Onde a mudança entra
 
