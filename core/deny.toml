@@ -29,6 +29,13 @@ deny = [
     "audio-hal",
     "audio-simulated-device",
   ], reason = "no player, só o audio-hal fala com o Core Audio" },
+  { crate = "uniffi", wrappers = [
+    "audio-ffi",
+    "uniffi-bindgen",
+  ], reason = "a ponte com o Swift é só do audio-ffi: o domínio não a conhece" },
+  { crate = "audio-ffi", wrappers = [
+    "audio-simulated-device",
+  ], reason = "a CLI usa o engine direto, sem passar pela API do app" },
 ]
 
 [sources]

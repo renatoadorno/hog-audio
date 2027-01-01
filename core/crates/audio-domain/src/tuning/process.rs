@@ -380,6 +380,25 @@ mod tests {
         assert!(Processor::new(&fir(vec![1.0]), 2, 0).is_err());
     }
 
+    #[test]
+    fn a_cauda_de_cada_canal_sai_no_canal_dele() {
+        let mut p = Processor::new(&fir(vec![1.0, 0.5, 0.25]), 2, 8).expect("processador");
+        assert_eq!((p.max_block_frames(), p.tail_frames()), (8, 2));
+
+        // Só o último frame tem som: o esquerdo em 0,5 e o direito em -0,25.
+        let mut samples = [0.0f32; 16];
+        samples[14] = 0.5;
+        samples[15] = -0.25;
+        p.process(&mut samples).expect("deveria processar");
+        let mut tail = [9.0f32; 6];
+        p.drain_tail(&mut tail);
+
+        let expected = [0.25, -0.125, 0.125, -0.0625, 0.0, 0.0];
+        for (i, (sample, expected)) in tail.iter().zip(expected).enumerate() {
+            assert!((sample - expected).abs() < 1e-6, "{i}: {tail:?}");
+        }
+    }
+
     /// A cauda é a resposta do filtro às últimas amostras. Descartá-la corta o fim da faixa.
     #[test]
     fn a_cauda_escoada_completa_a_convolucao() {
@@ -399,6 +418,7 @@ mod tests {
         p.drain_tail(&mut cauda);
 
         let obtido: Vec<f32> = samples.iter().chain(cauda.iter()).copied().collect();
+        assert_eq!(obtido.len(), esperado.len(), "a cauda tem outro tamanho");
         for (i, (a, b)) in obtido.iter().zip(esperado.iter()).enumerate() {
             assert!((f64::from(*a) - b).abs() < 1e-6, "amostra {i}: {a} != {b}");
         }

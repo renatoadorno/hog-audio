@@ -11,7 +11,7 @@ O core é um workspace, com um crate por pasta em `crates/`. As dependências v�
   a palavra noutro módulo de qualquer crate.
 - **O que o Swift enxerga:** no `audio-ffi`, em `api`. O enum do domínio é descrito de novo em `remote`, que o exporta
   pelo uniffi, e a documentação dali é a que o Swift recebe.
-- **A CLI:** no `audio-cli`, que usa o `Engine` direto, sem passar pela API.
+- **A CLI:** no `lib.rs` do `audio-cli`, que usa o `Engine` direto, sem passar pela API.
 - **Efeito no hardware ou em arquivo:** em `device` e `source`, no `audio-hal`, que só aplicam a regra.
 - **Comando do player, fila e thread:** no `audio-engine`, que proíbe `unsafe`. O que pede `unsafe` vira função segura
   no `audio-hal`, com a garantia no tipo e não num comentário.
@@ -19,7 +19,8 @@ O core é um workspace, com um crate por pasta em `crates/`. As dependências v�
   do player usa sai da lista que o `ffi` reexporta, e não do `coreaudio-sys`, que o `deny.toml` recusa fora do
   `audio-hal` e do `audio-simulated-device`.
 
-O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão do usuário.
+O core depende só de `coreaudio-sys` e `uniffi`; `proptest`, `assert_cmd` e `predicates` são só dos testes. Dependência
+nova é decisão do usuário.
 
 ## Arquivo
 
@@ -69,6 +70,10 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
   falta e o ponteiro inválido; no Apple Silicon, os testes comuns passam assim, ou só reprovam às vezes.
 - **O `audio-simulated-device` toca faixas inteiras sem tomar o device.** Mudança na partida, na soltura,
   num comando ou no fim da faixa ganha teste ali.
+- **O que uma regra do domínio promete para toda entrada** é propriedade, em `audio-domain/tests/properties/`. A que
+  falha grava a entrada em `proptest-regressions/`: commite o arquivo junto do conserto.
+- **A CLI se testa em dois lugares.** O executável de verdade, em `audio-cli/tests/command_line.rs`, só recebe o que ele
+  recusa antes de falar com o Core Audio, e nunca uma faixa que exista. O resto roda no `cli.rs` do device simulado.
 - **Função nova do HAL no core reprova todos esses testes** até ser definida no `hal.rs` dele. É a trava que
   os impede de tocar no device de verdade: não a afrouxe. O outro lado dela são os `system_core_audio.rs` da CLI e
   do `audio-ffi`, que pedem a função nova em `HAL_FUNCTIONS`: o player só usa o HAL do sistema.

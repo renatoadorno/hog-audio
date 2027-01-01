@@ -290,6 +290,13 @@ mod tests {
         assert_eq!(verdict(&quase, &base()), None);
     }
 
+    /// A mesma tolerância de `format::same_rate`: meio hertz já é outro rate.
+    #[test]
+    fn meio_hertz_de_diferenca_ja_e_outro_formato() {
+        assert!(!format(44_100.0).same_as(&format(44_100.5)));
+        assert!(format(44_100.0).same_as(&format(44_100.25)));
+    }
+
     #[test]
     fn cada_problema_tem_mensagem_propria() {
         let desconectado = describe(Problem::Disconnected, None);
@@ -304,7 +311,7 @@ mod tests {
             "{tomado}"
         );
         assert!(tomado_sem_nome.contains("99"), "{tomado_sem_nome}");
-        assert!(solto.contains("exclusivo"), "{solto}");
+        assert!(solto.contains("perdeu o modo exclusivo"), "{solto}");
         assert!(formato.contains("formato"), "{formato}");
         let todas = [desconectado, tomado, solto, formato];
         for (i, a) in todas.iter().enumerate() {
@@ -432,7 +439,9 @@ mod tests {
         let tomado = describe_shared(Problem::HogLost { owner: 99 }, Some("Spotifast"));
         let tomado_sem_nome = describe_shared(Problem::HogLost { owner: 99 }, None);
         let rate = describe_shared(Problem::RateChanged, None);
+        let sem_resposta = describe_shared(Problem::HogLost { owner: -1 }, None);
 
+        assert!(!sem_resposta.contains("tomado"), "{sem_resposta}");
         assert!(desconectado.contains("desconectado"), "{desconectado}");
         assert!(
             tomado.contains("Spotifast") && tomado.contains("99"),

@@ -205,6 +205,8 @@ pub(crate) enum Fault {
     CallbackSettlesLate,
     /// O rate pega, e volta ao de antes do player quando o formato físico é escrito.
     RateFallsBack,
+    /// O rate de antes do player não é aceito de volta.
+    OriginalRateRefused,
     /// O formato físico de antes do player não é aceito de volta.
     OriginalFormatRefused,
     /// `noErr`, e o device continua no formato que o player pôs.
@@ -283,6 +285,14 @@ struct Outdated {
     reads_left: u32,
 }
 
+/// Como o device conta os rates que aceita.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PublishedRates {
+    OneByOne,
+    /// Uma faixa só, do menor ao maior, com o rate de cada formato zerado.
+    WholeRange,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Device {
     pub(crate) id: AudioObjectID,
@@ -299,6 +309,9 @@ pub(crate) struct Device {
     pub(crate) balance: Option<f32>,
     rates: Vec<f64>,
     layouts: Vec<Layout>,
+    publishes: PublishedRates,
+    /// Um formato que não é PCM, publicado antes dos outros.
+    passthrough: Option<Format>,
     /// O formato físico de antes do player.
     original: Layout,
     latency: u32,
@@ -353,6 +366,8 @@ impl Device {
             balance: None,
             rates: rates.to_vec(),
             layouts: layouts.to_vec(),
+            publishes: PublishedRates::OneByOne,
+            passthrough: None,
             original: layouts[0],
             latency: DEVICE_LATENCY,
             largest_block: None,
@@ -413,6 +428,64 @@ impl Device {
         self.settings.physical = layout;
         self.original = layout;
         self
+    }
+
+    /// O device deixa de aceitar o último rate que publicava.
+    pub(crate) fn forget_last_rate(&mut self) {
+        self.rates.pop();
+    }
+
+    pub(crate) fn with_continuous_rates(mut self) -> Self {
+        self.publishes = PublishedRates::WholeRange;
+        self
+    }
+
+    /// O AC-3 que atravessa sem decodificar. No SPDIF ele tem a cara do PCM de 16 bits em estéreo: só o id do
+    /// formato o denuncia.
+    pub(crate) fn with_passthrough(mut self) -> Self {
+        self.passthrough = Some(Format {
+            mFormatID: kAudioFormat60958AC3,
+            ..Layout::mixable(Sample::Int16).format(0.0)
+        });
+        self
+    }
+
+    /// As faixas de rate, cada uma com o mínimo e o máximo.
+    fn published_ranges(&self) -> Vec<(f64, f64)> {
+        match self.publishes {
+            PublishedRates::OneByOne => self.rates.iter().map(|&rate| (rate, rate)).collect(),
+            PublishedRates::WholeRange => {
+                let minimum = self.rates.iter().copied().fold(f64::INFINITY, f64::min);
+                let maximum = self.rates.iter().copied().fold(0.0, f64::max);
+                vec![(minimum, maximum)]
+            }
+        }
+    }
+
+    /// Um `AudioStreamRangedDescription` por formato: ele e a faixa de rates em que vale.
+    fn published_formats(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for range in self.published_ranges() {
+            let rate = match self.publishes {
+                PublishedRates::OneByOne => range.0,
+                PublishedRates::WholeRange => 0.0,
+            };
+            let mut formats = Vec::new();
+            if let Some(passthrough) = self.passthrough {
+                formats.push(Format {
+                    mSampleRate: rate,
+                    ..passthrough
+                });
+            }
+            for layout in &self.layouts {
+                formats.push(layout.format(rate));
+            }
+            for format in &formats {
+                out.extend(format_bytes(format));
+                out.extend(range_bytes(range));
+            }
+        }
+        out
     }
 
     pub(crate) fn with_surprise_format(mut self, format: Format) -> Self {
@@ -574,17 +647,7 @@ impl Device {
             }
             kAudioStreamPropertyVirtualFormat => Ok(format_bytes(&self.read_callback_format())),
             kAudioStreamPropertyLatency => Ok(STREAM_LATENCY.to_ne_bytes().to_vec()),
-            kAudioStreamPropertyAvailablePhysicalFormats => {
-                let mut out = Vec::new();
-                for &rate in &self.rates {
-                    for layout in &self.layouts {
-                        // Um `AudioStreamRangedDescription`: o formato e a faixa de rates dele.
-                        out.extend(format_bytes(&layout.format(rate)));
-                        out.extend(range_bytes(rate));
-                    }
-                }
-                Ok(out)
-            }
+            kAudioStreamPropertyAvailablePhysicalFormats => Ok(self.published_formats()),
             _ => Err(UNKNOWN_PROPERTY),
         }
     }
@@ -604,8 +667,8 @@ impl Device {
             kAudioDevicePropertyStreams => Ok(self.stream.to_ne_bytes().to_vec()),
             kAudioDevicePropertyAvailableNominalSampleRates => {
                 let mut out = Vec::new();
-                for &rate in &self.rates {
-                    out.extend(range_bytes(rate));
+                for range in self.published_ranges() {
+                    out.extend(range_bytes(range));
                 }
                 Ok(out)
             }
@@ -724,9 +787,10 @@ impl Device {
 
     fn write_rate(&mut self, rate: f64) -> Result<(), OSStatus> {
         let changes = !same_rate(rate, self.settings.rate);
-        if changes && self.has(Fault::RateRefused) {
-            return Err(UNSUPPORTED_FORMAT);
-        }
+        // Todo device daqui começa no primeiro rate da lista.
+        let original = same_rate(rate, self.rates[0]);
+        accept(!(changes && self.has(Fault::RateRefused)))?;
+        accept(!(changes && original && self.has(Fault::OriginalRateRefused)))?;
         if self.has(Fault::RateIgnored) {
             return Ok(());
         }
@@ -905,9 +969,9 @@ fn format_bytes(format: &Format) -> Vec<u8> {
     out
 }
 
-/// Um `AudioValueRange` de um valor só: o mínimo e o máximo.
-fn range_bytes(rate: f64) -> Vec<u8> {
-    [rate.to_ne_bytes(), rate.to_ne_bytes()].concat()
+/// Um `AudioValueRange`: o mínimo e o máximo.
+fn range_bytes((minimum, maximum): (f64, f64)) -> Vec<u8> {
+    [minimum.to_ne_bytes(), maximum.to_ne_bytes()].concat()
 }
 
 /// O ponteiro de uma `CFString` já retida: quem lê a propriedade é quem libera, como no HAL.

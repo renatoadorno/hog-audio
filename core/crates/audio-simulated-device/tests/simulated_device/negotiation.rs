@@ -45,6 +45,23 @@ fn track_16() -> Track {
     })
 }
 
+#[test]
+fn formato_que_nao_e_pcm_nunca_e_escolhido() {
+    let pcm = Layout::mixable(Sample::Int16);
+
+    plays_in(dac_with(&[pcm]).with_passthrough(), &track_16(), pcm);
+}
+
+/// O DAC que aceita qualquer rate entre dois publica a faixa, e não uma lista.
+#[test]
+fn device_de_faixa_continua_toca_um_rate_do_meio_dela() {
+    let pcm = Layout::mixable(Sample::Int16);
+    let rates = [44_100.0, 48_000.0, 96_000.0];
+    let device = Device::publishing("DAC simulado", &rates, &[pcm]).with_continuous_rates();
+
+    plays_in(device, &track_16(), pcm);
+}
+
 fn surround() -> Track {
     Track::noise(Spec {
         bits: 16,

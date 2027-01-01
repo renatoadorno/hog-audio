@@ -15,7 +15,9 @@ audio-engine = { path = "../audio-engine" }
 audio-hal = { path = "../audio-hal" }
 
 [dev-dependencies]
+assert_cmd = "2.2.2"
 audio-simulated-device = { path = "../audio-simulated-device" }
+predicates = { version = "3.1.4", default-features = false }
 
 [lints]
 workspace = true

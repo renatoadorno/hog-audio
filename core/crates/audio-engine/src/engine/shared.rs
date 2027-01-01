@@ -5,6 +5,7 @@
 use audio_hal::ffi::AudioObjectID;
 
 use super::{Engine, EngineInner, PlayFailure, VolumeOutcome, VolumeStart, begin_explicit_volume};
+use audio_domain::format::same_rate;
 use audio_domain::recovery::{Problem, describe_shared};
 use audio_domain::transitions::{Command, PlayerState, next_state};
 use audio_domain::volume::VolumeRequest;
@@ -19,6 +20,12 @@ pub(super) struct SharedSession {
     imposed_rate: f64,
 }
 
+impl SharedSession {
+    fn is_for(&self, device: &OutputDevice) -> bool {
+        self.device == device.id && self.uid == device.uid
+    }
+}
+
 impl Engine {
     /// O rate original atravessa as faixas: só a primeira aquisição no device o grava.
     pub(super) fn record_shared_session(
@@ -27,41 +34,70 @@ impl Engine {
         rate_before: f64,
         imposed_rate: f64,
     ) {
-        let same_device = inner
-            .shared_session
-            .as_ref()
-            .is_some_and(|session| session.device == device.id && session.uid == device.uid);
-        if !same_device {
-            // Outro device: o anterior recebe a soltura final antes de o novo ganhar sessão.
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "o device anterior que não aceita o rate de volta não pode impedir o uso do novo"
-            )]
-            let _ = Self::end_shared_session(inner);
-            inner.shared_session = Some(SharedSession {
-                device: device.id,
-                uid: device.uid.clone(),
-                original_rate: rate_before,
-                imposed_rate,
-            });
+        if let Some(session) = inner.shared_session.as_mut()
+            && session.is_for(device)
+        {
+            session.imposed_rate = imposed_rate;
             return;
         }
-        if let Some(session) = inner.shared_session.as_mut() {
-            session.imposed_rate = imposed_rate;
+        // Antes da soltura abaixo: o device já está no rate da faixa, e cobrar a dívida dele agora o tiraria dali.
+        let original_rate = Self::take_unreturned_rate(inner, device, rate_before);
+        // Outro device: o anterior recebe a soltura final antes de o novo ganhar sessão.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "o device anterior que não aceita o rate de volta não pode impedir o uso do novo"
+        )]
+        let _ = Self::end_shared_session(inner);
+        inner.shared_session = Some(SharedSession {
+            device: device.id,
+            uid: device.uid.clone(),
+            original_rate,
+            imposed_rate,
+        });
+    }
+
+    /// O rate de antes do player em `device`. Se uma volta anterior falhou e o device continua onde o player o
+    /// deixou, é o que ela ainda deve; se alguém o mudou depois, vale o de agora.
+    fn take_unreturned_rate(
+        inner: &mut EngineInner,
+        device: &OutputDevice,
+        rate_before: f64,
+    ) -> f64 {
+        let owed = inner
+            .unreturned_rates
+            .iter()
+            .position(|session| session.is_for(device))
+            .map(|index| inner.unreturned_rates.remove(index));
+        match owed {
+            Some(session) if same_rate(session.imposed_rate, rate_before) => session.original_rate,
+            Some(_) | None => rate_before,
         }
     }
 
     /// A soltura final do compartilhado: devolve o rate de antes do player se o device ainda
-    /// estiver no rate que ele pôs. Sem sessão, não faz nada.
+    /// estiver no rate que ele pôs. A volta que falha fica guardada, e a próxima soltura final a tenta de novo:
+    /// esquecida, o `shutdown` diria que deu certo. Devolve o erro mais antigo.
+    ///
+    /// Cada device que aceita o rate e não o assume segura o lock por até 2 s, que é o prazo de `wait_for_rate`. Só
+    /// há mais de um quando uma volta anterior já falhou.
     pub(super) fn end_shared_session(inner: &mut EngineInner) -> Result<(), String> {
-        let Some(session) = inner.shared_session.take() else {
-            return Ok(());
-        };
-        audio_hal::device::restore_shared_rate(
-            session.device,
-            session.original_rate,
-            session.imposed_rate,
-        )
+        let mut sessions = std::mem::take(&mut inner.unreturned_rates);
+        sessions.extend(inner.shared_session.take());
+        let mut oldest = Ok(());
+        for session in sessions {
+            let returned = audio_hal::device::restore_shared_rate(
+                session.device,
+                session.original_rate,
+                session.imposed_rate,
+            );
+            if returned.is_err() {
+                inner.unreturned_rates.push(session);
+            }
+            if oldest.is_ok() {
+                oldest = returned;
+            }
+        }
+        oldest
     }
 
     /// O último frame do arquivo que chegou ao device. O ring guarda até 2 s à frente da
@@ -71,9 +107,9 @@ impl Engine {
             return inner.start_frame;
         };
         let delivered = playback
-            .ring
+            .ring()
             .consumed()
-            .checked_div(playback.bytes_per_frame as usize)
+            .checked_div(playback.bytes_per_frame() as usize)
             .unwrap_or(0) as u64;
         let position = inner.origin_frame + delivered;
         match u64::try_from(self.status.total_frames()) {
@@ -200,7 +236,7 @@ impl Engine {
         from: u64,
     ) -> Result<(), String> {
         inner.device = Some(device);
-        self.start_common(inner, true, from)
+        self.start_common(inner, from)
             .map_err(PlayFailure::into_message)
     }
 
@@ -213,9 +249,6 @@ impl Engine {
                 let held = inner.hogged.as_mut().ok_or_else(|| {
                     PlayFailure::State("pausado sem device; recarregue a faixa".to_string())
                 })?;
-                if let Some(playback) = inner.playback.as_ref() {
-                    playback.end_pause();
-                }
                 held.resume().map_err(PlayFailure::Device)
             }
             // O Play é o pedido explícito de voltar ao rate da faixa, na mesma posição. Se o
@@ -223,7 +256,7 @@ impl Engine {
             Some(Problem::RateChanged | Problem::FormatChanged) => {
                 let from = self.position_frames(inner);
                 inner.start_frame = from;
-                let started = self.start_common(inner, true, from);
+                let started = self.start_common(inner, from);
                 if started.is_err() {
                     self.drop_shared_device(inner);
                 }
@@ -233,7 +266,7 @@ impl Engine {
             Some(Problem::Disconnected | Problem::HogLost { .. }) => {
                 self.drop_shared_device(inner);
                 let from = inner.start_frame;
-                self.start_common(inner, true, from)
+                self.start_common(inner, from)
             }
         }
     }

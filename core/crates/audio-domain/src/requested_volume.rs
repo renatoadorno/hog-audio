@@ -408,6 +408,7 @@ mod tests {
             ),
             (Some(0.45), Some(0.1), None, true, false, "slider abaixo"),
             (Some(0.1), Some(0.45), None, true, true, "device abaixo"),
+            (Some(0.45), Some(0.45), None, true, false, "os dois iguais"),
         ] {
             assert_eq!(may_adopt(live, shown, problem, suspect), expected, "{case}");
         }

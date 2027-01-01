@@ -9,6 +9,7 @@
 mod acquisition;
 mod assumed;
 mod callback;
+mod cli;
 mod commands;
 mod device;
 mod devices;
@@ -18,6 +19,7 @@ mod incomplete;
 mod isolation;
 mod mac;
 mod negotiation;
+mod properties;
 mod replaced;
 mod resolutions;
 mod track;

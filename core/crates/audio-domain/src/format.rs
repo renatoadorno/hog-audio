@@ -719,6 +719,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_faixa_sem_perda_tem_bits_e_a_com_perda_tem_kbps() {
+        let lossless = file(44_100.0, 24, 2);
+        assert_eq!(lossless.bit_depth(), Some(24));
+        assert_eq!(lossless.bitrate_kbps(), None);
+
+        for bitrate_kbps in [Some(256), None] {
+            let lossy = FileFormat {
+                resolution: Resolution::Lossy { bitrate_kbps },
+                ..lossless
+            };
+            assert_eq!(lossy.bit_depth(), None);
+            assert_eq!(lossy.bitrate_kbps(), bitrate_kbps);
+        }
+    }
+
+    #[test]
+    fn meio_hertz_de_diferenca_ja_e_outro_rate() {
+        assert!(!same_rate(44_100.0, 44_100.5));
+        assert!(same_rate(44_100.0, 44_100.25));
+    }
+
     fn lossy(rate: f64) -> FileFormat {
         FileFormat {
             sample_rate: rate,

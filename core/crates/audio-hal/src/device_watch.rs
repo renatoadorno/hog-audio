@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use coreaudio_sys::*;
 
 use crate::ffi::{
-    add_property_listener, get_property, get_string_property, has_property, os_status_text,
+    TextProperty, add_property_listener, get_property, get_text, has_property, os_status_text,
     property_address,
 };
 
@@ -285,14 +285,7 @@ fn registry() -> &'static Mutex<HashMap<RegistryKey, Registration>> {
 /// O mutex do registro fica seguro durante as chamadas ao HAL: o callback nunca o toma, então
 /// não há como uma notificação esperar por ele.
 pub fn watch(device: AudioObjectID, stream: AudioObjectID) -> Result<Arc<WatchState>, String> {
-    let uid = get_string_property(
-        device,
-        &property_address(
-            kAudioDevicePropertyDeviceUID,
-            kAudioObjectPropertyScopeGlobal,
-        ),
-    )
-    .map_err(|status| {
+    let uid = get_text(device, TextProperty::Uid).map_err(|status| {
         format!(
             "não consegui ler o UID do device: {}",
             os_status_text(status)
