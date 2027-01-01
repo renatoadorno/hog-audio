@@ -1,0 +1,86 @@
+import Domain
+import Testing
+
+private let tags = TrackMetadata(
+    title: "Life in Technicolor", artist: "Coldplay",
+    album: "Viva La Vida", artwork: nil
+)
+
+private let probe = TrackProbe(
+    sampleRate: 44100, bitDepth: 24, bitrateKbps: nil, channels: 2, codec: "flac",
+    totalSeconds: 149.6
+)
+
+@Test func seloCompactoUsaBitsBarraKilohertz() {
+    #expect(
+        compactQuality(sampleRate: 44100, bitDepth: 24, bitrateKbps: nil, codec: "flac")
+            == "24/44.1")
+    #expect(
+        compactQuality(sampleRate: 96000, bitDepth: 24, bitrateKbps: nil, codec: "flac") == "24/96")
+    #expect(
+        compactQuality(sampleRate: 192_000, bitDepth: 24, bitrateKbps: nil, codec: "flac")
+            == "24/192")
+    #expect(
+        compactQuality(sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, codec: "flac")
+            == "16/44.1")
+}
+
+@Test func faixaComPerdaMostraCodecEBitrateNoLugarDosBits() {
+    #expect(
+        compactQuality(sampleRate: 48000, bitDepth: nil, bitrateKbps: 339, codec: "aac")
+            == "AAC 339")
+    #expect(
+        qualityDetail(sampleRate: 48000, bitDepth: nil, bitrateKbps: 339, codec: "aac")
+            == "48 kHz · AAC 339 kbps")
+}
+
+@Test func faixaComPerdaSemBitrateMostraSoOCodec() {
+    #expect(
+        compactQuality(sampleRate: 44100, bitDepth: nil, bitrateKbps: nil, codec: "mp3") == "MP3")
+    #expect(
+        qualityDetail(sampleRate: 44100, bitDepth: nil, bitrateKbps: nil, codec: "mp3")
+            == "44.1 kHz · MP3")
+}
+
+@Test func subtituloJuntaArtistaEAlbumSoQuandoExistem() {
+    let ambos = queueEntryInfo(metadata: tags, probe: .probed(probe), thumbnail: nil)
+    #expect(ambos.subtitle == "Coldplay — Viva La Vida")
+
+    let soArtista = queueEntryInfo(
+        metadata: TrackMetadata(title: "X", artist: "Coldplay", album: nil, artwork: nil),
+        probe: .probed(probe), thumbnail: nil
+    )
+    #expect(soArtista.subtitle == "Coldplay")
+
+    let soAlbum = queueEntryInfo(
+        metadata: TrackMetadata(title: "X", artist: nil, album: "Viva La Vida", artwork: nil),
+        probe: .probed(probe), thumbnail: nil
+    )
+    #expect(soAlbum.subtitle == "Viva La Vida")
+
+    let nenhum = queueEntryInfo(
+        metadata: TrackMetadata(title: "X", artist: nil, album: nil, artwork: nil),
+        probe: .probed(probe), thumbnail: nil
+    )
+    #expect(nenhum.subtitle.isEmpty)
+}
+
+@Test func sondagemBemSucedidaPreencheSeloTooltipEDuracao() {
+    let info = queueEntryInfo(metadata: tags, probe: .probed(probe), thumbnail: nil)
+    #expect(info.title == "Life in Technicolor")
+    #expect(info.quality == "24/44.1")
+    #expect(info.qualityDetail == "44.1 kHz · 24 bit · flac")
+    #expect(info.duration == "2:29")
+    #expect(info.problem == nil)
+}
+
+@Test func sondagemQueFalhaViraProblemaSemQualidade() {
+    let info = queueEntryInfo(
+        metadata: tags, probe: .failed("não consegui abrir o arquivo"), thumbnail: nil
+    )
+    #expect(info.problem == "não consegui abrir o arquivo")
+    #expect(info.quality == nil)
+    #expect(info.duration == nil)
+    // Os metadados continuam valendo: a linha ainda diz qual é a faixa.
+    #expect(info.title == "Life in Technicolor")
+}

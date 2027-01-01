@@ -128,7 +128,8 @@ Requirements:
 - macOS 14 or later, tested on a MacBook Air M1;
 - [mise](https://mise.jdx.dev) (`brew install mise`), which runs the project's commands and
   installs the pinned Rust, 1.100.0, and the test and lint tools;
-- the Swift 6.2 toolchain or later, tested with 6.4.4 (Xcode or the Command Line Tools);
+- Xcode with Swift 6.2 or later, tested with 6.4.4 (the Command Line Tools alone cannot build the
+  app);
 - ffmpeg, only for the tests and the proofs (`brew install ffmpeg`).
 
 In the repository folder:
@@ -385,7 +386,8 @@ Two languages, each with one role
 
 ```
 core/      the whole core, in crates: pure rules, HAL, engine, the app's API and the CLI
-apps/      the SwiftUI app (apps/macos), which talks to the core through uniffi
+bindings/  the generated Swift package that brings the core into the app, through uniffi
+apps/      the SwiftUI app (apps/macos)
 tools/     the scripts behind the commands: proofs, test files, bindings, app and install
 assets/    the logo and icon as SVG (brand/) and the reference tuning curve (curves/)
 docs/      ROADMAP, decisions (ADRs) and the approved screen design

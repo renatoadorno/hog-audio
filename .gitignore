@@ -1,8 +1,8 @@
 core/target/
+bindings/swift/.build/
+bindings/swift/generated/
 apps/macos/.build/
 apps/macos/HogAudio.app/
-apps/macos/Sources/HogAudioFFI/
-apps/macos/Sources/HogAudioBindings/
 .cache/
 .DS_Store
 

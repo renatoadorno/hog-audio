@@ -1,0 +1,20 @@
+# Quem diz se o core mudou é o cargo: ele roda sempre, em `//core:build`, e conhece todas as entradas dele. Daqui, a
+# task só olha o resultado, a biblioteca, e o que mais entra na geração: o gerador, com o Cargo.lock, e o script. A
+# comparação é pelo conteúdo (`source_freshness_hash_contents`, no mise.toml da raiz).
+[tasks.build]
+description = "Gera o XCFramework do core e o módulo Swift da API, só quando o core muda"
+depends = ["//core:build"]
+sources = [
+  "../../core/target/release/libhog_audio.a",
+  "../../core/Cargo.lock",
+  "../../core/crates/uniffi-bindgen/**/*",
+  "../../tools/make_bindings.sh",
+]
+outputs = [
+  "generated/HogAudioBindings/hog_audio.swift",
+  "generated/HogAudioFFI.xcframework/Info.plist",
+  "generated/HogAudioFFI.xcframework/macos-arm64/libhog_audio.a",
+  "generated/HogAudioFFI.xcframework/macos-arm64/Headers/hog_audioFFI.h",
+  "generated/HogAudioFFI.xcframework/macos-arm64/Headers/module.modulemap",
+]
+run = "../../tools/make_bindings.sh"

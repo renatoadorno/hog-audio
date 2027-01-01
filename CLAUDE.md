@@ -1,8 +1,8 @@
 # Hog Audio
 
 Player de música para macOS. O core em Rust (`core/`) toca o áudio e segura o device; o app em
-SwiftUI (`apps/macos/`) mostra e comanda. Os dois se falam por uniffi. Cada pasta tem o próprio
-`CLAUDE.md`, com as regras da stack.
+SwiftUI (`apps/macos/`) mostra e comanda. Os dois se falam por uniffi, pelo pacote gerado em
+`bindings/swift/`. O core e o app têm cada um o próprio `CLAUDE.md`, com as regras da stack.
 
 ## Onde ler
 
@@ -35,8 +35,8 @@ SwiftUI (`apps/macos/`) mostra e comanda. Os dois se falam por uniffi. Cada past
 
 ## Comandos
 
-As tasks são do `mise`, em `mise.toml`, `core/mise.toml` e `apps/macos/mise.toml`. `mise tasks --all`
-lista todas.
+As tasks são do `mise`, em `mise.toml`, `core/mise.toml`, `bindings/swift/mise.toml` e
+`apps/macos/mise.toml`. `mise tasks --all` lista todas.
 
 - `mise run setup`: instala os hooks do git, de `lefthook.yml`. Rode uma vez num clone novo. Se um hook
   recusar, corrija a causa em vez de usar `--no-verify`.

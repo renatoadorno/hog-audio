@@ -1,42 +1,38 @@
 // swift-tools-version:6.2
 import PackageDescription
 
-// Caminho relativo ao diretório do pacote: verificado que o SPM resolve corretamente.
-let rustLib = "../../core/target/release"
+let bindings = Target.Dependency.product(name: "HogAudioBindings", package: "HogAudioBindings")
 
-let linkRust: [LinkerSetting] = [
-    .unsafeFlags(["-L\(rustLib)", "-lhog_audio"]),
-    .linkedFramework("CoreAudio"),
-    .linkedFramework("AudioToolbox"),
-    .linkedFramework("CoreFoundation"),
-]
-
+// Um alvo por camada. A Infra e a tela só se conhecem pelo Domain, e quem as liga é a casca.
 let package = Package(
     name: "HogAudio",
     platforms: [.macOS(.v14)],
+    dependencies: [
+        .package(name: "HogAudioBindings", path: "../../bindings/swift")
+    ],
     targets: [
-        .target(name: "HogAudioFFI"),
-        .target(name: "HogAudioBindings", dependencies: ["HogAudioFFI"]),
-        .target(name: "HogAudioKit", dependencies: ["HogAudioBindings"]),
-        .executableTarget(
-            name: "HogAudio",
-            dependencies: ["HogAudioKit"],
-            linkerSettings: linkRust
-        ),
-        .testTarget(
-            name: "HogAudioKitTests",
-            dependencies: ["HogAudioKit"],
-            linkerSettings: linkRust
-        ),
+        .target(name: "Domain"),
+        .target(name: "Infra", dependencies: ["Domain", bindings]),
+        .target(name: "DesignSystem"),
+        .target(name: "Features", dependencies: ["Domain", "DesignSystem"]),
+        .executableTarget(name: "HogAudio", dependencies: ["Domain", "Infra", "Features"]),
+        .testTarget(name: "DomainTests", dependencies: ["Domain"]),
+        .testTarget(name: "InfraTests", dependencies: ["Domain", "Infra", bindings]),
+        .testTarget(name: "FeaturesTests", dependencies: ["Domain", "Features"]),
+        .testTarget(name: "HogAudioTests"),
     ]
 )
 
-// As travas valem para todo alvo, menos os que o uniffi gera e que não as seguem.
-let generated = ["HogAudioFFI", "HogAudioBindings"]
-for target in package.targets where !generated.contains(target.name) {
+// Na interface tudo é da main actor, salvo o que diz `nonisolated`. O Domain e a Infra rodam onde os chamam.
+let interface = ["DesignSystem", "Features", "HogAudio", "FeaturesTests"]
+
+for target in package.targets {
     target.swiftSettings = [
         .swiftLanguageMode(.v6),
         .strictMemorySafety(),
         .treatAllWarnings(as: .error),
+        .enableUpcomingFeature("InternalImportsByDefault"),
+        .enableUpcomingFeature("MemberImportVisibility"),
+        .defaultIsolation(interface.contains(target.name) ? MainActor.self : nil),
     ]
 }

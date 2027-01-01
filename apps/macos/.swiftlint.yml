@@ -2,12 +2,11 @@ included:
   - Package.swift
   - Sources
   - Tests
+  # Só o manifesto: o resto do pacote é gerado pelo uniffi.
+  - ../../bindings/swift/Package.swift
 
 excluded:
   - .build
-  # Gerados pelo uniffi.
-  - Sources/HogAudioBindings
-  - Sources/HogAudioFFI
 
 opt_in_rules:
   - empty_count
@@ -70,8 +69,51 @@ nesting:
   type_level: 2
   function_level: 3
 
-# O `excluded` casa com o caminho absoluto, por isso leva a pasta do app.
+# O `included` e o `excluded` casam com o caminho absoluto, por isso levam a pasta do app.
 custom_rules:
+  # As camadas. O compilador só barra o import de um alvo não declarado no Package.swift enquanto esse alvo
+  # não foi compilado: depois, o import passa com um aviso.
+  bindings_only_in_infra:
+    name: "Só a Infra importa os bindings"
+    regex: '^[^/\n]*\bimport\s+(?:\w+\s+)?HogAudio(?:Bindings|FFI)\b'
+    excluded: '/apps/macos/(Sources/Infra|Tests/InfraTests)/'
+    message: "Use os tipos do Domain; quem fala com o core é o CorePlayer, na Infra."
+    severity: error
+
+  domain_imports:
+    name: "O Domain não conhece as outras camadas"
+    regex: '^[^/\n]*\bimport\s+(?:\w+\s+)?(?:Infra|DesignSystem|Features|SwiftUI|AppKit)\b'
+    included: '/apps/macos/(Sources/Domain|Tests/DomainTests)/'
+    message: "O Domain não importa outra camada nem a interface."
+    severity: error
+
+  infra_imports:
+    name: "A Infra não conhece a interface"
+    regex: '^[^/\n]*\bimport\s+(?:\w+\s+)?(?:DesignSystem|Features|SwiftUI)\b'
+    included: '/apps/macos/(Sources/Infra|Tests/InfraTests)/'
+    message: "A Infra só importa o Domain e os bindings."
+    severity: error
+
+  design_system_imports:
+    name: "O DesignSystem não conhece o app"
+    regex: '^[^/\n]*\bimport\s+(?:\w+\s+)?(?:Domain|Infra|Features)\b'
+    included: '/apps/macos/Sources/DesignSystem/'
+    message: "O componente visual recebe valores prontos, e não tipos do app."
+    severity: error
+
+  features_imports:
+    name: "A tela não conhece a Infra"
+    regex: '^[^/\n]*\bimport\s+(?:\w+\s+)?Infra\b'
+    included: '/apps/macos/(Sources/Features|Tests/FeaturesTests)/'
+    message: "Receba a leitura ou o player pelo init; quem liga as peças é a casca."
+    severity: error
+
+  exception_needs_reason:
+    name: "Exceção do SwiftLint leva o motivo"
+    regex: 'swiftlint:disable(?![^\n]* - \S)'
+    message: "Escreva o motivo na mesma linha, depois da regra: `disable:next force_try - o motivo`."
+    severity: error
+
   no_print:
     name: "Sem print em produção"
     regex: '\bprint\s*\('
