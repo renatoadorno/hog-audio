@@ -1,0 +1,21 @@
+[package]
+name = "audio-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hog-audio"
+path = "src/main.rs"
+
+[dependencies]
+audio-domain = { path = "../audio-domain" }
+audio-engine = { path = "../audio-engine" }
+audio-hal = { path = "../audio-hal" }
+
+[dev-dependencies]
+audio-simulated-device = { path = "../audio-simulated-device" }
+
+[lints]
+workspace = true

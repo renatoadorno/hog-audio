@@ -29,7 +29,7 @@ pre-commit:
             glob: "**/*.toml"
             run: mise exec -- taplo fmt --check {staged_files}
 
-          # O cargo confere a crate inteira, como está no disco: um arquivo esquecido fora do commit
+          # O cargo confere o workspace inteiro, como está no disco: um arquivo esquecido fora do commit
           # passa, e um quebrado fora dele recusa.
           - name: rust
             glob: "core/**/*.{rs,toml,lock}"

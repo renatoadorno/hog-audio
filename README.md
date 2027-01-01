@@ -320,9 +320,10 @@ mise run verify-shared core/testdata/t96_24.flac
 Their limit: all of them run in `--dump` mode, which goes through the decoder, the ring buffer and
 frame alignment, but does not run the real-time callback. `mise run check` covers it, without taking
 the audio device:
-- **`core/src/playback.rs`** calls `io_proc` directly, with a synthetic `AudioBufferList`.
-- **`core/tests/simulated_device/`** plays whole tracks on a simulated device and checks every byte
-  that leaves the callback, with pause, volume, mode switches and track changes along the way.
+- **`core/crates/audio-hal/src/playback.rs`** calls `io_proc` directly, with a synthetic
+  `AudioBufferList`.
+- **`core/crates/audio-simulated-device/`** plays whole tracks on a simulated device and checks every
+  byte that leaves the callback, with pause, volume, mode switches and track changes along the way.
 
 None of them reaches what macOS does with the samples after the callback. That is why the screen does not
 promise bit-perfect because of them, but by the rule in [When it is bit-perfect](#when-it-is-bit-perfect).
@@ -383,7 +384,7 @@ Two languages, each with one role
 ([ADR 0002](docs/adr/0002-consolidar-o-core-em-rust.md), in Portuguese):
 
 ```
-core/      the whole core: HAL, format, ring buffer, IOProc, decoding and the CLI
+core/      the whole core, in crates: pure rules, HAL, engine, the app's API and the CLI
 apps/      the SwiftUI app (apps/macos), which talks to the core through uniffi
 tools/     the scripts behind the commands: proofs, test files, bindings, app and install
 assets/    the logo and icon as SVG (brand/) and the reference tuning curve (curves/)
@@ -424,7 +425,7 @@ device.
 
 The IOProc runs on a real-time thread: inside it there is only memory copying and atomic
 operations, never allocation, locking or printing. Anyone changing that path should start with
-the comment at the top of `core/src/playback.rs`.
+the comment at the top of `core/crates/audio-hal/src/playback.rs`.
 
 The rules for changing the code are in [CLAUDE.md](CLAUDE.md), and the project's vocabulary is in
 [GLOSSARY.md](GLOSSARY.md). Code comments, docs and commit messages are in Brazilian Portuguese.

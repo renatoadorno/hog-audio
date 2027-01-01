@@ -1,0 +1,16 @@
+[package]
+name = "audio-simulated-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+audio-domain = { path = "../audio-domain" }
+audio-engine = { path = "../audio-engine" }
+audio-ffi = { path = "../audio-ffi" }
+audio-hal = { path = "../audio-hal" }
+coreaudio-sys = "0.2.18"
+
+[lints]
+workspace = true

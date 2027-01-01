@@ -14,7 +14,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 mkdir -p "$FFI_DIR/include" "$BIND_DIR"
 cd "$ROOT/core"
-cargo run -q --release --bin uniffi-bindgen -- \
+cargo run -q --release -p uniffi-bindgen -- \
   generate --library target/release/libhog_audio.a \
   --language swift --out-dir "$tmp"
 

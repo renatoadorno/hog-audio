@@ -77,6 +77,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-cli"
+version = "0.1.0"
+dependencies = [
+ "audio-domain",
+ "audio-engine",
+ "audio-hal",
+ "audio-simulated-device",
+]
+
+[[package]]
+name = "audio-domain"
+version = "0.1.0"
+
+[[package]]
+name = "audio-engine"
+version = "0.1.0"
+dependencies = [
+ "audio-domain",
+ "audio-hal",
+]
+
+[[package]]
+name = "audio-ffi"
+version = "0.1.0"
+dependencies = [
+ "audio-domain",
+ "audio-engine",
+ "audio-hal",
+ "audio-simulated-device",
+ "uniffi",
+]
+
+[[package]]
+name = "audio-hal"
+version = "0.1.0"
+dependencies = [
+ "audio-domain",
+ "coreaudio-sys",
+]
+
+[[package]]
+name = "audio-simulated-device"
+version = "0.1.0"
+dependencies = [
+ "audio-domain",
+ "audio-engine",
+ "audio-ffi",
+ "audio-hal",
+ "coreaudio-sys",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -304,14 +356,6 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "hog-audio"
-version = "0.1.0"
-dependencies = [
- "coreaudio-sys",
- "uniffi",
-]
 
 [[package]]
 name = "indexmap"
@@ -715,6 +759,13 @@ dependencies = [
  "uniffi_core",
  "uniffi_macros",
  "uniffi_pipeline",
+]
+
+[[package]]
+name = "uniffi-bindgen"
+version = "0.1.0"
+dependencies = [
+ "uniffi",
 ]
 
 [[package]]

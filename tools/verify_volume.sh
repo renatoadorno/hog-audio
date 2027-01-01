@@ -3,8 +3,8 @@
 #
 # O player pede o volume ao device e nunca o aplica nas amostras que o dump grava. O modo dump toma o
 # device e ajusta o volume de verdade, mas não registra o AudioDeviceIOProc: um ganho aplicado dentro do
-# callback passaria despercebido aqui, e quem o reprova é core/tests/simulated_device/. O que o macOS faz
-# depois do callback, como multiplicar as amostras pelo volume do fone, nenhuma prova alcança (ADR 0008).
+# callback passaria despercebido aqui, e quem o reprova é core/crates/audio-simulated-device/. O que o macOS
+# faz depois do callback, como multiplicar as amostras pelo volume do fone, nenhuma prova alcança (ADR 0008).
 set -euo pipefail
 
 [[ $# -eq 1 ]] || { echo "uso: $0 <arquivo>" >&2; exit 2; }

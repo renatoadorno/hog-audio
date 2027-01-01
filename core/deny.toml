@@ -23,6 +23,13 @@ unused-allowed-license = "allow"
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+# O `audio-simulated-device` precisa dele para definir o HAL falso, e só os testes o usam.
+deny = [
+  { crate = "coreaudio-sys", wrappers = [
+    "audio-hal",
+    "audio-simulated-device",
+  ], reason = "no player, só o audio-hal fala com o Core Audio" },
+]
 
 [sources]
 unknown-registry = "deny"

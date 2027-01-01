@@ -3,8 +3,8 @@
 ## Build
 
 - `Sources/HogAudioBindings` e `Sources/HogAudioFFI` são gerados pela task
-  `mise run //apps/macos:bindings` e ficam fora do git. Para mudar a API, edite `core/src/api.rs` e
-  gere de novo.
+  `mise run //apps/macos:bindings` e ficam fora do git. Para mudar a API, edite
+  `core/crates/audio-ffi/src/api.rs` e gere de novo.
 - Use `mise run //apps/macos:test` no lugar de `swift test`: ela recompila o core e as bindings antes.
   Sem elas, o pacote não compila; velhas, ele testa a API anterior.
 

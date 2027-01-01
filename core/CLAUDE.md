@@ -2,14 +2,22 @@
 
 ## Onde a mudança entra
 
-- **Regra nova:** nos módulos puros (`format`, `bit_perfect`, `volume`, `requested_volume`, `transitions`,
-  `queue`, `recovery` e `tuning/`, que não tocam no hardware), com teste ao lado.
-- **Texto com "bit-perfect" para o ouvinte:** só em `bit_perfect` (ADR 0008). Um teste reprova a palavra
-  noutro módulo.
-- **Efeito no hardware, em arquivo ou em thread:** em `device`, `source` e `engine`, que só aplicam a
-  regra.
-- **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`.
-- **O que o Swift enxerga:** em `api`. A CLI (`main`) usa o `Engine` direto, sem passar por ela.
+O core é um workspace, com um crate por pasta em `crates/`. As dependências vão num sentido só: `audio-cli` e
+`audio-ffi` → `audio-engine` → `audio-hal` → `audio-domain`. Um crate pode usar qualquer um abaixo dele.
+
+- **Regra nova:** no `audio-domain`, com teste ao lado. Ele não toca no hardware e não conhece o Core Audio nem o
+  uniffi.
+- **Texto com "bit-perfect" para o ouvinte:** só em `audio-domain/src/bit_perfect.rs` (ADR 0008). Um teste reprova
+  a palavra noutro módulo de qualquer crate.
+- **O que o Swift enxerga:** no `audio-ffi`, em `api`. O enum do domínio é descrito de novo em `remote`, que o exporta
+  pelo uniffi, e a documentação dali é a que o Swift recebe.
+- **A CLI:** no `audio-cli`, que usa o `Engine` direto, sem passar pela API.
+- **Efeito no hardware ou em arquivo:** em `device` e `source`, no `audio-hal`, que só aplicam a regra.
+- **Comando do player, fila e thread:** no `audio-engine`, que proíbe `unsafe`. O que pede `unsafe` vira função segura
+  no `audio-hal`, com a garantia no tipo e não num comentário.
+- **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`. O tipo ou a constante do Core Audio que outro crate
+  do player usa sai da lista que o `ffi` reexporta, e não do `coreaudio-sys`, que o `deny.toml` recusa fora do
+  `audio-hal` e do `audio-simulated-device`.
 
 O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão do usuário.
 
@@ -46,6 +54,8 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 - **Exceção só com `#[expect(lint, reason = "...")]`,** com o motivo daquele caso. O `#[allow]` reprova.
 - **Todo `unsafe` leva um `// SAFETY:`** que diz o que torna cada ponteiro válido e quem o mantém vivo.
   Afirme só o que o código garante.
+- **Todo executável de teste em `tests/` começa com `#![cfg(test)]`.** Sem isso, num crate de `crates/`, o clippy
+  cobra dos helpers dele as regras de produção.
 - **Conversão numérica no caminho do áudio não vira `try_from`,** que acrescenta desvio ou panic. Use
   `#[expect]` e diga por que o valor cabe.
 - **Mexeu no `Cargo.lock`:** rode `mise run //core:deny`. Ele baixa a base de vulnerabilidades do RustSec e
@@ -57,10 +67,11 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
   de teste direto em `playback.rs`, com um `AudioBufferList` sintético.
 - **Mexeu no `ring.rs`, no `playback.rs` ou no `status.rs`:** rode `mise run //core:miri`. Ele acusa a barreira que
   falta e o ponteiro inválido; no Apple Silicon, os testes comuns passam assim, ou só reprovam às vezes.
-- **`tests/simulated_device/` toca faixas inteiras sem tomar o device.** Mudança na partida, na soltura,
+- **O `audio-simulated-device` toca faixas inteiras sem tomar o device.** Mudança na partida, na soltura,
   num comando ou no fim da faixa ganha teste ali.
-- **Função nova do HAL no core reprova todos esses testes** até ser definida em `simulated_device/hal.rs`.
-  É a trava que os impede de tocar no device de verdade: não a afrouxe.
+- **Função nova do HAL no core reprova todos esses testes** até ser definida no `hal.rs` dele. É a trava que
+  os impede de tocar no device de verdade: não a afrouxe. O outro lado dela são os `system_core_audio.rs` da CLI e
+  do `audio-ffi`, que pedem a função nova em `HAL_FUNCTIONS`: o player só usa o HAL do sistema.
 - **O `coreaudiod` pode ficar lento,** e o teste do arrasto do slider passa do limite de 15 ms por
   pedido. Medido em 27/12/2026: 17,4 e 14,2 ms com o serviço no ar havia 5 dias, 4 ms depois de
   reiniciado; o que o deixou lento não foi isolado. Se o teste falhar, peça ao usuário para rodar
