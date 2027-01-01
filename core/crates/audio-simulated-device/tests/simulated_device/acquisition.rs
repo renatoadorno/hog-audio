@@ -119,6 +119,28 @@ fn engine_que_cai_tocando_tambem_devolve_o_device() {
     }
 }
 
+/// Na carga o device já estava no rate da faixa. Quem se fia nisso não troca o rate, e o Play é recusado até a faixa
+/// ser carregada de novo.
+#[test]
+fn o_rate_trocado_entre_a_carga_e_o_play_nao_impede_a_partida() {
+    for mode in [OutputMode::Exclusive, OutputMode::Shared] {
+        let track = Track::noise(Spec::stereo24(44_100, 2));
+        let rig = Rig::with(Device::headphones());
+        rig.engine
+            .set_output_mode(mode)
+            .expect("parado, a troca só escolhe");
+        rig.engine.load(track.path()).expect("deveria carregar");
+        hal::change_rate_by_other_app(48_000.0);
+
+        rig.engine.play().expect("deveria tocar");
+        rig.listen_to_end();
+        rig.engine.shutdown().expect("deveria soltar o device");
+
+        assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
+        assert_eq!(hal::settings().rate, 48_000.0, "{mode:?}: o rate de antes");
+    }
+}
+
 /// O HAL responde `noErr` antes de o hardware mudar. Quem não espera configura o formato sobre o rate
 /// velho, ou lê o formato velho e entrega ruído.
 #[test]
@@ -136,6 +158,19 @@ fn a_partida_espera_o_device_assumir_o_rate_e_o_formato() {
 
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Int24));
     assert_eq!(hal::settings(), before);
+}
+
+/// Conferido antes da hora, o volume seria o do cache do HAL, e a faixa sairia nos 90% de antes do player.
+#[test]
+fn a_conferencia_do_volume_espera_o_cache_do_hal() {
+    let device = Device::headphones()
+        .with_volume(Some(LOUD))
+        .with_faults(&[Fault::FirstVolumeOnlyCached]);
+    let rig = Rig::with(device);
+
+    rig.play(&Track::noise(Spec::stereo24(44_100, 1)));
+
+    assert_eq!(hal::settings().volume, Some(0.5));
 }
 
 /// O HAL descarta em silêncio a primeira mudança de volume depois de reconfigurar o formato. Nada

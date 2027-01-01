@@ -143,6 +143,11 @@ pub(crate) fn when_hog_is_released(action: impl FnOnce() + Send + 'static) {
     after(Write::ReleaseHog, action);
 }
 
+/// Corre `action` quando o player ligar o device, antes do primeiro bloco.
+pub(crate) fn when_device_starts(action: impl FnOnce() + Send + 'static) {
+    after(Write::Start, action);
+}
+
 /// Corre `action` quando o player destruir o callback, o último passo da soltura antes de devolver o device.
 pub(crate) fn when_callback_is_destroyed(action: impl FnOnce() + Send + 'static) {
     after(Write::DestroyCallback, action);
@@ -311,6 +316,20 @@ pub(crate) fn give_back_by_other_app() {
 /// Outro app escolhe o rate, e o device o assume na hora.
 pub(crate) fn change_rate_by_other_app(rate: f64) {
     adjust_by_hand(Settings { rate, ..settings() });
+}
+
+/// O mesmo, e o HAL avisa.
+pub(crate) fn announce_rate_by_other_app(rate: f64) {
+    let settings = Settings { rate, ..settings() };
+    turn(&[kAudioDevicePropertyNominalSampleRate], |device| {
+        device.adjust_by_hand(settings);
+    });
+}
+
+/// O ouvinte liga outra saída, que vira a padrão, e o HAL avisa.
+pub(crate) fn plug_in(device: Device) {
+    switch_output_to(device);
+    notify_default_output();
 }
 
 /// O usuário deixa o device dele assim, na Configuração de Áudio e MIDI.
@@ -627,6 +646,7 @@ unsafe fn selector_at(
     object: AudioObjectID,
     address: *const AudioObjectPropertyAddress,
 ) -> Result<u32, OSStatus> {
+    const RIGHT: u32 = 2;
     // SAFETY: é o contrato desta função.
     let AudioObjectPropertyAddress {
         mSelector: selector,
@@ -638,7 +658,9 @@ unsafe fn selector_at(
     let is_mute = selector == kAudioDevicePropertyMute;
     let only_per_channel = is_volume && has_fault(object, Fault::VolumePerChannel)
         || is_mute && has_fault(object, Fault::MutePerChannel);
-    let also_per_channel = is_volume && has_fault(object, Fault::VolumeAlsoPerChannel);
+    let also_per_channel = is_volume
+        && (has_fault(object, Fault::VolumeAlsoPerChannel)
+            || element == RIGHT && has_fault(object, Fault::VolumeAlsoOnTheRight));
     let known = if element == kAudioObjectPropertyElementMain {
         !only_per_channel
     } else {

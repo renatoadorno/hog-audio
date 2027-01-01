@@ -217,6 +217,19 @@ fn volume_pedido_que_o_device_nao_cumpre_impede_a_partida() {
     }
 }
 
+/// Pedidos 87%, este device vai a 90%: a faixa sairia mais alta do que se pediu.
+#[test]
+fn volume_pedido_que_o_device_so_cumpre_acima_impede_a_partida() {
+    for mode in BOTH_MODES {
+        let device = device_for(mode).with_faults(&[Fault::CoarseVolume]);
+        let ask = |engine: &Engine| {
+            let volume = request(0.87, VolumeUnit::Percent);
+            engine.set_requested_volume(Some(volume), 1.0);
+        };
+        start_fails(mode, device, ask, "o device não assumiu o volume pedido");
+    }
+}
+
 #[test]
 fn volume_que_o_device_nao_tem_como_receber_impede_a_partida() {
     for mode in BOTH_MODES {
@@ -438,6 +451,25 @@ fn no_compartilhado_a_volta_devida_so_e_paga_depois_da_faixa_seguinte() {
         assert_eq!(rig.engine.shutdown(), Ok(()), "{case}");
         assert_eq!(hal::settings().rate, given_back, "{case}");
     }
+}
+
+/// O primeiro fone ainda deve a volta, e o segundo, em que a faixa seguinte tocou, a aceita.
+#[test]
+fn no_compartilhado_a_volta_que_deu_certo_nao_esconde_a_que_falhou() {
+    let rig = shared_rig_stuck_in_the_track_rate(&[]);
+    rig.play(&track_96_24());
+    rig.engine.shutdown().expect_err("continua noutro rate");
+    hal::switch_output_to(Device::headphones());
+    let before = hal::settings();
+    rig.play(&track_96_24());
+
+    let error = rig
+        .engine
+        .shutdown()
+        .expect_err("o primeiro continua noutro rate");
+
+    assert!(error.contains(RATE_NOT_GIVEN_BACK), "{error}");
+    assert_eq!(hal::settings(), before, "o segundo voltou");
 }
 
 /// O formato novo é escolha de quem o pôs, e não sobra do player.

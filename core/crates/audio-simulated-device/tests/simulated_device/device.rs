@@ -2,6 +2,7 @@
 
 use std::ffi::CString;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 use coreaudio_sys::*;
 
@@ -221,6 +222,8 @@ pub(crate) enum Fault {
     VolumePerChannel,
     /// Cada canal tem volume, além do que é do device inteiro.
     VolumeAlsoPerChannel,
+    /// Só o lado direito tem volume próprio, além do que é do device inteiro.
+    VolumeAlsoOnTheRight,
     /// Só cada canal tem mudo: o do device inteiro não existe.
     MutePerChannel,
     MuteUnreadable,
@@ -234,6 +237,8 @@ pub(crate) enum Fault {
     VolumeIgnored,
     /// O mesmo, só na primeira escrita: o que o HAL faz logo depois de reconfigurar o formato.
     FirstVolumeIgnored,
+    /// O mesmo, e quem lê logo em seguida ainda vê o valor escrito, que é o que o HAL guarda.
+    FirstVolumeOnlyCached,
     /// `noErr`, e o volume só desce.
     VolumeNeverRises,
     /// O volume anda de 10 em 10%.
@@ -323,6 +328,8 @@ pub(crate) struct Device {
     physical_surprise: Option<Format>,
     /// Com `Fault::CallbackSettlesLate`, o que as leituras do formato do callback ainda devolvem.
     outdated_callback: Option<Outdated>,
+    /// Com `Fault::FirstVolumeOnlyCached`, o volume que o device não assumiu, e quando ele foi escrito.
+    cached_volume: Option<(f32, Instant)>,
     /// Quantas vezes o player leu o formato do callback.
     pub(crate) callback_format_reads: u32,
     faults: Vec<Fault>,
@@ -374,6 +381,7 @@ impl Device {
             surprise: None,
             physical_surprise: None,
             outdated_callback: None,
+            cached_volume: None,
             callback_format_reads: 0,
             faults: Vec::new(),
             other_app: false,
@@ -720,7 +728,7 @@ impl Device {
             .volume
             .filter(|_| !self.has(Fault::VolumeUnreadable) && !self.has(Fault::VolumeGone));
         let level = match selector {
-            kAudioDevicePropertyVolumeScalar => volume,
+            kAudioDevicePropertyVolumeScalar => self.volume_in_cache().or(volume),
             kAudioDevicePropertyVolumeDecibels if self.has(Fault::DecibelsUnreadable) => None,
             kAudioDevicePropertyVolumeDecibels => {
                 let full = if self.has(Fault::GainAtFull) {
@@ -740,6 +748,13 @@ impl Device {
         };
         let level = level.ok_or(UNKNOWN_PROPERTY)?;
         Ok(level.to_ne_bytes().to_vec())
+    }
+
+    /// Menos que os 30 ms que o player espera antes de conferir.
+    fn volume_in_cache(&self) -> Option<f32> {
+        const CACHED_FOR: Duration = Duration::from_millis(28);
+        let (volume, written_at) = self.cached_volume?;
+        (written_at.elapsed() < CACHED_FOR).then_some(volume)
     }
 
     fn hog_owner(&self) -> pid_t {
@@ -888,6 +903,11 @@ impl Device {
         if self.has(Fault::GoneOnVolume) {
             self.alive = false;
             return Err(BAD_OBJECT);
+        }
+        if self.has(Fault::FirstVolumeOnlyCached) {
+            self.recover_from(Fault::FirstVolumeOnlyCached);
+            self.cached_volume = Some((scalar, Instant::now()));
+            return Ok(());
         }
         if self.has(Fault::FirstVolumeIgnored) {
             self.faults

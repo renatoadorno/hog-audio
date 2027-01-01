@@ -1277,6 +1277,21 @@ fn no_device_de_passo_grosso_a_tela_mostra_onde_o_volume_ficou() {
     }
 }
 
+/// O teto de 56% leva este device a 60%. Sem os avisos dele, a tela ficaria na faixa inteira com o que a partida leu.
+#[test]
+fn no_device_de_passo_grosso_a_tela_mostra_onde_o_teto_o_deixou() {
+    let device = Device::headphones()
+        .with_volume(Some(0.9))
+        .with_faults(&[Fault::CoarseVolume, Fault::ListenersRefused]);
+    let rig = Rig::with(device);
+    rig.engine.set_requested_volume(None, 0.56);
+
+    rig.play(&track_44_16());
+
+    assert_eq!(hal::settings().volume, Some(0.6));
+    assert_eq!(rig.engine.status().volume(), Some(0.6));
+}
+
 #[test]
 fn o_volume_que_o_device_recusou_nao_vira_o_pedido_da_proxima_faixa() {
     let track = track_44_16();

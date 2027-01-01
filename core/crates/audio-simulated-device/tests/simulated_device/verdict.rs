@@ -238,6 +238,7 @@ fn o_volume_que_o_player_nao_ve_ou_nao_acompanha_nao_se_afirma() {
         (&[][..], None, BitPerfect),
         (&[Fault::VolumePerChannel][..], Some(1.0), HIDDEN_VOLUME),
         (&[Fault::VolumeAlsoPerChannel][..], Some(1.0), HIDDEN_VOLUME),
+        (&[Fault::VolumeAlsoOnTheRight][..], Some(1.0), HIDDEN_VOLUME),
         (&[Fault::MuteUnreadable][..], Some(1.0), HIDDEN_VOLUME),
         (&[Fault::VolumeUnreadable][..], Some(1.0), HIDDEN_VOLUME),
         (&[Fault::ListenersRefused][..], Some(1.0), HIDDEN_VOLUME),
