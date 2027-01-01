@@ -208,6 +208,7 @@ impl Engine {
     pub(super) fn resume_shared(&self, inner: &mut EngineInner) -> Result<(), PlayFailure> {
         match self.live_problem(inner) {
             None => {
+                self.deliver_volume(inner).map_err(PlayFailure::Device)?;
                 inner.rate_changed_outside = false;
                 let held = inner.hogged.as_mut().ok_or_else(|| {
                     PlayFailure::State("pausado sem device; recarregue a faixa".to_string())
@@ -642,6 +643,7 @@ mod tests {
             physical_formats: Vec::new(),
             nominal_rate: 44_100.0,
             volume: 0.9,
+            volume_adjustable: true,
             current_family: None,
         }
     }

@@ -1,6 +1,7 @@
 //! As faixas dos testes. O teste sorteia as amostras, grava o WAV à mão e sabe, sem decodificar nada,
 //! os bytes que o device tem de receber.
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -88,11 +89,14 @@ impl Track {
     }
 
     /// Em float32, com o que um inteiro não guarda: picos acima de 0 dB, o zero negativo e valores menores que
-    /// o último bit de 24. O ruído vai até o dobro do fundo de escala.
+    /// o último bit de 24. Também o que não é número: consertar um arquivo ruim não é papel do player. O ruído
+    /// vai até o dobro do fundo de escala.
     pub(crate) fn float_noise(spec: Spec) -> Self {
         assert_eq!(spec.bits, 32, "o float daqui é de 32 bits");
         let count = spec.frames as usize * usize::from(spec.channels);
         let mut samples = vec![1.0, -1.0, 1.5, -8.0, -0.0, 1e-9, f32::MIN_POSITIVE, 1e-40];
+        samples.extend([f32::INFINITY, f32::NEG_INFINITY]);
+        samples.extend([0x7FC0_0000, 0xFFC0_1234, 0x7FA0_0001].map(f32::from_bits));
         let mut state = next_number() | 1;
         while samples.len() < count {
             state ^= state << 13;
@@ -179,7 +183,14 @@ impl Track {
         )]
         let at = (bytes.len() as f64 * part) as usize;
         damage(&mut bytes, at);
-        std::fs::write(&self.path, bytes).expect("gravar a faixa danificada");
+        // Sem esvaziar o arquivo antes, como faria o `fs::write`: a produtora pode estar lendo dele.
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&self.path)
+            .expect("abrir a faixa para danificar");
+        file.write_all(&bytes).expect("gravar a faixa danificada");
+        file.set_len(bytes.len() as u64)
+            .expect("encurtar a faixa danificada");
     }
 
     /// Zera a duração que o FLAC declara, como faz quem o grava sem saber quando vai acabar.
@@ -192,6 +203,24 @@ impl Track {
             bytes[HIGH_BITS] &= 0xF0;
             bytes[LOW_BYTES].fill(0);
         });
+    }
+
+    /// Os bytes que um device de `channels` canais tem de receber de uma faixa de inteiros: os canais dela na
+    /// mesma ordem, e silêncio nos que sobram.
+    pub(crate) fn in_channels(&self, sample: Sample, channels: u32) -> Vec<u8> {
+        let Samples::Integer(samples) = &self.samples else {
+            panic!("a faixa é de float");
+        };
+        let frame = (sample.bytes() * channels) as usize;
+        let mut out = Vec::with_capacity(self.spec.frames as usize * frame);
+        for values in samples.chunks(usize::from(self.spec.channels)) {
+            let end = out.len() + frame;
+            for &value in values {
+                self.push_sample(&mut out, value, sample);
+            }
+            out.resize(end, 0);
+        }
+        out
     }
 
     /// Os bytes que um device estéreo tem de receber, com cada amostra guardada como `sample`. Mono
@@ -241,6 +270,7 @@ impl Track {
                 out.extend(&value.to_le_bytes()[..3]);
                 out.push(0);
             }
+            Sample::Int20In32 => unreachable!("o player não alimenta um callback de 20 bits"),
         }
     }
 

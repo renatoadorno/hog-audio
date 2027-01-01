@@ -2,8 +2,10 @@
 
 ## Onde a mudança entra
 
-- **Regra nova:** nos módulos puros (`format`, `volume`, `transitions`, `queue`, `recovery` e
-  `tuning/`, que não tocam no hardware), com teste ao lado.
+- **Regra nova:** nos módulos puros (`format`, `bit_perfect`, `volume`, `requested_volume`, `transitions`,
+  `queue`, `recovery` e `tuning/`, que não tocam no hardware), com teste ao lado.
+- **Texto com "bit-perfect" para o ouvinte:** só em `bit_perfect` (ADR 0008). Um teste reprova a palavra
+  noutro módulo.
 - **Efeito no hardware, em arquivo ou em thread:** em `device`, `source` e `engine`, que só aplicam a
   regra.
 - **Propriedade do HAL:** lida e escrita pelos helpers de `ffi`.
@@ -24,6 +26,8 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 
 - **A ordem da aquisição é hog → rate → formato → volume.** O `mise run verify` compara bytes e
   não percebe uma ordem trocada.
+- **No exclusivo, a conferência do device é o último passo antes do callback** (ADR 0008). O que muda o
+  device na partida entra antes dela.
 - **Com o hog tomado, a saída padrão do macOS aponta para outro device.** Use o device já retido; para
   ler a saída padrão depois de soltar, use `settled_default_output`.
 - **`noErr` não prova que a escrita valeu.** O HAL descarta em silêncio a primeira mudança de volume
@@ -51,7 +55,7 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 
 - **Os `mise run verify*` rodam em `--dump`, que não executa o `io_proc`.** Mudança no callback precisa
   de teste direto em `playback.rs`, com um `AudioBufferList` sintético.
-- **Mexeu no `ring.rs` ou no `playback.rs`:** rode `mise run //core:miri`. Ele acusa a barreira que
+- **Mexeu no `ring.rs`, no `playback.rs` ou no `status.rs`:** rode `mise run //core:miri`. Ele acusa a barreira que
   falta e o ponteiro inválido; no Apple Silicon, os testes comuns passam assim, ou só reprovam às vezes.
 - **`tests/simulated_device/` toca faixas inteiras sem tomar o device.** Mudança na partida, na soltura,
   num comando ou no fim da faixa ganha teste ali.

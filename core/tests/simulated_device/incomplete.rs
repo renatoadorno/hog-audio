@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hog_audio::api::AudioPlayer;
+use hog_audio::bit_perfect::{Alteration, Verdict};
 use hog_audio::output_mode::OutputMode;
 use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, CurvePoint};
@@ -48,6 +49,30 @@ fn flac_danificado_avisa_quanto_faltou() {
         );
         assert_eq!(rig.engine.early_end(), Some(problem));
     }
+}
+
+/// Um bloco de silêncio já nega o bit-perfect, e meia música faltando nega também. O FLAC aqui não tem
+/// underrun nenhum: o que saiu saiu certo.
+#[test]
+fn a_faixa_que_acabou_antes_da_hora_nao_foi_bit_perfect() {
+    let whole = Track::noise(Spec::stereo24(44_100, 5));
+    let short = Track::noise(Spec::stereo24(44_100, 80)).stored_as(Container::Flac);
+    short.damage_file(0.5, FLIP_A_BIT);
+    let rig = Rig::with(Device::headphones().with_volume(Some(1.0)));
+    rig.engine.set_requested_volume(None, 1.0);
+    let status = rig.engine.status();
+
+    rig.play(&short);
+    rig.listen_to_end();
+    let ended_early = Verdict::Altered {
+        cause: Alteration::EndedEarly,
+    };
+    assert_eq!(status.verdict(), Some(ended_early));
+
+    rig.play(&whole);
+    assert_eq!(status.verdict(), Some(Verdict::BitPerfect), "é outra faixa");
+    rig.listen_to_end();
+    assert_eq!(status.verdict(), Some(Verdict::BitPerfect));
 }
 
 fn flat_curve() -> Curve {
@@ -167,6 +192,21 @@ fn sem_duracao_declarada_comecar_no_fim_exato_nao_avisa() {
     track.hide_duration();
 
     let rig = play_from(&track, track.spec.frames);
+
+    assert_eq!(rig.engine.status().problem(), None);
+    assert_eq!(rig.engine.early_end(), None);
+}
+
+/// Sem música nenhuma, o começo e o fim são o mesmo lugar: nada faltou. Os 0 frames que ela declara se confundem
+/// com a duração não declarada.
+#[test]
+fn a_faixa_vazia_nao_avisa() {
+    let track = Track::noise(Spec {
+        frames: 0,
+        ..Spec::stereo24(44_100, 0)
+    });
+
+    let rig = play_from(&track, 0);
 
     assert_eq!(rig.engine.status().problem(), None);
     assert_eq!(rig.engine.early_end(), None);
@@ -453,6 +493,27 @@ fn carregar_a_faixa_curta_nao_apaga_a_marca() {
     assert_eq!(marks(&player), [None]);
 }
 
+/// Carregar uma faixa só diz algo sobre ela.
+#[test]
+fn carregar_uma_faixa_so_mexe_na_marca_dela() {
+    let broken = Track::noise(Spec::stereo24(44_100, 2));
+    let fixed = Track::noise(Spec::stereo24(44_100, 2));
+    let whole = fixed.stored_as(Container::Wav);
+    broken.damage_file(0.0, CUT);
+    fixed.damage_file(0.0, CUT);
+    let _mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![broken.path().to_string(), fixed.path().to_string()]);
+    player.select_track(1).expect_err("o arquivo está vazio");
+    let marked = marks(&player);
+    assert!(marked[0].is_some() && marked[1].is_some());
+
+    fixed.overwrite_file_with(&whole);
+    player.select_track(1).expect("deveria carregar");
+
+    assert_eq!(marks(&player), [marked[0].clone(), None]);
+}
+
 /// Já a que não toca volta a servir assim que carrega: a fila não pode pulá-la depois.
 #[test]
 fn carregar_a_faixa_que_nao_tocava_apaga_a_marca() {
@@ -471,6 +532,25 @@ fn carregar_a_faixa_que_nao_tocava_apaga_a_marca() {
     assert_eq!(player.snapshot().state, PlayerState::Loaded);
     assert_eq!(marks(&player), [None]);
     assert_ne!(player.snapshot().queue_version, version, "a tela relê");
+}
+
+/// Sem saída de áudio, a carga nem chega a dizer se a faixa toca.
+#[test]
+fn a_carga_que_o_device_recusa_nao_apaga_a_marca() {
+    let track = Track::noise(Spec::stereo24(44_100, 2));
+    let whole = track.stored_as(Container::Wav);
+    track.damage_file(0.0, CUT);
+    let _mac = SimulatedMac::with(Device::headphones());
+    let player = AudioPlayer::new();
+    player.append_tracks(vec![track.path().to_string()]);
+    let marked = marks(&player);
+    assert!(marked[0].is_some());
+
+    track.overwrite_file_with(&whole);
+    hal::uninstall();
+    player.select_track(0).expect_err("não há saída de áudio");
+
+    assert_eq!(marks(&player), marked);
 }
 
 /// O arquivo sumiu durante a pausa e voltou. A faixa que retomou toca, e a fila não pode pulá-la depois.

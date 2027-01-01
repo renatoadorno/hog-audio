@@ -57,7 +57,8 @@ def main():
     print(f"dump                : {dump_count} amostras (float32)")
 
     if dump == expected:
-        print("resultado           : BIT-PERFECT — o dump é idêntico à referência, byte a byte")
+        # O veredito do som é do player, que acabou de imprimir o dele: aqui só se comparam dois arquivos.
+        print("resultado           : IDÊNTICO — o dump é igual à referência, byte a byte")
         return 0
 
     if dump_count != expected_count:

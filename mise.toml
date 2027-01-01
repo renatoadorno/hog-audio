@@ -65,7 +65,7 @@ usage = 'arg "<file>" help="Arquivo de áudio, como core/testdata/t96_24.flac"'
 run = 'tools/verify_pause.sh "$usage_file"'
 
 [tasks.verify-volume]
-description = "Prova: o volume não altera as amostras"
+description = "Prova: o player não aplica volume nas amostras que entrega"
 depends = ["//core:build"]
 usage = 'arg "<file>" help="Arquivo de áudio, como core/testdata/t96_24.flac"'
 run = 'tools/verify_volume.sh "$usage_file"'

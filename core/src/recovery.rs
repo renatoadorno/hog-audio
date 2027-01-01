@@ -1,5 +1,5 @@
 //! Regras puras de perda do device: o que o HAL diz agora, comparado com o que o device era
-//! no fim da aquisição. Sem hardware, para cobrir cada caso em teste.
+//! no fim da partida. Sem hardware, para cobrir cada caso em teste.
 
 use coreaudio_sys::AudioStreamBasicDescription;
 
@@ -41,8 +41,9 @@ impl PhysicalFormat {
     }
 }
 
-/// O device no fim da aquisição, lido do HAL. O veredito compara com isto, nunca com o
-/// formato pedido: o device pode ter ajustado o pedido, e isso não é problema.
+/// O device no fim da partida, lido do HAL. O veredito compara com isto, nunca com o formato
+/// pedido: o device pode ter ajustado o pedido, e quem recusa o ajuste que altera a faixa é a
+/// conferência da partida (`check_assumed`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Baseline {
     pub pid: i32,
@@ -141,7 +142,7 @@ pub fn describe(problem: Problem, app: Option<&str>) -> String {
             app.unwrap_or("outro processo")
         ),
         Problem::FormatChanged => "o formato do device foi alterado por fora; a reprodução \
-                                   parou para não tocar fora do bit-perfect"
+                                   parou para não alterar a música"
             .to_string(),
         // O veredito do exclusivo não produz este: só o do compartilhado.
         Problem::RateChanged => describe_shared(problem, app),

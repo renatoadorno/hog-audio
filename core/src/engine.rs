@@ -14,16 +14,22 @@ use crate::tuning::design::{DEFAULT_TAPS, design};
 use crate::tuning::process::Processor;
 use crate::tuning::quantize::{OutputFormat, Quantizer};
 
+use crate::bit_perfect::{SoundPath, VolumeLevel, is_full};
 use crate::device::{
-    HoggedDevice, OutputDevice, PendingVolume, live_signals, process_name,
-    query_default_output_device,
+    HoggedDevice, OutputDevice, PendingVolume, Unrestored, has_adjustable_volume,
+    has_level_control, has_level_per_channel, has_mute_control, has_volume_control, live_balance,
+    live_decibels, live_signals, live_volume, process_name, query_default_output_device,
+    without_mixing_flag,
 };
-use crate::device_watch::{WatchState, Watched};
-use crate::format::{self, Decision, SampleRateRange};
+use crate::device_watch::{WatchState, Watched, is_alive};
+use crate::format::{self, Decision, Route, SampleRateRange};
 use crate::output_mode::OutputMode;
 use crate::playback::Playback;
 use crate::queue::TrackFailure;
-use crate::recovery::{LiveSignals, Problem, describe, request_applies, shared_verdict, verdict};
+use crate::recovery::{LiveSignals, Problem, describe, shared_verdict, verdict};
+use crate::requested_volume::{
+    self, RequestedVolume, Target, VolumeAccess, VolumeAnswer, may_adopt,
+};
 use crate::source::{AudioSource, fits_in_track};
 use crate::status::SharedStatus;
 use crate::timings::{Phase, PhaseTimings, TimingLog};
@@ -77,14 +83,15 @@ pub struct VolumeOutcome {
 
 /// Diagnóstico de linha de comando sobre o device consultado e o que foi negociado com ele.
 /// Não é o tipo de fronteira da interface gráfica — `LoadedTrack` é esse; isto é ferramenta
-/// de `--info` e de relatório antes de tocar, e não deveria enxugar `LoadedTrack` para caber.
+/// de `--info` e do relatório da partida, e não deveria enxugar `LoadedTrack` para caber.
 #[derive(Debug)]
 pub struct DeviceReport {
     pub nominal_rate: f64,
     pub supported_rates: Vec<SampleRateRange>,
     pub physical_formats: Vec<AudioStreamBasicDescription>,
     pub volume: f32, // negativo quando o device não expõe volume
-    pub negotiated: String,
+    /// O formato físico escolhido, no rate da faixa.
+    pub negotiated: AudioStreamBasicDescription,
     pub duplicate_mono_to_stereo: bool,
 }
 
@@ -154,7 +161,7 @@ impl DeviceProbe for HalProbe {
     }
 
     fn volume(&self, device: AudioObjectID) -> (Option<f32>, Option<bool>) {
-        crate::device::live_volume(device)
+        live_volume(device)
     }
 
     fn default_output(&self, returning_to: Option<AudioObjectID>) -> Option<OutputDevice> {
@@ -198,12 +205,17 @@ struct EngineInner {
     track: Option<LoadedTrack>,
     client: Option<AudioStreamBasicDescription>,
     hogged: Option<HoggedDevice>,
+    /// Os devices que ficaram noutro formato, para o `shutdown` não dizer que deu certo.
+    unrestored: Vec<Unrestored>,
+    /// Os devices que não disseram o dono na volta e podem ainda ser do player.
+    owner_unknown: Vec<HoggedDevice>,
     playback: Option<Arc<Playback>>,
     producer: Option<JoinHandle<()>>,
     stop_producer: Arc<AtomicBool>,
-    volume: Option<VolumeRequest>,
-    /// O device em que o volume foi pedido. `None` vale para qualquer um (o `--volume`).
-    volume_uid: Option<String>,
+    volume: Option<RequestedVolume>,
+    /// O volume que se ouvia no exclusivo, um por device, quando soltá-lo devolveu um mais alto: era o teto que o
+    /// segurava.
+    held_by_ceiling: Vec<RequestedVolume>,
     tuning: Option<Curve>,
     /// O frame do arquivo em que o próximo Play a partir de Loaded começa, ou o de quem ficou
     /// pausado sem device.
@@ -242,6 +254,76 @@ struct EngineInner {
     follow_pending: bool,
 }
 
+impl EngineInner {
+    fn exclusive_route(&self) -> Route {
+        match self.tuning {
+            Some(_) => Route::ThroughFloat32,
+            None => Route::Direct,
+        }
+    }
+
+    fn device_uid(&self) -> Option<&str> {
+        self.device.as_ref().map(|device| device.uid.as_str())
+    }
+
+    /// O device retido ainda não recebeu o que o slider pediu.
+    fn volume_awaits_device(&self) -> bool {
+        self.volume
+            .as_ref()
+            .is_some_and(|requested| requested.awaits(self.device_uid()))
+    }
+
+    /// Consome o `HoggedDevice` e concatena ao erro original o que a restauração relatar, para que
+    /// um erro entre `acquire()` e a atribuição a `inner.hogged` nunca engula o outro — ver o
+    /// comentário em `start_playback` sobre por que um `?` solto ali é o bug.
+    fn finish_with_error(&mut self, mut hogged: HoggedDevice, error: String) -> String {
+        let restored = give_back(&mut hogged, &mut self.unrestored);
+        self.keep_if_owner_unknown(hogged);
+        match restored {
+            Ok(()) => error,
+            Err(restore_error) => {
+                format!("{error}; além disso, a restauração falhou: {restore_error}")
+            }
+        }
+    }
+
+    fn keep_if_owner_unknown(&mut self, hogged: HoggedDevice) {
+        if hogged.owner_unknown() {
+            self.owner_unknown.push(hogged);
+        }
+    }
+
+    /// Tenta de novo devolver os devices que não disseram o dono. Os que continuam sem dizer ficam para a
+    /// próxima vez.
+    fn return_late_devices(&mut self, late: Vec<HoggedDevice>) -> Result<(), String> {
+        let mut oldest = Ok(());
+        for mut hogged in late {
+            let returned = give_back(&mut hogged, &mut self.unrestored);
+            if oldest.is_ok() {
+                oldest = returned;
+            }
+            self.keep_if_owner_unknown(hogged);
+        }
+        oldest
+    }
+
+    /// O erro da volta que falhou mais cedo, se o device dela continua como ficou. Os que alguém já ajustou
+    /// saem da lista; os outros ficam, porque nem toda resposta do `shutdown` chega à tela.
+    fn still_unrestored(&mut self) -> Result<(), String> {
+        let mut oldest = Ok(());
+        self.unrestored.retain(|device| {
+            let Some(error) = device.pending_error() else {
+                return false;
+            };
+            if oldest.is_ok() {
+                oldest = Err(error.to_string());
+            }
+            true
+        });
+        oldest
+    }
+}
+
 impl Engine {
     pub fn new() -> Self {
         Self::with_probe(Box::new(HalProbe))
@@ -262,11 +344,13 @@ impl Engine {
                 track: None,
                 client: None,
                 hogged: None,
+                unrestored: Vec::new(),
+                owner_unknown: Vec::new(),
                 playback: None,
                 producer: None,
                 stop_producer: Arc::new(AtomicBool::new(false)),
                 volume: None,
-                volume_uid: None,
+                held_by_ceiling: Vec::new(),
                 tuning: None,
                 start_frame: 0,
                 origin_frame: 0,
@@ -368,8 +452,7 @@ impl Engine {
 
     pub fn set_requested_volume(&self, volume: Option<VolumeRequest>, ceiling: f64) {
         let mut inner = self.lock();
-        inner.volume = volume;
-        inner.volume_uid = None;
+        inner.volume = volume.map(RequestedVolume::by_command_line);
         inner.ceiling = ceiling;
     }
 
@@ -378,19 +461,27 @@ impl Engine {
         self.lock().volume_outcome.clone()
     }
 
-    /// Diagnóstico para `--info` e para o relatório impresso antes de tocar: o que o device
-    /// oferece e o que foi negociado com a faixa carregada. `None` antes de qualquer `load`
-    /// bem-sucedido — não há device consultado nem negociação para descrever.
+    /// Diagnóstico para `--info` e para o relatório da partida: o que o device oferece e a última
+    /// negociação, a da carga ou a da partida. `None` antes de qualquer `load` bem-sucedido — não há
+    /// device consultado nem negociação para descrever.
     pub fn device_report(&self) -> Option<DeviceReport> {
         let inner = self.lock();
         let device = inner.device.as_ref()?;
         let decision = inner.decision.as_ref()?;
+        let chosen = usize::try_from(decision.physical_format_index).ok()?;
+        let negotiated = AudioStreamBasicDescription {
+            mSampleRate: decision.sample_rate,
+            ..*device.physical_formats.get(chosen)?
+        };
+        // Lidos agora: a consulta da carga é de antes de a partida mexer no device.
+        let signals = self.probe.signals(device.id, device.stream_id);
+        let (volume, _) = self.probe.volume(device.id);
         Some(DeviceReport {
-            nominal_rate: device.nominal_rate,
+            nominal_rate: signals.nominal_rate.unwrap_or(device.nominal_rate),
             supported_rates: device.caps.rates.clone(),
             physical_formats: device.physical_formats.clone(),
-            volume: device.volume,
-            negotiated: decision.reason.clone(),
+            volume: volume.unwrap_or(-1.0),
+            negotiated,
             duplicate_mono_to_stereo: decision.duplicate_mono_to_stereo,
         })
     }
@@ -423,9 +514,10 @@ impl Engine {
         // Reaproveitar exige confirmar ao vivo que o device continua vivo e nosso: o auto-avanço
         // e a navegação passam por aqui, e nenhum deles pode seguir tocando em outro device por
         // conta própria.
-        let (held_device, mode) = {
+        let (held_device, mode, route) = {
             let mut inner = self.lock();
             let mode = inner.mode;
+            let route = inner.exclusive_route();
             if inner.hogged.is_some() {
                 if let Some(problem) = self.live_problem(&inner) {
                     let message = self.handle_device_loss(&mut inner, problem);
@@ -441,9 +533,16 @@ impl Engine {
                     self.status.set_state(PlayerState::Loaded);
                     return Err(LoadFailure::DeviceLost(message));
                 }
-                (inner.device.clone(), mode)
+                (inner.device.clone(), mode, route)
             } else {
-                (None, mode)
+                // Antes de perguntar a saída padrão: com o hog de um device ainda preso, ela é outra.
+                let late = std::mem::take(&mut inner.owner_unknown);
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "o device que continua sem dizer o dono não pode impedir a carga"
+                )]
+                let _ = inner.return_late_devices(late);
+                (None, mode, route)
             }
         };
 
@@ -454,7 +553,8 @@ impl Engine {
             Some(device) => device,
             None => query_default_output_device().map_err(LoadFailure::Device)?,
         };
-        let decision = negotiate_on(&device, &file_format, mode).map_err(LoadFailure::Track)?;
+        let decision =
+            negotiate_on(&device, &file_format, mode, route).map_err(LoadFailure::Track)?;
 
         let mut inner = self.lock();
         // `teardown` só limpa os campos da faixa carregada; soltar o device é
@@ -494,7 +594,7 @@ impl Engine {
 
     /// A faixa carregada. O arquivo pode ser trocado no disco depois da carga, e o que toca é o que a
     /// partida reabriu.
-    pub(crate) fn loaded_track(&self) -> Option<LoadedTrack> {
+    pub fn loaded_track(&self) -> Option<LoadedTrack> {
         self.lock().track.clone()
     }
 
@@ -677,7 +777,10 @@ impl Engine {
     /// O volume que a próxima aquisição vai aplicar, como escalar.
     #[cfg(test)]
     pub(crate) fn requested_volume_for_test(&self) -> Option<f64> {
-        self.lock().volume.as_ref().map(|request| request.value)
+        self.lock()
+            .volume
+            .as_ref()
+            .map(|requested| requested.request.value)
     }
 
     /// Faz o watchdog acreditar que os frames estão parados há `ago`.
@@ -693,21 +796,42 @@ impl Engine {
     /// a mensagem do problema, ou `None` se não houve problema.
     pub fn recover(&self) -> Option<String> {
         let mut inner = self.lock();
+        let problem = self.check_suspicion(&mut inner);
+        self.return_to_device_volume(&mut inner);
+        // Só agora: antes da resposta do HAL, a tela voltaria a afirmar o que ninguém conferiu.
         self.status.set_device_suspect(false);
+        problem
+    }
+
+    /// O que o slider pediu durante a suspeita não chegou ao device. Se ele continua com o player, a tela volta
+    /// ao volume que ele tem, e o pedido não espera a próxima partida para subir de repente.
+    fn return_to_device_volume(&self, inner: &mut EngineInner) {
+        let Some(device) = inner.hogged.as_ref().map(HoggedDevice::device_id) else {
+            return;
+        };
+        self.adopt_live_volume(inner, device);
+        // Sem o volume dele, nada toma o lugar do pedido, que espera como em toda perda. O que sumiu também diz que
+        // não tem volume.
+        if is_alive(device) && !has_volume_control(device) {
+            self.status.set_volume(-1.0);
+        }
+    }
+
+    fn check_suspicion(&self, inner: &mut EngineInner) -> Option<String> {
         let follow = std::mem::take(&mut inner.follow_pending);
-        if let Some(problem) = self.new_live_problem(&inner) {
-            return self.answer_live_problem(&mut inner, problem);
+        if let Some(problem) = self.new_live_problem(inner) {
+            return self.answer_live_problem(inner, problem);
         }
         if !follow {
             return None;
         }
-        let target = self.default_output_to_follow(&inner)?;
+        let target = self.default_output_to_follow(inner)?;
         // O device que sumiu vence a saída padrão que mudou: ao desplugar o fone os dois avisos
         // chegam juntos, e o da perda pode vir depois.
-        if let Some(problem) = self.new_live_problem(&inner) {
-            return self.answer_live_problem(&mut inner, problem);
+        if let Some(problem) = self.new_live_problem(inner) {
+            return self.answer_live_problem(inner, problem);
         }
-        self.follow_default_output(&mut inner, target)
+        self.follow_default_output(inner, target)
     }
 
     /// O veredito ao vivo, menos o rate trocado por fora que já pausou o player.
@@ -725,7 +849,7 @@ impl Engine {
     }
 
     /// O veredito ao vivo do device retido: `None` se nada está retido ou se ele continua
-    /// como a aquisição o deixou. Cada modo tem o seu.
+    /// como a partida o deixou. Cada modo tem o seu.
     fn live_problem(&self, inner: &EngineInner) -> Option<Problem> {
         let hogged = inner.hogged.as_ref()?;
         if let Some(baseline) = hogged.shared_baseline() {
@@ -741,12 +865,13 @@ impl Engine {
     /// esquece a negociação e volta a Loaded com a faixa. A negociação sai junto porque só um
     /// Play explícito pode escolher outro device.
     fn release_lost_device(&self, inner: &mut EngineInner) {
-        // Sem adotar o volume: o que o device tem agora pode ser o de quem tomou o hog.
+        // Se só o formato mudou, vale o volume de agora, como em toda mudança por fora. O de quem tomou o hog,
+        // `may_adopt` recusa.
         #[expect(
             clippy::let_underscore_must_use,
             reason = "o device já se perdeu, e o aviso da perda é o que chega à tela"
         )]
-        let _ = self.release_device(inner, false);
+        let _ = self.release_device(inner, true);
         inner.device = None;
         inner.decision = None;
         inner.client = None;
@@ -820,25 +945,43 @@ impl Engine {
         }
     }
 
-    /// A parte do poll que acompanha volume e mudo. Só lê o HAL quando um listener avisou.
+    /// A parte do poll que acompanha volume e mudo. Só lê o HAL quando um listener avisou, ou enquanto um pedido do
+    /// slider espera o device: o que só deixou de responder por um instante não avisa quando volta.
     fn watch_volume(&self, inner: &mut EngineInner) {
         let holding = match inner.state {
             PlayerState::Playing | PlayerState::Paused | PlayerState::Finished => true,
             PlayerState::Idle | PlayerState::Loaded | PlayerState::Failed => false,
         };
-        if !holding {
+        // Sob suspeita o device pode ser de outro app, e o volume, dele. O `recover` lê depois de conferir.
+        if !holding || self.status.device_suspect() {
             return;
         }
         let (Some(hogged), Some(watch)) = (inner.hogged.as_ref(), inner.watch.as_ref()) else {
             return;
         };
         let generation = volume_generation(watch);
-        if generation == inner.volume_seen {
+        if generation == inner.volume_seen && !self.request_may_settle(inner) {
             return;
         }
         inner.volume_seen = generation;
         let device = hogged.device_id();
         self.adopt_live_volume(inner, device);
+    }
+
+    /// O pedido que espera só dá lugar ao volume do device se este ainda é do player: o aviso de que outro app o tomou
+    /// pode não ter chegado.
+    fn request_may_settle(&self, inner: &EngineInner) -> bool {
+        inner.volume_awaits_device() && self.live_problem(inner).is_none()
+    }
+
+    fn may_adopt_volume(&self, inner: &EngineInner, device: AudioObjectID) -> bool {
+        let (live, _) = self.probe.volume(device);
+        may_adopt(
+            live,
+            self.status.volume(),
+            self.live_problem(inner),
+            inner.volume_awaits_device(),
+        )
     }
 
     /// Volume e mudo lidos agora. Um volume diferente do que o engine aplicou por último foi
@@ -849,27 +992,51 @@ impl Engine {
         if let Some(muted) = muted {
             self.status.set_muted(muted);
         }
+        self.refresh_volume_level(device, scalar, muted);
         let Some(scalar) = scalar else {
             return;
         };
-        if self
-            .status
-            .volume()
-            .is_some_and(|known| (known - scalar).abs() < VOLUME_TOLERANCE)
-        {
+        // Passar dos 100%, para um lado ou para o outro, sempre conta: a tela mostra o volume ao lado do
+        // veredito, que não tem tolerância.
+        if self.status.volume().is_some_and(|known| {
+            (known - scalar).abs() < VOLUME_TOLERANCE && is_full(known) == is_full(scalar)
+        }) {
+            // O slider pediu o volume em que o device já está: não falta chegar nada.
+            if inner.volume_awaits_device() {
+                Self::settle_volume_request(inner);
+            }
             return;
         }
-        // No compartilhado o volume é o do sistema: mudado por fora, a tela só acompanha.
-        if !holding_shared(inner) {
-            inner.volume = Some(VolumeRequest {
-                valid: true,
-                unit: VolumeUnit::Percent,
-                value: f64::from(scalar),
-                reason: String::new(),
-            });
-            inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
-        }
+        // No compartilhado o volume é o do sistema: mudado por fora, a tela só acompanha, e o pedido que não
+        // tinha chegado ao device perde a vez.
+        inner.volume = if holding_shared(inner) {
+            None
+        } else {
+            let uid = inner.device_uid();
+            Some(RequestedVolume::read_from_device(scalar, uid))
+        };
         self.status.set_volume(scalar);
+    }
+
+    /// Leva ao veredito o volume e o mudo que acabaram de ser lidos. Antes de qualquer tolerância: 99,8% já
+    /// não é 100%.
+    fn refresh_volume_level(
+        &self,
+        device: AudioObjectID,
+        scalar: Option<f32>,
+        muted: Option<bool>,
+    ) {
+        let Some(path) = self.status.sound_path() else {
+            return;
+        };
+        // O volume que o player não vê na partida ele não passa a ver no meio da faixa. O que falhou no meio
+        // também espera a próxima: o motivo pode ficar velho, mas nunca afirma demais.
+        if path.volume == VolumeLevel::Unreadable {
+            return;
+        }
+        let volume = volume_level(device, scalar, muted);
+        self.status
+            .set_sound_path(Some(SoundPath { volume, ..path }));
     }
 
     /// A saída padrão mudou desde o último poll, e o device retido é do compartilhado. A geração
@@ -923,6 +1090,8 @@ impl Engine {
             PlayerState::Paused if holding_shared(&inner) => self.resume_shared(&mut inner)?,
             PlayerState::Paused => match self.live_problem(&inner) {
                 None => {
+                    self.deliver_volume(&mut inner)
+                        .map_err(PlayFailure::Device)?;
                     if let Some(playback) = inner.playback.as_ref() {
                         playback.end_pause();
                     }
@@ -987,47 +1156,103 @@ impl Engine {
 
     pub fn set_volume(&self, scalar: f32) -> Result<(), String> {
         let mut inner = self.lock();
-        // Guardado sempre, não só quando falta o device: se `hogged` está com o device na mão
+        // Guardado mesmo com o device na mão, e não só quando ele falta: se `hogged` está com ele
         // agora, a faixa pode terminar e a próxima aquisição começa chamando
         // `stop_and_release`, que restaura o volume pré-hog — sem este pedido persistido,
         // `apply_volume` rodaria com `inner.volume == None` e aplicaria só o teto sobre essa
         // leitura antiga, descartando o que o usuário escolheu (e podendo até subir o volume).
-        // `value` é escalar de 0 a 1 quando a unidade é porcentagem — não 0 a 100.
-        inner.volume = Some(VolumeRequest {
-            valid: true,
-            unit: VolumeUnit::Percent,
-            value: f64::from(scalar),
-            reason: String::new(),
-        });
-        inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
+        let requested = RequestedVolume::by_listener(scalar, inner.device_uid());
+        let previous = inner.volume.replace(requested);
         // Sob suspeita, o device pode já ser de outro app: o pedido fica guardado para a
         // próxima aquisição, sem escrever nele.
-        let suspect = self.status.device_suspect();
-        let applied_shared = match inner.hogged.as_mut().filter(|_| !suspect) {
-            Some(hogged) => {
-                // Interativa: o device já está configurado e estável aqui, então esta escrita
-                // confere na hora em vez de esperar 30 ms como a da aquisição. O slider chama
-                // isto a cada quadro do arrasto — ver `HoggedDevice::write_volume_now`.
-                hogged.set_volume_interactive(scalar)?;
-                if let Some((current, _)) = hogged.read_volume() {
-                    self.status.set_volume(current);
-                } else {
-                    self.status.set_volume(scalar);
-                }
-                hogged.is_shared()
-            }
-            None => {
-                self.status.set_volume(scalar);
-                false
-            }
-        };
-        // No compartilhado o pedido aplicado está consumido: a próxima faixa não o escreve de
-        // novo por cima do que o teclado mudar até lá.
-        if applied_shared {
-            inner.volume = None;
-            inner.volume_uid = None;
+        if inner.hogged.is_none() || self.status.device_suspect() {
+            self.status.set_volume(scalar);
+            return Ok(());
         }
+        self.write_volume(&mut inner, scalar, previous)
+    }
+
+    /// Escreve no device retido o pedido que já está em `inner.volume`. `previous` é o que vale se ele recusar.
+    fn write_volume(
+        &self,
+        inner: &mut EngineInner,
+        scalar: f32,
+        previous: Option<RequestedVolume>,
+    ) -> Result<(), String> {
+        let Some(hogged) = inner.hogged.as_mut() else {
+            return Ok(());
+        };
+        let device = hogged.device_id();
+        // Interativa: o device já está configurado e estável aqui, então esta escrita
+        // confere na hora em vez de esperar 30 ms como a da aquisição. O slider chama
+        // isto a cada quadro do arrasto — ver `HoggedDevice::write_volume_now`.
+        if let Err(error) = hogged.set_volume_interactive(scalar) {
+            // Guardado, o pedido que este device não cumpre recusaria toda partida seguinte. O do
+            // device que sumiu continua valendo, para quando ele voltar, e por isso aparece na tela.
+            if is_alive(device) {
+                inner.volume = previous;
+                // Um device de passo grosso muda, mas para em outro valor.
+                if self.may_adopt_volume(inner, device) {
+                    self.adopt_live_volume(inner, device);
+                }
+            } else {
+                self.status.set_volume(scalar);
+            }
+            return Err(error);
+        }
+        let current = hogged.read_volume().map(|(current, _)| current);
+        self.status.set_volume(current.unwrap_or(scalar));
+        // O mudo não muda com o slider, e lê-lo pesaria em cada quadro do arrasto.
+        self.refresh_volume_level(device, current, Some(self.status.muted()));
+        Self::settle_volume_request(inner);
         Ok(())
+    }
+
+    /// O device assumiu o pedido. No compartilhado, ele está consumido: a próxima faixa não o escreve de novo por
+    /// cima do que o teclado mudar até lá.
+    fn settle_volume_request(inner: &mut EngineInner) {
+        if holding_shared(inner) {
+            inner.volume = None;
+        } else if let Some(requested) = inner.volume.as_mut() {
+            requested.mark_delivered();
+        }
+    }
+
+    /// Retomar da pausa não passa pela partida, e o pedido que não chegou ao device tem de chegar antes do som. Se o
+    /// device está mais baixo, ou não tem como recebê-lo, a tela é que volta ao volume dele.
+    fn deliver_volume(&self, inner: &mut EngineInner) -> Result<(), String> {
+        let Some(device) = inner.hogged.as_ref().map(HoggedDevice::device_id) else {
+            return Ok(());
+        };
+        let Some(requested) = inner
+            .volume
+            .as_ref()
+            .filter(|_| inner.volume_awaits_device())
+        else {
+            // Sem os avisos do device, ninguém viu o volume mudar na pausa.
+            if self.may_adopt_volume(inner, device) {
+                self.adopt_live_volume(inner, device);
+            }
+            return Ok(());
+        };
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "o HAL recebe o volume em `f32`"
+        )]
+        let scalar = requested.request.value as f32;
+        if !has_adjustable_volume(device) || self.may_adopt_volume(inner, device) {
+            self.return_to_device_volume(inner);
+            return Ok(());
+        }
+        let live = || self.probe.volume(device).0;
+        if live().is_none() {
+            return Err("o device não diz em que volume está; tente de novo".to_string());
+        }
+        // O device de passo grosso recusa o pedido e pode parar abaixo dele. Já não está acima da tela.
+        self.write_volume(inner, scalar, None).or_else(|error| {
+            let low_enough = live().is_some_and(|live| live <= scalar);
+            if low_enough { Ok(()) } else { Err(error) }
+        })
     }
 
     /// A interface chama isto a cada poll: o fim da faixa é detectado pelo IOProc, que não
@@ -1055,11 +1280,12 @@ impl Engine {
         self.watch_volume(&mut inner);
     }
 
-    /// A faixa que acabou antes da hora fica marcada na fila, e a tela avisa.
+    /// A faixa que acabou antes da hora fica marcada na fila, a tela avisa, e o veredito deixa de afirmar.
     fn report_early_end(&self, inner: &mut EngineInner) {
         let Some(warning) = early_end(inner) else {
             return;
         };
+        self.status.mark_ended_early();
         self.mark_loaded_entry(inner, Some(&TrackFailure::EndedEarly(warning.clone())));
         self.status.publish_problem(warning);
     }
@@ -1087,7 +1313,7 @@ impl Engine {
         Self::teardown(&mut inner);
         inner.state = PlayerState::Idle;
         self.status.set_state(PlayerState::Idle);
-        restore.and(shared_rate)
+        restore.and(shared_rate).and(inner.still_unrestored())
     }
 
     pub fn output_mode(&self) -> OutputMode {
@@ -1203,33 +1429,17 @@ impl Engine {
                 PlayFailure::Device,
             ),
         };
-        let decision = negotiate_on(&device, &file_format, mode).map_err(refused)?;
+        let decision =
+            negotiate_on(&device, &file_format, mode, inner.exclusive_route()).map_err(refused)?;
         inner.device = Some(device.clone());
         inner.decision = Some(decision.clone());
         inner.track = Some(describe_track(&source, &device));
 
-        // Um volume pedido para outro device não vale neste: vira o teto. No compartilhado não
-        // há teto, e o pedido só some: o volume fica o do sistema.
-        let volume_elsewhere = match (inner.volume_uid.as_deref(), inner.device.as_ref()) {
-            (Some(uid), Some(device)) if !request_applies(Some(uid), &device.uid) => {
-                Some(device.name.clone())
-            }
-            _ => None,
+        // O que o device respondeu na carga também conta: entre ela e este Play, o volume pode ter deixado de obedecer.
+        let volume_before = VolumeAnswer {
+            adjustable: device.volume_adjustable || has_adjustable_volume(device.id),
+            readable: device.volume >= 0.0,
         };
-        let volume_warning = volume_elsewhere.and_then(|name| {
-            inner.volume = None;
-            inner.volume_uid = None;
-            (mode == OutputMode::Exclusive).then(|| {
-                format!(
-                    "a saída agora é {name}: o volume pedido era para outro device e voltou ao \
-                     teto de {:.0}%",
-                    inner.ceiling * 100.0
-                )
-            })
-        });
-        // No compartilhado, o pedido explícito vale uma vez: aplicado, está consumido.
-        let consumes_request = mode == OutputMode::Shared && inner.volume.is_some();
-
         let acquiring = Instant::now();
         // Registrados antes do acquire, para as esperas dele acordarem na notificação e nada
         // que mude depois passar despercebido. Falhar aqui não impede de tocar: sem listeners,
@@ -1256,15 +1466,16 @@ impl Engine {
                 acquired
             }
         };
-        acquired.map_err(PlayFailure::Device)?;
-        self.timings.record(Phase::Acquire, acquiring);
-
-        // Dali em diante, nenhum erro pode propagar com um `?` solto: `hogged` ainda é local,
+        // Da aquisição em diante, nenhum erro pode propagar com um `?` solto: `hogged` ainda é local,
         // não movida para `inner.hogged`, e um `?` a derrubaria — o `Drop::restore()` rodaria,
         // mas `restore_error` seria descartado junto, e como `inner.hogged` continuaria `None`
         // um `shutdown()` posterior cairia no ramo `None => Ok(())` e mentiria sucesso mesmo
         // com a restauração tendo falhado. `finish_with_error` fecha essa fresta: finaliza
         // `hogged` explicitamente e concatena os dois erros, para nenhum se perder.
+        if let Err(error) = acquired {
+            return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
+        }
+        self.timings.record(Phase::Acquire, acquiring);
 
         // Com o device já nosso, logo depois do formato: a escrita sai aqui, na ordem de
         // sempre. A conferência, que precisa de 30 ms para poder discordar, fica para antes do
@@ -1272,38 +1483,64 @@ impl Engine {
         // publicação no `SharedStatus` fica para o fim da função — ver o comentário perto de
         // `self.status.set_volume` mais abaixo.
         let applying_volume = Instant::now();
-        let volume_started = match mode {
-            OutputMode::Exclusive => {
-                begin_apply_volume(&mut hogged, &device, inner.volume.as_ref(), inner.ceiling)
-            }
-            OutputMode::Shared => {
-                shared::begin_apply_shared_volume(&mut hogged, &device, inner.volume.as_ref())
+        let (volume_live, _) = live_volume(device.id);
+        let volume_now = VolumeAnswer {
+            adjustable: has_adjustable_volume(device.id),
+            readable: volume_live.is_some(),
+        };
+        // No compartilhado não há teto, e a troca de modo não muda o volume que se ouve (ADR 0005). Se o ouvinte já
+        // baixou o do device, vale o dele.
+        let held_by_ceiling = inner.held_by_ceiling.iter().find(|held| {
+            mode == OutputMode::Shared
+                && held.is_for(&device.uid)
+                && volume_live.is_none_or(|live| f64::from(live) > held.request.value)
+        });
+        let asked_here = inner
+            .volume
+            .as_ref()
+            .filter(|requested| requested.is_for(&device.uid));
+        let requested = asked_here.or(held_by_ceiling).or(inner.volume.as_ref());
+        let target = Target {
+            uid: &device.uid,
+            name: &device.name,
+            access: VolumeAccess::from_answers(volume_before, volume_now),
+            mode,
+            ceiling: inner.ceiling,
+        };
+        let plan = match requested_volume::plan(requested, target) {
+            Ok(plan) => plan,
+            Err(error) => {
+                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         };
+        let request = requested
+            .filter(|_| plan.applies)
+            .map(|requested| &requested.request);
+        let volume_started = begin_volume(mode, &mut hogged, &device, request, inner.ceiling);
         let volume_start = match volume_started {
             Ok(start) => start,
             Err(error) => {
-                return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         };
         self.timings.record(Phase::Volume, applying_volume);
 
         let stream = hogged.stream_format();
         if stream.mFormatID != coreaudio_sys::kAudioFormatLinearPCM {
-            return Err(PlayFailure::Device(finish_with_error(
+            return Err(PlayFailure::Device(inner.finish_with_error(
                 hogged,
                 "o device não está em PCM linear; não vou alimentá-lo".to_string(),
             )));
         }
 
-        let (client, non_interleaved) = client_format_for(&stream);
+        let (client, non_interleaved) = client_format_for(&stream, file_format.sample_rate);
         let check = format::validate_interleaved_format(
             client.mBitsPerChannel,
             client.mBytesPerFrame,
             client.mChannelsPerFrame,
         );
         if !check.ok {
-            return Err(PlayFailure::Device(finish_with_error(
+            return Err(PlayFailure::Device(inner.finish_with_error(
                 hogged,
                 format!("formato de entrega inconsistente: {}", check.reason),
             )));
@@ -1314,23 +1551,23 @@ impl Engine {
         // continua sendo exatamente o formato do device, e nenhum byte é tocado entre o
         // decodificador e o DAC.
         let tuning = inner.tuning.clone();
-        let delivery = match tuning {
-            Some(_) => float_delivery_for(&client),
-            None => client,
+        let (delivery, delivered) = match tuning {
+            Some(_) => (float_delivery_for(&client), file_format.through_float32()),
+            None => (client, file_format),
         };
 
         if let Err(error) = source.set_client_format(&delivery) {
-            return Err(PlayFailure::Track(finish_with_error(hogged, error)));
+            return Err(PlayFailure::Track(inner.finish_with_error(hogged, error)));
         }
 
         // O decodificador pode ajustar o que aceitou. Divergência aqui é a diferença entre
         // silêncio e ruído em volume total.
         let effective = match source.effective_client_format() {
             Ok(effective) => effective,
-            Err(error) => return Err(PlayFailure::Track(finish_with_error(hogged, error))),
+            Err(error) => return Err(PlayFailure::Track(inner.finish_with_error(hogged, error))),
         };
         if let Err(error) = assert_same_delivery(&effective, &delivery) {
-            return Err(PlayFailure::Track(finish_with_error(hogged, error)));
+            return Err(PlayFailure::Track(inner.finish_with_error(hogged, error)));
         }
 
         // Depois do formato de entrega e antes da produtora: a primeira leitura já é o frame
@@ -1339,13 +1576,13 @@ impl Engine {
         if from_frame > 0
             && let Err(error) = source.seek(from_frame.cast_signed())
         {
-            return Err(PlayFailure::Track(finish_with_error(hogged, error)));
+            return Err(PlayFailure::Track(inner.finish_with_error(hogged, error)));
         }
 
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "o rate que o device publica é positivo e cabe de sobra num `usize`"
+            reason = "o rate, da faixa ou do device, é positivo e cabe de sobra num `usize`"
         )]
         let ring_bytes = client.mSampleRate as usize * client.mBytesPerFrame as usize * 2;
         self.status
@@ -1366,7 +1603,7 @@ impl Engine {
                     // Filtro que não se desenha é erro de partida, não de faixa: o arquivo
                     // está bom, quem não serve é a curva ou o formato do device.
                     Err(error) => {
-                        return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+                        return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
                     }
                 }
             }
@@ -1415,8 +1652,23 @@ impl Engine {
         }
         self.timings.record(Phase::Prefill, prefilling);
 
+        // A conferência do device vem por último: nada mais o configura, e só o start falta para sair som.
+        // No compartilhado a conversão é aceita, e a tela não promete bit-perfect (ADR 0005).
         let confirming_volume = Instant::now();
-        let outcome = match finish_apply_volume(&hogged, volume_start) {
+        // Preparar o som leva tempo. Sem escrita à espera, o volume pode ter subido desde a decisão, e ela é refeita.
+        let volume_start = match volume_start {
+            VolumeStart::Decided(_) => {
+                begin_volume(mode, &mut hogged, &device, None, inner.ceiling)
+            }
+            pending @ VolumeStart::Pending { .. } => Ok(pending),
+        };
+        let confirmed = volume_start
+            .and_then(|start| finish_apply_volume(&hogged, start))
+            .and_then(|outcome| match mode {
+                OutputMode::Exclusive => hogged.confirm_assumed(&delivered).map(|()| outcome),
+                OutputMode::Shared => Ok(outcome),
+            });
+        let outcome = match confirmed {
             Ok(outcome) => outcome,
             Err(error) => {
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1425,7 +1677,7 @@ impl Engine {
                     reason = "um pânico da produtora não muda o erro que já vai ser devolvido"
                 )]
                 let _ = producer.join();
-                return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         };
         self.timings.record(Phase::Volume, confirming_volume);
@@ -1456,7 +1708,7 @@ impl Engine {
                     reason = "um pânico da produtora não muda o erro que já vai ser devolvido"
                 )]
                 let _ = producer.join();
-                return Err(PlayFailure::Device(finish_with_error(hogged, error)));
+                return Err(PlayFailure::Device(inner.finish_with_error(hogged, error)));
             }
         }
 
@@ -1464,13 +1716,36 @@ impl Engine {
         // `Drop` reverteria o volume no hardware) — publicar antes deixaria o status
         // mostrando um volume que o device já não tem mais caso alguma checagem acima falhe.
         self.status.set_volume(outcome.scalar);
-        let (_, muted) = self.probe.volume(hogged.device_id());
+        let device_id = hogged.device_id();
+        let (scalar, muted) = self.probe.volume(device_id);
         self.status.set_muted(muted.unwrap_or(false));
+        let channels = client.mChannelsPerFrame;
+        // Sem listeners, uma mudança feita no aparelho passaria despercebida.
+        let unwatched = watch.is_none() && has_level_control(device_id);
+        let volume = if unwatched || has_level_per_channel(device_id, channels) {
+            VolumeLevel::Unreadable
+        } else {
+            volume_level(device_id, scalar, muted)
+        };
+        let sound_path = SoundPath {
+            lossy: file_format.bit_depth().is_none(),
+            tuned: inner.tuning.is_some(),
+            mode,
+            output: crate::device::output_kind(device_id),
+            channels,
+            volume,
+        };
         inner.volume_outcome = Some(outcome);
-        if consumes_request {
+        if plan.forgets {
             inner.volume = None;
-            inner.volume_uid = None;
+        } else if plan.applies
+            && let Some(requested) = inner.volume.as_mut()
+        {
+            requested.mark_delivered();
         }
+        inner
+            .held_by_ceiling
+            .retain(|held| !held.is_for(&device.uid));
         inner.origin_frame = from_frame;
         inner.start_frame = 0;
         inner.rate_changed_outside = false;
@@ -1488,8 +1763,9 @@ impl Engine {
             inner.default_seen = seen;
         }
         self.status.set_device_suspect(false);
+        self.status.set_sound_path(Some(sound_path));
         self.status.clear_problem();
-        if let Some(warning) = volume_warning {
+        if let Some(warning) = plan.warning {
             self.status.publish_problem(warning);
         }
         Ok(())
@@ -1516,12 +1792,18 @@ impl Engine {
     }
 
     fn stop_and_release(&self, inner: &mut EngineInner) -> Result<(), String> {
-        self.release_device(inner, true)
+        // Separados antes, porque o de agora, se também não disser o dono, já acabou de ser tentado. Devolvidos
+        // depois de a faixa parar: um deles pode ser o próprio device em que ela toca.
+        let late = std::mem::take(&mut inner.owner_unknown);
+        let released = self.release_device(inner, true);
+        let returned = inner.return_late_devices(late);
+        released.and(returned)
     }
 
-    /// `adopt_volume` falso quando o volume do device não deve virar o pedido da próxima faixa: o
-    /// device se perdeu, ou quem solta é a troca de modo ou o compartilhado (`release_at_position`).
+    /// `adopt_volume` falso quando o volume do device não deve virar o pedido da próxima faixa: quem
+    /// solta é a troca de modo ou o compartilhado (`release_at_position`).
     fn release_device(&self, inner: &mut EngineInner, adopt_volume: bool) -> Result<(), String> {
+        self.status.set_sound_path(None);
         if let Some(hogged) = inner.hogged.as_mut() {
             hogged.stop();
         }
@@ -1537,21 +1819,29 @@ impl Engine {
         }
         // A última chance de ver uma mudança de volume cuja notificação não chegou: a
         // restauração devolve o volume de antes do hog, e a mudança se perderia.
-        let acquired = inner
+        let exclusive = inner
             .hogged
             .as_ref()
-            .filter(|hogged| adopt_volume && hogged.baseline().is_some())
+            .filter(|hogged| hogged.baseline().is_some())
             .map(HoggedDevice::device_id);
-        if let Some(device) = acquired {
+        if let Some(device) = exclusive
+            && adopt_volume
+            && self.may_adopt_volume(inner, device)
+        {
             self.adopt_live_volume(inner, device);
         }
         // O IOProc é destruído em `finish`, antes de o `Arc<Playback>` cair: o callback lê o
         // ponteiro cru dele. Se nem o stop nem o destroy funcionaram, o callback pode
         // continuar vivo, e o `Playback` fica vazado de propósito.
         let restore = match inner.hogged.as_mut() {
-            Some(hogged) => hogged.finish(),
+            Some(hogged) => give_back(hogged, &mut inner.unrestored),
             None => Ok(()),
         };
+        if let Some(device) = exclusive
+            && let Some(held) = self.volume_that_was_held(inner, device)
+        {
+            inner.held_by_ceiling.push(held);
+        }
         if inner
             .hogged
             .as_ref()
@@ -1561,11 +1851,30 @@ impl Engine {
             std::mem::forget(Arc::clone(playback));
         }
         inner.playback = None;
-        inner.hogged = None;
+        if let Some(hogged) = inner.hogged.take() {
+            inner.keep_if_owner_unknown(hogged);
+        }
         self.status.set_hog_held(false);
         inner.watch = None;
         inner.watchdog = None;
         restore
+    }
+
+    /// O volume da tela, se soltar `device` o deixou mais alto do que ela mostra, ou ainda vai deixar: o que não
+    /// disse o dono volta depois.
+    fn volume_that_was_held(
+        &self,
+        inner: &EngineInner,
+        device: AudioObjectID,
+    ) -> Option<RequestedVolume> {
+        let shown = self.status.volume()?;
+        let raised = self.probe.volume(device).0.is_some_and(|live| live > shown);
+        let will_return = inner
+            .hogged
+            .as_ref()
+            .is_some_and(HoggedDevice::owner_unknown);
+        (raised || will_return)
+            .then(|| RequestedVolume::read_from_device(shown, inner.device_uid()))
     }
 
     /// Descarta os campos da faixa carregada. Não toca no device: quem chama decide se e
@@ -1683,24 +1992,54 @@ fn start_position(inner: &EngineInner) -> u64 {
     }
 }
 
+/// O balanço conta como volume: ele abaixa um dos lados.
 fn volume_generation(watch: &WatchState) -> u64 {
-    watch.generation(Watched::Volume) + watch.generation(Watched::Mute)
+    watch.generation(Watched::Volume)
+        + watch.generation(Watched::Mute)
+        + watch.generation(Watched::Balance)
+}
+
+/// O volume do device para o veredito, a partir do que foi lido dele. O pedido pelo ouvinte não serve: pode
+/// não ter chegado lá. `None` é o controle que não existe ou não respondeu.
+fn volume_level(device: AudioObjectID, scalar: Option<f32>, muted: Option<bool>) -> VolumeLevel {
+    if muted.is_none() && has_mute_control(device) {
+        return VolumeLevel::Unreadable;
+    }
+    let muted = muted.unwrap_or(false);
+    let decibels = || live_decibels(device);
+    let balance = || live_balance(device);
+    if let Some(scalar) = scalar {
+        return VolumeLevel::at(scalar, muted, decibels, balance);
+    }
+    if has_volume_control(device) {
+        return VolumeLevel::Unreadable;
+    }
+    match VolumeLevel::at(1.0, muted, decibels, balance) {
+        VolumeLevel::Full => VolumeLevel::NoControl,
+        lowered @ (VolumeLevel::NoControl
+        | VolumeLevel::Unreadable
+        | VolumeLevel::Muted
+        | VolumeLevel::BelowFull
+        | VolumeLevel::FullWithGain
+        | VolumeLevel::Unbalanced) => lowered,
+    }
 }
 
 /// A negociação da carga e a da partida são a mesma: a diferença é só como cada uma classifica a
-/// recusa. `Err` traz o motivo. No compartilhado o formato físico não é tocado, e só o atual entra.
+/// recusa. `Err` traz o motivo.
 fn negotiate_on(
     device: &OutputDevice,
     file_format: &format::FileFormat,
     mode: OutputMode,
+    exclusive_route: Route,
 ) -> Result<Decision, String> {
     let decision = match mode {
-        OutputMode::Exclusive => format::negotiate(file_format, &device.caps),
+        OutputMode::Exclusive => format::negotiate(file_format, exclusive_route, &device.caps),
         OutputMode::Shared => {
             let family = device
                 .current_family
                 .ok_or("não consegui ler o formato atual do device")?;
-            format::negotiate(file_format, &format::shared_caps(&device.caps, family))
+            format::negotiate_shared(file_format, exclusive_route, &device.caps, family)
         }
     };
     if decision.play {
@@ -1710,14 +2049,17 @@ fn negotiate_on(
     }
 }
 
-/// Consome o `HoggedDevice` e concatena ao erro original o que a restauração relatar, para que
-/// um erro entre `acquire()` e a atribuição a `inner.hogged` nunca engula o outro — ver o
-/// comentário em `start_common` sobre por que um `?` solto ali é o bug.
-fn finish_with_error(mut hogged: HoggedDevice, error: String) -> String {
-    match hogged.finish() {
-        Ok(()) => error,
-        Err(restore_error) => format!("{error}; além disso, a restauração falhou: {restore_error}"),
+/// Devolve o device ao que era. O que ficar noutro formato entra em `unrestored`, para o `shutdown`
+/// conferir.
+fn give_back(hogged: &mut HoggedDevice, unrestored: &mut Vec<Unrestored>) -> Result<(), String> {
+    let restored = hogged.finish();
+    // O que ainda espera a volta não ficou noutro formato: ele nem foi escrito.
+    if let Err(error) = &restored
+        && !hogged.owner_unknown()
+    {
+        unrestored.extend(hogged.unrestored(error.clone()));
     }
+    restored
 }
 
 /// O decodificador entrega sempre intercalado, que é como o ring buffer guarda; o IOProc
@@ -1807,7 +2149,7 @@ fn write_all_to_ring(playback: &Playback, stop: &AtomicBool, bytes: &[u8]) -> bo
     true
 }
 
-/// Modo bit-perfect: do decodificador para o ring, sem tocar em nenhum byte. `Err` quando a leitura
+/// Sem afinação: do decodificador para o ring, sem tocar em nenhum byte. `Err` quando a leitura
 /// falha no meio.
 fn produce_direct(
     source: &mut AudioSource,
@@ -1922,12 +2264,20 @@ fn publish_clips(status: &SharedStatus, production: &TunedProduction, published:
     total
 }
 
+/// O formato em que o decodificador entrega: o do callback, intercalado, no rate da faixa. Um device pode
+/// dizer 96000,000001 Hz, e com esse rate o decodificador reamostraria a faixa inteira. Se a diferença não
+/// for só ruído, o rate fica o do device, e no exclusivo quem julga é a conferência. A marca de não misturável
+/// fica de fora: ela só vale para falar com o HAL.
 pub(crate) fn client_format_for(
     stream: &AudioStreamBasicDescription,
+    file_rate: f64,
 ) -> (AudioStreamBasicDescription, bool) {
     let non_interleaved =
         stream.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsNonInterleaved != 0;
-    let mut client = *stream;
+    let mut client = without_mixing_flag(stream);
+    if format::same_rate(stream.mSampleRate, file_rate) {
+        client.mSampleRate = file_rate;
+    }
     client.mFormatFlags &= !coreaudio_sys::kAudioFormatFlagIsNonInterleaved;
     client.mFramesPerPacket = 1;
     client.mBytesPerFrame = if non_interleaved {
@@ -1981,6 +2331,19 @@ pub(crate) enum VolumeStart {
     },
 }
 
+fn begin_volume(
+    mode: OutputMode,
+    hogged: &mut HoggedDevice,
+    device: &OutputDevice,
+    request: Option<&VolumeRequest>,
+    ceiling: f64,
+) -> Result<VolumeStart, String> {
+    match mode {
+        OutputMode::Exclusive => begin_apply_volume(hogged, device, request, ceiling),
+        OutputMode::Shared => shared::begin_apply_shared_volume(hogged, device, request),
+    }
+}
+
 /// Um pedido explícito é uma garantia: se não der para cumprir, é melhor não tocar do que
 /// tocar mais alto do que se pediu. Já o teto é uma rede de proteção — não havendo controle
 /// de volume, ou falhando a escrita, avisa e segue, que é o comportamento de sempre.
@@ -1996,16 +2359,6 @@ pub(crate) fn begin_apply_volume(
         return begin_explicit_volume(hogged, device, request);
     }
 
-    if device.volume < 0.0 {
-        return Ok(VolumeStart::Decided(VolumeOutcome {
-            scalar: -1.0,
-            decibels: f64::NAN,
-            previous_scalar: device.volume,
-            lowered_by_ceiling: false,
-            warning: None,
-        }));
-    }
-
     // O teto decide sobre o volume lido agora, não sobre o que havia antes de tomar o
     // device: entre uma coisa e outra o usuário pode ter mexido no volume, e a
     // reconfiguração do device também pode alterá-lo. Uma proteção que age sobre leitura
@@ -2013,6 +2366,15 @@ pub(crate) fn begin_apply_volume(
     let current = hogged
         .read_volume()
         .map_or(device.volume, |(scalar, _)| scalar);
+    if current < 0.0 {
+        return Ok(VolumeStart::Decided(VolumeOutcome {
+            scalar: -1.0,
+            decibels: f64::NAN,
+            previous_scalar: current,
+            lowered_by_ceiling: false,
+            warning: None,
+        }));
+    }
 
     let decision = apply_ceiling(f64::from(current), ceiling);
     if !decision.apply {
@@ -2126,6 +2488,8 @@ pub(crate) mod testing {
 
     use super::*;
 
+    type Action = Box<dyn Fn() + Send>;
+
     /// Sinais ao vivo que o teste controla, contando as leituras.
     #[derive(Clone)]
     pub(crate) struct FakeProbe {
@@ -2139,6 +2503,8 @@ pub(crate) mod testing {
         /// Os sinais que o device passa a ter quando a saída padrão é lida: o fone que some
         /// enquanto ela assenta.
         signals_on_output_read: Arc<Mutex<Option<LiveSignals>>>,
+        /// O que corre a cada leitura dos sinais, no meio do comando que os lê.
+        on_signals_read: Arc<Mutex<Option<Action>>>,
         /// O device cuja volta a última leitura da saída padrão esperou.
         awaited_return: Arc<Mutex<Option<AudioObjectID>>>,
     }
@@ -2158,6 +2524,7 @@ pub(crate) mod testing {
             physical_formats: Vec::new(),
             nominal_rate: 44_100.0,
             volume: 0.5,
+            volume_adjustable: true,
             current_family: None,
         }
     }
@@ -2174,6 +2541,10 @@ pub(crate) mod testing {
 
         pub(crate) fn signals_on_output_read(&self, signals: LiveSignals) {
             *self.signals_on_output_read.lock().expect("sonda") = Some(signals);
+        }
+
+        pub(crate) fn when_signals_are_read(&self, action: impl Fn() + Send + 'static) {
+            *self.on_signals_read.lock().expect("sonda") = Some(Box::new(action));
         }
 
         pub(crate) fn default_output_reads(&self) -> usize {
@@ -2206,6 +2577,9 @@ pub(crate) mod testing {
         fn signals(&self, _device: AudioObjectID, _stream: AudioObjectID) -> LiveSignals {
             self.signal_reads
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some(action) = self.on_signals_read.lock().expect("sonda").as_ref() {
+                action();
+            }
             *self.signals.lock().expect("sonda")
         }
 
@@ -2276,6 +2650,7 @@ pub(crate) mod testing {
             default_output_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             output_watch: Arc::new(WatchState::new()),
             signals_on_output_read: Arc::new(Mutex::new(None)),
+            on_signals_read: Arc::new(Mutex::new(None)),
             awaited_return: Arc::new(Mutex::new(None)),
         }
     }
@@ -2893,6 +3268,24 @@ mod tests {
         assert_eq!(engine.status().problem_seq(), 0);
     }
 
+    /// Entre o aviso e a resposta do HAL, a tela não pode voltar a afirmar nada do device.
+    #[test]
+    fn a_suspeita_so_sai_depois_da_conferencia() {
+        let (engine, sonda, _watch) = engine_holding(PlayerState::Playing);
+        let status = engine.status();
+        status.set_device_suspect(true);
+        let during = Arc::new(Mutex::new(Vec::new()));
+        let (seen, watched) = (Arc::clone(&during), engine.status());
+        sonda.when_signals_are_read(move || {
+            seen.lock().expect("lista").push(watched.device_suspect());
+        });
+
+        assert_eq!(engine.recover(), None);
+
+        assert_eq!(*during.lock().expect("lista"), [true]);
+        assert!(!status.device_suspect());
+    }
+
     #[test]
     fn carregar_outra_faixa_com_o_device_perdido_e_erro_de_device() {
         // É o caminho de advance, navigate, select e remove: nenhum deles pode seguir para
@@ -2941,11 +3334,12 @@ mod tests {
         // Não precisa de hardware: um `HoggedDevice` que nunca passou por `acquire()` não tem
         // nada para `finish()` desfazer, e `finish()` devolve `Ok(())`. O que isto prova é que
         // `finish_with_error` não inventa sucesso nem troca o erro original por outra coisa
-        // nesse caminho — a rota que um `restore_error` de verdade percorreria só é
-        // exercitável com um device real recusando a restauração, fora do alcance de um teste
-        // sem hardware.
+        // nesse caminho. A volta que falha de verdade está em `tests/simulated_device/failures.rs`.
         let hogged = HoggedDevice::new();
-        let erro = finish_with_error(hogged, "erro original".to_string());
+        let engine = Engine::new();
+        let erro = engine
+            .lock()
+            .finish_with_error(hogged, "erro original".to_string());
         assert_eq!(erro, "erro original");
     }
 
@@ -2981,7 +3375,12 @@ mod tests {
         assert_eq!(track.bit_depth, None);
         assert!(track.bitrate_kbps.is_some());
         let report = engine.device_report().expect("deveria ter negociado");
-        assert_eq!(report.negotiated, "44100 Hz / 32 bits float");
+        assert_eq!(report.negotiated.mSampleRate, 44_100.0);
+        assert_eq!(report.negotiated.mBitsPerChannel, 32);
+        assert_ne!(
+            report.negotiated.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsFloat,
+            0
+        );
     }
 
     #[test]
@@ -3239,10 +3638,9 @@ mod tests {
             .set_volume(0.05)
             .expect("deveria conseguir baixar o volume com o device na mão");
         assert!(
-            matches!(
-                engine.lock().volume,
-                Some(ref request) if (request.value - 0.05).abs() < 1e-9
-            ),
+            engine
+                .requested_volume_for_test()
+                .is_some_and(|value| (value - 0.05).abs() < 1e-9),
             "o pedido de volume deveria ficar guardado em inner.volume mesmo com o device retido"
         );
 
@@ -3334,6 +3732,22 @@ mod tuning_tests {
         assert_eq!(delivery.mChannelsPerFrame, 2);
         assert_eq!(delivery.mSampleRate, 48000.0);
         assert!(delivery.mFormatFlags & coreaudio_sys::kAudioFormatFlagIsFloat != 0);
+    }
+
+    /// O cabeçalho da Apple diz que essa marca só vale para falar com o HAL (`CoreAudioBaseTypes.h`): um
+    /// decodificador que passasse a recusá-la deixaria de tocar todo arquivo de 32 bits.
+    #[test]
+    fn a_marca_de_nao_misturavel_nao_vai_ao_decodificador() {
+        let known = client_int24_in_32(2);
+        let stream = AudioStreamBasicDescription {
+            mFormatFlags: known.mFormatFlags | coreaudio_sys::kAudioFormatFlagIsNonMixable,
+            ..known
+        };
+
+        let (client, _) = client_format_for(&stream, 48000.0);
+
+        assert_eq!(client.mFormatFlags, known.mFormatFlags);
+        assert!(assert_same_delivery(&client, &stream).is_ok());
     }
 
     /// Cada diferença, sozinha, já estraga o som: o decodificador escreveria um passo e o callback

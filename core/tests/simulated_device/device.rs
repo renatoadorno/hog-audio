@@ -16,6 +16,10 @@ const SAFETY_OFFSET: u32 = 600;
 const DEVICE_LATENCY: u32 = 700;
 const STREAM_LATENCY: u32 = 800;
 
+/// As fontes que o MacBook Pro M4 Pro publica no fone e nas caixas, lidas em 30/12/2026.
+pub(crate) const HEADPHONES: u32 = u32::from_be_bytes(*b"hdpn");
+pub(crate) const SPEAKERS: u32 = u32::from_be_bytes(*b"ispk");
+
 /// Do que o callback entregou, quanto ainda não saiu de um device comum.
 pub(crate) const IN_FLIGHT: u32 = BLOCK + SAFETY_OFFSET + DEVICE_LATENCY + STREAM_LATENCY;
 
@@ -31,15 +35,18 @@ pub(crate) enum Sample {
     Int24,
     /// 24 bits na parte baixa de um container de 32.
     Int24In32,
+    /// 20 bits, também num container de 32.
+    Int20In32,
     Int32,
     Float32,
 }
 
 impl Sample {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Int16,
         Self::Int24,
         Self::Int24In32,
+        Self::Int20In32,
         Self::Int32,
         Self::Float32,
     ];
@@ -47,6 +54,7 @@ impl Sample {
     pub(crate) fn bits(self) -> u32 {
         match self {
             Sample::Int16 => 16,
+            Sample::Int20In32 => 20,
             Sample::Int24 | Sample::Int24In32 => 24,
             Sample::Int32 | Sample::Float32 => 32,
         }
@@ -56,7 +64,7 @@ impl Sample {
         match self {
             Sample::Int16 => 2,
             Sample::Int24 => 3,
-            Sample::Int24In32 | Sample::Int32 | Sample::Float32 => 4,
+            Sample::Int24In32 | Sample::Int20In32 | Sample::Int32 | Sample::Float32 => 4,
         }
     }
 
@@ -65,15 +73,19 @@ impl Sample {
             Sample::Int16 | Sample::Int24 | Sample::Int32 => {
                 kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked
             }
-            Sample::Int24In32 => kAudioFormatFlagIsSignedInteger,
+            Sample::Int24In32 | Sample::Int20In32 => kAudioFormatFlagIsSignedInteger,
             Sample::Float32 => kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
         }
     }
 
     /// Estéreo intercalado, com esta amostra.
     pub(crate) fn format(self, rate: f64) -> Format {
-        const CHANNELS: u32 = 2;
-        let frame = self.bytes() * CHANNELS;
+        self.format_in(rate, 2)
+    }
+
+    /// Intercalado, com esta amostra em cada canal.
+    fn format_in(self, rate: f64, channels: u32) -> Format {
+        let frame = self.bytes() * channels;
         Format {
             mSampleRate: rate,
             mFormatID: kAudioFormatLinearPCM,
@@ -81,21 +93,27 @@ impl Sample {
             mBytesPerPacket: frame,
             mFramesPerPacket: 1,
             mBytesPerFrame: frame,
-            mChannelsPerFrame: CHANNELS,
+            mChannelsPerFrame: channels,
             mBitsPerChannel: self.bits(),
             mReserved: 0,
         }
     }
 
+    /// A amostra de um formato intercalado, misturável ou não e com quantos canais ele tiver.
     pub(crate) fn of(format: &Format) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|sample| same_format(&sample.format(format.mSampleRate), format))
+        let mixable = Format {
+            mFormatFlags: format.mFormatFlags & !kAudioFormatFlagIsNonMixable,
+            ..*format
+        };
+        Self::ALL.into_iter().find(|sample| {
+            let known = sample.format_in(format.mSampleRate, format.mChannelsPerFrame);
+            same_format(&known, &mixable)
+        })
     }
 }
 
 /// O formato em que o device conversa com o callback.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CallbackFormat {
     /// O do HAL para um formato misturável, inclusive o do fone do Mac.
     Float32,
@@ -103,6 +121,63 @@ pub(crate) enum CallbackFormat {
     Float32PerChannel,
     /// O do HAL para um formato não misturável.
     SameAsPhysical,
+}
+
+/// Um formato físico que o device publica, em todos os rates dele.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Layout {
+    pub(crate) sample: Sample,
+    channels: u32,
+    callback: CallbackFormat,
+}
+
+impl Layout {
+    /// Estéreo.
+    pub(crate) fn mixable(sample: Sample) -> Self {
+        Self {
+            sample,
+            channels: 2,
+            callback: CallbackFormat::Float32,
+        }
+    }
+
+    /// Estéreo.
+    pub(crate) fn non_mixable(sample: Sample) -> Self {
+        Self {
+            callback: CallbackFormat::SameAsPhysical,
+            ..Self::mixable(sample)
+        }
+    }
+
+    pub(crate) fn with_channels(self, channels: u32) -> Self {
+        Self { channels, ..self }
+    }
+
+    fn format(self, rate: f64) -> Format {
+        let format = self.sample.format_in(rate, self.channels);
+        let mixing = match self.callback {
+            CallbackFormat::Float32 | CallbackFormat::Float32PerChannel => 0,
+            CallbackFormat::SameAsPhysical => kAudioFormatFlagIsNonMixable,
+        };
+        Format {
+            mFormatFlags: format.mFormatFlags | mixing,
+            ..format
+        }
+    }
+
+    fn format_for_callback(self, rate: f64) -> Format {
+        let float32 = Sample::Float32.format_in(rate, self.channels);
+        match self.callback {
+            CallbackFormat::Float32 => float32,
+            CallbackFormat::Float32PerChannel => Format {
+                mFormatFlags: float32.mFormatFlags | kAudioFormatFlagIsNonInterleaved,
+                mBytesPerFrame: Sample::Float32.bytes(),
+                mBytesPerPacket: Sample::Float32.bytes(),
+                ..float32
+            },
+            CallbackFormat::SameAsPhysical => self.format(rate),
+        }
+    }
 }
 
 /// Um defeito do device. Os que escondem o formato só valem depois da primeira escrita: é quando a
@@ -114,6 +189,7 @@ pub(crate) enum Fault {
     HogRefused,
     /// `noErr`, e o hog continua sem dono.
     HogIgnored,
+    HogUnreadable,
     RateRefused,
     /// `noErr`, e o rate continua o mesmo.
     RateIgnored,
@@ -121,16 +197,45 @@ pub(crate) enum Fault {
     SettlesLate,
     PhysicalFormatRefused,
     PhysicalFormatUnreadable,
+    /// `noErr`, e o formato físico continua o mesmo.
+    PhysicalFormatIgnored,
+    /// `noErr`, e o formato físico só muda quando o volume é escrito, com a aquisição já terminada.
+    PhysicalFormatSettlesOnVolume,
+    /// O formato físico muda na hora, e o do callback, uma leitura depois.
+    CallbackSettlesLate,
+    /// O rate pega, e volta ao de antes do player quando o formato físico é escrito.
+    RateFallsBack,
     /// O formato físico de antes do player não é aceito de volta.
     OriginalFormatRefused,
+    /// `noErr`, e o device continua no formato que o player pôs.
+    OriginalFormatIgnored,
     CallbackFormatUnreadable,
     /// O volume existe, mas só se ajusta no próprio aparelho.
     VolumeFixed,
     VolumeUnreadable,
+    /// O volume que o device tinha deixa de existir.
+    VolumeGone,
+    /// Só cada canal tem volume: o do device inteiro não existe.
+    VolumePerChannel,
+    /// Cada canal tem volume, além do que é do device inteiro.
+    VolumeAlsoPerChannel,
+    /// Só cada canal tem mudo: o do device inteiro não existe.
+    MutePerChannel,
+    MuteUnreadable,
+    BalanceUnreadable,
+    DecibelsUnreadable,
+    /// Em 100% o device amplifica: são +6 dB.
+    GainAtFull,
+    /// O device não avisa ninguém do que muda nele.
+    ListenersRefused,
     /// `noErr`, e o volume continua o mesmo.
     VolumeIgnored,
     /// O mesmo, só na primeira escrita: o que o HAL faz logo depois de reconfigurar o formato.
     FirstVolumeIgnored,
+    /// `noErr`, e o volume só desce.
+    VolumeNeverRises,
+    /// O volume anda de 10 em 10%.
+    CoarseVolume,
     /// O device some na hora em que o volume é escrito.
     GoneOnVolume,
     CallbackRefused,
@@ -153,7 +258,7 @@ pub(crate) enum Fault {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Settings {
     pub(crate) rate: f64,
-    pub(crate) physical: Sample,
+    pub(crate) physical: Layout,
     pub(crate) volume: Option<f32>,
     /// O player tem o device só para si.
     pub(crate) hogged: bool,
@@ -163,7 +268,14 @@ pub(crate) struct Settings {
 #[derive(Clone, Copy, Debug)]
 struct Upcoming {
     rate: f64,
-    physical: Sample,
+    physical: Layout,
+    reads_left: u32,
+}
+
+/// O formato que o callback ainda mostra depois de o físico já ter mudado.
+#[derive(Clone, Copy, Debug)]
+struct Outdated {
+    format: Format,
     reads_left: u32,
 }
 
@@ -174,14 +286,28 @@ pub(crate) struct Device {
     settings: Settings,
     upcoming: Option<Upcoming>,
     name: &'static str,
+    /// Por onde o device se liga ao Mac, e para onde o som dele sai. `None` se ele não diz.
+    transport: Option<u32>,
+    source: Option<u32>,
+    /// Como o HAL o publica: 1 é mudo. `None` é o device sem esse controle.
+    mute: Option<u32>,
+    /// 0 é só o lado esquerdo e 1 é só o direito. Os DACs daqui só têm com `with_balance`.
+    pub(crate) balance: Option<f32>,
     rates: Vec<f64>,
-    samples: Vec<Sample>,
-    callback_format: CallbackFormat,
+    layouts: Vec<Layout>,
+    /// O formato físico de antes do player.
+    original: Layout,
     latency: u32,
     /// Só no device de bloco variável. `BLOCK` passa a ser o menor.
     largest_block: Option<u32>,
     /// O formato que o device passa a anunciar ao callback depois da primeira escrita.
     surprise: Option<Format>,
+    /// O mesmo, no formato físico.
+    physical_surprise: Option<Format>,
+    /// Com `Fault::CallbackSettlesLate`, o que as leituras do formato do callback ainda devolvem.
+    outdated_callback: Option<Outdated>,
+    /// Quantas vezes o player leu o formato do callback.
+    pub(crate) callback_format_reads: u32,
     faults: Vec<Fault>,
     /// O hog é de outro processo.
     pub(crate) other_app: bool,
@@ -190,8 +316,18 @@ pub(crate) struct Device {
 }
 
 impl Device {
-    /// O primeiro rate e o primeiro formato são os que o device usa antes do player.
+    /// Publica `samples` em estéreo misturável.
     pub(crate) fn new(name: &'static str, rates: &[f64], samples: &[Sample]) -> Self {
+        let mut layouts = Vec::with_capacity(samples.len());
+        for &sample in samples {
+            layouts.push(Layout::mixable(sample));
+        }
+        Self::publishing(name, rates, &layouts)
+    }
+
+    /// O player vê os formatos nesta ordem. O primeiro rate e o primeiro formato são os que o device usa
+    /// antes dele.
+    pub(crate) fn publishing(name: &'static str, rates: &[f64], layouts: &[Layout]) -> Self {
         // Um id nunca volta: o core guarda os listeners por device enquanto o processo viver, e no
         // `cargo test` os testes dividem o processo.
         static NEXT_OBJECT: AtomicU32 = AtomicU32::new(0x7F00_0000);
@@ -201,18 +337,25 @@ impl Device {
             stream: id + 1,
             settings: Settings {
                 rate: rates[0],
-                physical: samples[0],
+                physical: layouts[0],
                 volume: Some(0.25),
                 hogged: false,
             },
             upcoming: None,
             name,
+            transport: Some(kAudioDeviceTransportTypeUSB),
+            source: None,
+            mute: Some(0),
+            balance: None,
             rates: rates.to_vec(),
-            samples: samples.to_vec(),
-            callback_format: CallbackFormat::Float32,
+            layouts: layouts.to_vec(),
+            original: layouts[0],
             latency: DEVICE_LATENCY,
             largest_block: None,
             surprise: None,
+            physical_surprise: None,
+            outdated_callback: None,
+            callback_format_reads: 0,
             faults: Vec::new(),
             other_app: false,
             written: false,
@@ -223,7 +366,23 @@ impl Device {
     /// A saída de fone de um Mac com Apple Silicon: quatro rates, só float32.
     pub(crate) fn headphones() -> Self {
         let rates = [44_100.0, 48_000.0, 88_200.0, 96_000.0];
-        Self::new("Fones simulados", &rates, &[Sample::Float32])
+        Self {
+            balance: Some(0.5),
+            ..Self::new("Fones simulados", &rates, &[Sample::Float32])
+        }
+        .connected_by(Some(kAudioDeviceTransportTypeBuiltIn), Some(HEADPHONES))
+    }
+
+    pub(crate) fn speakers() -> Self {
+        Self::new("Caixas simuladas", &[48_000.0], &[Sample::Float32])
+            .connected_by(Some(kAudioDeviceTransportTypeBuiltIn), Some(SPEAKERS))
+    }
+
+    /// Sem isto, o device é USB.
+    pub(crate) fn connected_by(mut self, transport: Option<u32>, source: Option<u32>) -> Self {
+        self.transport = transport;
+        self.source = source;
+        self
     }
 
     /// Um DAC externo que publica inteiros de 16 e 24 bits.
@@ -232,13 +391,33 @@ impl Device {
         Self::new("DAC simulado", &rates, &[Sample::Int16, Sample::Int24])
     }
 
-    pub(crate) fn with_callback_format(mut self, callback_format: CallbackFormat) -> Self {
-        self.callback_format = callback_format;
+    /// Vale para todos os formatos que o device publica.
+    pub(crate) fn with_callback_format(mut self, callback: CallbackFormat) -> Self {
+        for layout in &mut self.layouts {
+            layout.callback = callback;
+        }
+        let original = Layout {
+            callback,
+            ..self.original
+        };
+        self.starting_in(original)
+    }
+
+    /// Antes do player o device está em `layout`, que pode não ser o primeiro da lista.
+    pub(crate) fn starting_in(mut self, layout: Layout) -> Self {
+        assert!(self.layouts.contains(&layout), "o device não o publica");
+        self.settings.physical = layout;
+        self.original = layout;
         self
     }
 
     pub(crate) fn with_surprise_format(mut self, format: Format) -> Self {
         self.surprise = Some(format);
+        self
+    }
+
+    pub(crate) fn with_physical_surprise(mut self, format: Format) -> Self {
+        self.physical_surprise = Some(format);
         self
     }
 
@@ -253,9 +432,37 @@ impl Device {
         self
     }
 
+    /// Sem volume, o device também não tem mudo, salvo com `with_mute_control` ou `muted`.
     pub(crate) fn with_volume(mut self, volume: Option<f32>) -> Self {
         self.settings.volume = volume;
+        if volume.is_none() {
+            self.mute = None;
+        }
         self
+    }
+
+    pub(crate) fn muted(mut self) -> Self {
+        self.mute = Some(1);
+        self
+    }
+
+    pub(crate) fn with_mute_control(mut self) -> Self {
+        self.mute = Some(0);
+        self
+    }
+
+    pub(crate) fn with_balance(mut self, balance: f32) -> Self {
+        self.balance = Some(balance);
+        self
+    }
+
+    /// O defeito aparece com o device já em uso.
+    pub(crate) fn develop(&mut self, fault: Fault) {
+        self.faults.push(fault);
+    }
+
+    pub(crate) fn recover_from(&mut self, fault: Fault) {
+        self.faults.retain(|known| *known != fault);
     }
 
     pub(crate) fn with_faults(mut self, faults: &[Fault]) -> Self {
@@ -293,27 +500,30 @@ impl Device {
         }
     }
 
+    pub(crate) fn adjust_by_hand(&mut self, settings: Settings) {
+        self.settings = settings;
+        self.upcoming = None;
+    }
+
+    /// O ouvinte mexe no volume pelo teclado ou pelo próprio aparelho.
+    pub(crate) fn turn_volume(&mut self, volume: f32, muted: bool) {
+        self.settings.volume = Some(volume);
+        self.mute = Some(u32::from(muted));
+    }
+
     pub(crate) fn format_for_callback(&self) -> Format {
-        let rate = self.settings.rate;
         if let Some(surprise) = self.surprise.filter(|_| self.written) {
             return surprise;
         }
-        match self.callback_format {
-            CallbackFormat::Float32 => Sample::Float32.format(rate),
-            CallbackFormat::SameAsPhysical => self.settings.physical.format(rate),
-            CallbackFormat::Float32PerChannel => {
-                let mut format = Sample::Float32.format(rate);
-                format.mFormatFlags |= kAudioFormatFlagIsNonInterleaved;
-                format.mBytesPerFrame = Sample::Float32.bytes();
-                format.mBytesPerPacket = format.mBytesPerFrame;
-                format
-            }
-        }
+        let Settings { rate, physical, .. } = self.settings;
+        physical.format_for_callback(rate)
     }
 
     /// A propriedade existe, mesmo que a leitura dela falhe.
     pub(crate) fn publishes(&mut self, object: AudioObjectID, selector: u32) -> bool {
         selector == kAudioDevicePropertyVolumeScalar && self.has(Fault::VolumeUnreadable)
+            || selector == kAudioDevicePropertyMute && self.has(Fault::MuteUnreadable)
+            || selector == kAudioDevicePropertyStereoPan && self.has(Fault::BalanceUnreadable)
             || selector == kAudioDevicePropertyUsesVariableBufferFrameSizes
                 && self.has(Fault::LargestBlockUnreadable)
             || self.read(object, selector).is_ok()
@@ -355,16 +565,17 @@ impl Device {
             kAudioStreamPropertyPhysicalFormat => {
                 self.settle_a_little();
                 let Settings { rate, physical, .. } = self.settings;
-                Ok(format_bytes(&physical.format(rate)))
+                let surprise = self.physical_surprise.filter(|_| self.written);
+                Ok(format_bytes(&surprise.unwrap_or(physical.format(rate))))
             }
-            kAudioStreamPropertyVirtualFormat => Ok(format_bytes(&self.format_for_callback())),
+            kAudioStreamPropertyVirtualFormat => Ok(format_bytes(&self.read_callback_format())),
             kAudioStreamPropertyLatency => Ok(STREAM_LATENCY.to_ne_bytes().to_vec()),
             kAudioStreamPropertyAvailablePhysicalFormats => {
                 let mut out = Vec::new();
                 for &rate in &self.rates {
-                    for sample in &self.samples {
+                    for layout in &self.layouts {
                         // Um `AudioStreamRangedDescription`: o formato e a faixa de rates dele.
-                        out.extend(format_bytes(&sample.format(rate)));
+                        out.extend(format_bytes(&layout.format(rate)));
                         out.extend(range_bytes(rate));
                     }
                 }
@@ -379,13 +590,11 @@ impl Device {
         reason = "os nomes são os do cabeçalho da Apple"
     )]
     fn read_device(&mut self, selector: u32) -> Result<Vec<u8>, OSStatus> {
-        let volume = if self.has(Fault::VolumeUnreadable) {
-            None
-        } else {
-            self.settings.volume
-        };
-        let volume = volume.ok_or(UNKNOWN_PROPERTY);
         match selector {
+            kAudioDevicePropertyVolumeScalar
+            | kAudioDevicePropertyVolumeDecibels
+            | kAudioDevicePropertyMute
+            | kAudioDevicePropertyStereoPan => self.read_volume(selector),
             kAudioObjectPropertyName => Ok(retained_string(self.name)),
             kAudioDevicePropertyDeviceUID => Ok(retained_string(&format!("uid-{}", self.id))),
             kAudioDevicePropertyStreams => Ok(self.stream.to_ne_bytes().to_vec()),
@@ -425,14 +634,45 @@ impl Device {
             }
             kAudioDevicePropertyLatency => Ok(self.latency.to_ne_bytes().to_vec()),
             kAudioDevicePropertyDeviceIsAlive => Ok(1u32.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyHogMode if self.has(Fault::HogUnreadable) => Err(UNKNOWN_PROPERTY),
             kAudioDevicePropertyHogMode => Ok(self.hog_owner().to_ne_bytes().to_vec()),
-            kAudioDevicePropertyVolumeScalar => volume.map(|scalar| scalar.to_ne_bytes().to_vec()),
-            kAudioDevicePropertyVolumeDecibels => {
-                volume.map(|scalar| (-63.5 * (1.0 - scalar)).to_ne_bytes().to_vec())
-            }
-            kAudioDevicePropertyMute => volume.map(|_| 0u32.to_ne_bytes().to_vec()),
+            kAudioDevicePropertyTransportType => published(self.transport),
+            kAudioDevicePropertyDataSource => published(self.source),
             _ => Err(UNKNOWN_PROPERTY),
         }
+    }
+
+    /// O que muda a força do som em cada lado.
+    #[expect(
+        non_upper_case_globals,
+        reason = "os nomes são os do cabeçalho da Apple"
+    )]
+    fn read_volume(&self, selector: u32) -> Result<Vec<u8>, OSStatus> {
+        let volume = self
+            .settings
+            .volume
+            .filter(|_| !self.has(Fault::VolumeUnreadable) && !self.has(Fault::VolumeGone));
+        let level = match selector {
+            kAudioDevicePropertyVolumeScalar => volume,
+            kAudioDevicePropertyVolumeDecibels if self.has(Fault::DecibelsUnreadable) => None,
+            kAudioDevicePropertyVolumeDecibels => {
+                let full = if self.has(Fault::GainAtFull) {
+                    6.0
+                } else {
+                    0.0
+                };
+                volume.map(|scalar| full - 63.5 * (1.0 - scalar))
+            }
+            kAudioDevicePropertyStereoPan if self.has(Fault::BalanceUnreadable) => None,
+            kAudioDevicePropertyStereoPan => self.balance,
+            kAudioDevicePropertyMute => {
+                let readable = !self.has(Fault::MuteUnreadable);
+                return published(self.mute.filter(|_| readable));
+            }
+            _ => None,
+        };
+        let level = level.ok_or(UNKNOWN_PROPERTY)?;
+        Ok(level.to_ne_bytes().to_vec())
     }
 
     fn hog_owner(&self) -> pid_t {
@@ -494,19 +734,60 @@ impl Device {
 
     /// Recusa o formato de um rate que o device ainda não assumiu.
     fn write_physical_format(&mut self, format: &Format) -> Result<(), OSStatus> {
-        let sample = Sample::of(format).ok_or(UNSUPPORTED_FORMAT)?;
-        let changes = sample != self.settings.physical;
-        let original = sample == self.samples[0];
+        let mut published = None;
+        for &layout in &self.layouts {
+            if same_format(&layout.format(format.mSampleRate), format) {
+                published = Some(layout);
+            }
+        }
+        let layout = published.ok_or(UNSUPPORTED_FORMAT)?;
+        let changes = layout != self.settings.physical;
+        let original = layout == self.original;
         accept(!(changes && self.has(Fault::PhysicalFormatRefused)))?;
         accept(!(original && self.has(Fault::OriginalFormatRefused)))?;
-        accept(self.samples.contains(&sample))?;
         accept(same_rate(format.mSampleRate, self.settings.rate))?;
-        self.adopt(self.settings.rate, sample);
+        if self.has(Fault::PhysicalFormatIgnored)
+            || original && self.has(Fault::OriginalFormatIgnored)
+        {
+            return Ok(());
+        }
+        if self.has(Fault::PhysicalFormatSettlesOnVolume) {
+            self.upcoming = Some(Upcoming {
+                rate: self.settings.rate,
+                physical: layout,
+                reads_left: u32::MAX,
+            });
+            return Ok(());
+        }
+        let rate = if self.has(Fault::RateFallsBack) {
+            self.rates[0]
+        } else {
+            self.settings.rate
+        };
+        self.adopt(rate, layout);
         Ok(())
     }
 
-    fn adopt(&mut self, rate: f64, physical: Sample) {
+    fn read_callback_format(&mut self) -> Format {
+        self.callback_format_reads += 1;
+        if let Some(outdated) = self.outdated_callback.as_mut()
+            && outdated.reads_left > 0
+        {
+            outdated.reads_left -= 1;
+            return outdated.format;
+        }
+        self.format_for_callback()
+    }
+
+    fn adopt(&mut self, rate: f64, physical: Layout) {
         const READS_TO_SETTLE: u32 = 2;
+        if self.has(Fault::CallbackSettlesLate) {
+            // A da aquisição vê o formato velho, e a da conferência já veria o novo.
+            self.outdated_callback = Some(Outdated {
+                format: self.format_for_callback(),
+                reads_left: 1,
+            });
+        }
         if self.has(Fault::SettlesLate) {
             self.upcoming = Some(Upcoming {
                 rate,
@@ -532,6 +813,10 @@ impl Device {
     }
 
     fn write_volume(&mut self, scalar: f32) -> Result<(), OSStatus> {
+        if self.has(Fault::PhysicalFormatSettlesOnVolume) {
+            self.settings = self.settled();
+            self.upcoming = None;
+        }
         if self.has(Fault::GoneOnVolume) {
             self.alive = false;
             return Err(BAD_OBJECT);
@@ -541,11 +826,19 @@ impl Device {
                 .retain(|fault| *fault != Fault::FirstVolumeIgnored);
             return Ok(());
         }
-        if self.settings.volume.is_none() {
-            return Err(UNKNOWN_PROPERTY);
-        }
-        if !self.has(Fault::VolumeIgnored) {
-            self.settings.volume = Some(scalar);
+        let volume = self
+            .settings
+            .volume
+            .filter(|_| !self.has(Fault::VolumeGone))
+            .ok_or(UNKNOWN_PROPERTY)?;
+        let stuck = scalar > volume && self.has(Fault::VolumeNeverRises);
+        if !stuck && !self.has(Fault::VolumeIgnored) {
+            let coarse = self.has(Fault::CoarseVolume);
+            self.settings.volume = Some(if coarse {
+                (scalar * 10.0).round() / 10.0
+            } else {
+                scalar
+            });
         }
         Ok(())
     }
@@ -560,6 +853,11 @@ pub(crate) enum Request {
     PhysicalFormat(Format),
     CallbackFormat(Format),
     Volume(f32),
+}
+
+fn published(code: Option<u32>) -> Result<Vec<u8>, OSStatus> {
+    let code = code.ok_or(UNKNOWN_PROPERTY)?;
+    Ok(code.to_ne_bytes().to_vec())
 }
 
 fn accept(supported: bool) -> Result<(), OSStatus> {

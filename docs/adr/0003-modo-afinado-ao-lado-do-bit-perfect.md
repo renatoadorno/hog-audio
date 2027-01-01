@@ -4,7 +4,8 @@ Data: 2026-09-08
 
 ## Status
 
-Aceito.
+Aceito. A [ADR 0008](0008-veredito-do-core-e-conferencia-do-device.md) muda dois pontos: a linha da
+afinação na CLI não afirma mais bit-perfect, e a negociação difere da do exclusivo no inteiro de 32 bits.
 
 ## Contexto
 

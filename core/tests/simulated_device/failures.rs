@@ -10,12 +10,14 @@ use hog_audio::transitions::PlayerState;
 use hog_audio::tuning::curve::{Curve, CurvePoint};
 use hog_audio::volume::{VolumeRequest, VolumeUnit};
 
-use crate::device::{Device, Fault, Format, Sample};
+use crate::device::{Device, Fault, Format, Sample, Settings};
 use crate::hal::{self, Write};
 use crate::mac::{Rig, playback_leftovers};
 use crate::track::{Spec, Track};
 
 const BOTH_MODES: [OutputMode; 2] = [OutputMode::Exclusive, OutputMode::Shared];
+
+const NOT_GIVEN_BACK: &str = "não consegui devolver o formato físico original";
 
 /// Um device que a faixa de 96 kHz e 24 bits obriga a mudar. O exclusivo mexe em tudo: rate, formato
 /// e volume, que começa acima do teto. O compartilhado só negocia o formato em uso, e por isso fica
@@ -46,7 +48,7 @@ fn start_fails(mode: OutputMode, device: Device, prepare: impl Fn(&Engine), reas
     play_fails_and_gives_back(&rig, reason);
 }
 
-fn play_fails_and_gives_back(rig: &Rig, reason: &str) {
+pub(crate) fn play_fails_and_gives_back(rig: &Rig, reason: &str) {
     let before = hal::settings();
 
     let error = rig.engine.play().expect_err("a partida deveria falhar");
@@ -304,11 +306,266 @@ fn falha_na_volta_nao_esconde_a_falha_da_partida() {
         error.contains("não consegui iniciar a reprodução"),
         "{error}"
     );
+    assert!(error.contains(NOT_GIVEN_BACK), "{error}");
+    assert!(!hal::settings().hogged, "o hog é solto mesmo assim");
+}
+
+/// O mesmo quando a partida nem passa da aquisição: o formato já tinha sido escrito.
+#[test]
+fn falha_na_volta_nao_esconde_a_falha_da_aquisicao() {
+    let track = track_96_24();
+    let faults = [
+        Fault::CallbackFormatUnreadable,
+        Fault::OriginalFormatRefused,
+    ];
+    let rig = Rig::with(device_for(OutputMode::Exclusive).with_faults(&faults));
+    rig.engine.load(track.path()).expect("deveria carregar");
+
+    let error = rig.engine.play().expect_err("a partida deveria falhar");
+
     assert!(
-        error.contains("não consegui devolver o formato físico original"),
+        error.contains("não consegui ler o formato que o device vai entregar ao callback"),
         "{error}"
     );
+    assert!(error.contains(NOT_GIVEN_BACK), "{error}");
     assert!(!hal::settings().hogged, "o hog é solto mesmo assim");
+}
+
+/// Quem fecha o player tem de saber que o DAC ficou noutro formato. Responde assim todas as vezes: a fila
+/// chama o `shutdown` por conta própria e descarta a resposta.
+#[test]
+fn o_shutdown_nao_diz_que_deu_certo_com_o_device_noutro_formato() {
+    for start_fault in [Fault::CallbackFormatUnreadable, Fault::StartRefused] {
+        let track = track_96_24();
+        let faults = [start_fault, Fault::OriginalFormatRefused];
+        let rig = Rig::with(device_for(OutputMode::Exclusive).with_faults(&faults));
+        let before = hal::settings();
+        rig.engine.load(track.path()).expect("deveria carregar");
+        rig.engine.play().expect_err("a partida deveria falhar");
+        assert_eq!(hal::settings().physical.sample, Sample::Int24);
+
+        for _ in 0..2 {
+            let error = rig
+                .engine
+                .shutdown()
+                .expect_err("o device continua noutro formato");
+            assert!(error.contains(NOT_GIVEN_BACK), "{start_fault:?}: {error}");
+        }
+
+        hal::adjust_by_hand(before);
+        assert_eq!(rig.engine.shutdown(), Ok(()), "o device já voltou");
+    }
+}
+
+/// O formato novo é escolha de quem o pôs, e não sobra do player.
+#[test]
+fn o_erro_da_volta_some_quando_o_usuario_escolhe_outro_formato() {
+    let track = track_96_24();
+    let faults = [Fault::StartRefused, Fault::OriginalFormatRefused];
+    let rig = Rig::with(device_for(OutputMode::Exclusive).with_faults(&faults));
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig.engine.play().expect_err("a partida deveria falhar");
+
+    hal::adjust_by_hand(Settings {
+        rate: 48_000.0,
+        ..hal::settings()
+    });
+
+    assert_eq!(rig.engine.shutdown(), Ok(()));
+}
+
+/// O volume o ouvinte vê e ajusta. O aviso repetido é para o formato, que ninguém vê.
+#[test]
+fn a_volta_que_falha_so_no_volume_e_contada_uma_vez() {
+    let device = device_for(OutputMode::Exclusive).with_faults(&[Fault::VolumeNeverRises]);
+    let rig = Rig::with(device);
+    rig.play(&track_96_24());
+
+    let error = rig
+        .engine
+        .shutdown()
+        .expect_err("o volume ficou em 50%, e era 90%");
+
+    assert!(
+        error.contains("não consegui devolver o volume original"),
+        "{error}"
+    );
+    assert_eq!(rig.engine.shutdown(), Ok(()));
+}
+
+/// `noErr` também não prova que a volta valeu.
+#[test]
+fn o_device_que_aceita_o_formato_de_volta_e_nao_o_assume_e_acusado() {
+    let device = device_for(OutputMode::Exclusive).with_faults(&[Fault::OriginalFormatIgnored]);
+    let rig = Rig::with(device);
+    rig.play(&track_96_24());
+
+    for _ in 0..2 {
+        let error = rig
+            .engine
+            .shutdown()
+            .expect_err("o device continua noutro formato");
+        assert!(error.contains(NOT_GIVEN_BACK), "{error}");
+    }
+    assert_eq!(hal::settings().physical.sample, Sample::Int24);
+}
+
+/// A faixa seguinte toma por original o formato que a anterior deixou, e a volta dela dá certo.
+#[test]
+fn a_volta_que_falhou_entre_as_faixas_tambem_chega_ao_shutdown() {
+    let faults = [Fault::OriginalFormatRefused];
+    let rig = Rig::with(device_for(OutputMode::Exclusive).with_faults(&faults));
+    rig.play(&track_96_24());
+    rig.play(&track_96_24());
+
+    let error = rig
+        .engine
+        .shutdown()
+        .expect_err("o device continua noutro formato");
+
+    assert!(error.contains(NOT_GIVEN_BACK), "{error}");
+}
+
+/// Sem saber de quem é o hog, o player não escreve no device: poderia ser o de outro app. Também não pode
+/// esquecê-lo, ou ele ficaria preso ao player, no volume e no rate da faixa, e todo Play seguinte seria recusado.
+#[test]
+fn o_device_que_nao_diz_o_dono_na_recusa_e_devolvido_quando_disser() {
+    let track = track_96_24();
+    let refusals: [fn(); 2] = [
+        || hal::when_hog_is_taken(hal::hide_hog_owner),
+        || hal::when_volume_is_checked(hal::hide_hog_owner),
+    ];
+    for refuse in refusals {
+        let refused = || {
+            let rig = Rig::with(Device::headphones().with_volume(Some(0.45)));
+            rig.engine.load(track.path()).expect("deveria carregar");
+            rig.engine.set_volume(0.1).expect("deveria guardar");
+            let before = hal::settings();
+            refuse();
+            let error = rig.engine.play().expect_err("o dono não se lê");
+            assert!(error.contains("não consegui ler quem usa"), "{error}");
+            assert!(error.contains("a restauração falhou"), "{error}");
+            assert!(!hal::writes().contains(&Write::Start));
+            (rig, before)
+        };
+
+        let (rig, before) = refused();
+        rig.engine
+            .shutdown()
+            .expect_err("o device continua com o player");
+        hal::show_hog_owner();
+        rig.engine.shutdown().expect("agora ele volta");
+        assert_eq!(hal::settings(), before, "ao fechar");
+        drop(rig);
+
+        let (rig, before) = refused();
+        hal::show_hog_owner();
+        rig.engine.play().expect("o Play seguinte o devolve antes");
+        assert_eq!(hal::settings().volume, Some(0.1), "o pedido vale");
+        rig.engine.shutdown().expect("deveria soltar");
+        assert_eq!(hal::settings(), before, "depois de tocar");
+        drop(rig);
+
+        // Com o hog preso, a saída padrão é outra: a faixa iria para as caixas.
+        let (rig, _) = refused();
+        hal::show_hog_owner();
+        rig.engine.load(track.path()).expect("deveria carregar");
+        let output = rig.engine.output_device_name();
+        assert_eq!(output.as_deref(), Some("Fones simulados"), "na carga");
+    }
+}
+
+/// Escrever o hog alterna a posse: um Play que não soubesse que o device ainda é do player o soltaria no meio da
+/// partida, e a volta dele se perderia.
+#[test]
+fn o_play_repetido_com_o_dono_ilegivel_nao_solta_o_device() {
+    let track = track_96_24();
+    let rig = Rig::with(device_for(OutputMode::Exclusive));
+    rig.engine.load(track.path()).expect("deveria carregar");
+    let before = hal::settings();
+    hal::when_volume_is_checked(hal::hide_hog_owner);
+    rig.engine.play().expect_err("o dono não se lê");
+    let writes = hal::writes().len();
+
+    let error = rig.engine.play().expect_err("o dono continua sem se ler");
+
+    assert!(error.contains("não consegui ler quem usa"), "{error}");
+    assert_eq!(
+        hal::writes().len(),
+        writes,
+        "nada é escrito sem saber o dono"
+    );
+    hal::show_hog_owner();
+    rig.engine.shutdown().expect("agora ele volta");
+    assert_eq!(hal::settings(), before);
+}
+
+/// O device foi solto por fora, e o Play seguinte o tomou de novo sem saber da volta que faltava. Ela não pode
+/// acontecer com a faixa tocando: o device iria aos 90% de antes do player com a tela em 10%.
+#[test]
+fn a_volta_atrasada_nao_mexe_no_device_que_esta_tocando() {
+    let track = track_96_24();
+    let rig = Rig::with(device_for(OutputMode::Exclusive));
+    rig.engine.load(track.path()).expect("deveria carregar");
+    rig.engine.set_volume(0.1).expect("deveria guardar");
+    hal::when_volume_is_checked(hal::hide_hog_owner);
+    rig.engine.play().expect_err("o dono não se lê");
+    hal::lose_hog();
+    hal::when_owner_is_read(hal::show_hog_owner);
+    rig.engine.play().expect("o device não é de ninguém");
+    assert_eq!(hal::settings().volume, Some(0.1));
+    let writes = hal::writes().len();
+
+    rig.play(&track);
+
+    let next = hal::writes().get(writes).copied();
+    assert_eq!(next, Some(Write::Stop), "nada antes de a faixa parar");
+    assert_eq!(hal::settings().volume, Some(0.1));
+}
+
+/// O mesmo na soltura de uma faixa que tocava.
+#[test]
+fn o_device_que_nao_diz_o_dono_na_soltura_e_devolvido_quando_disser() {
+    let rig = Rig::with(device_for(OutputMode::Exclusive));
+    let before = hal::settings();
+    rig.play(&track_96_24());
+    hal::hide_hog_owner();
+    rig.engine
+        .shutdown()
+        .expect_err("o device continua com o player");
+
+    hal::show_hog_owner();
+    rig.engine.shutdown().expect("agora ele volta");
+
+    assert_eq!(hal::settings(), before);
+}
+
+/// O device que some no meio da soltura não responde mais nada. Não há o que devolver, nem o que avisar.
+#[test]
+fn o_device_que_some_no_meio_da_soltura_nao_fica_para_depois() {
+    let rig = Rig::with(device_for(OutputMode::Exclusive));
+    rig.play(&track_96_24());
+    hal::when_callback_is_destroyed(|| hal::between_owner_and_life(hal::unplug));
+
+    rig.engine.shutdown().expect("não há o que devolver");
+}
+
+/// Enquanto o dono não se lia, outro app tomou o device: ele não é mais do player, e nada pode ser escrito nele.
+#[test]
+fn o_device_que_ja_tem_outro_dono_nao_recebe_a_volta_atrasada() {
+    let track = track_96_24();
+    let rig = Rig::with(device_for(OutputMode::Exclusive));
+    rig.engine.load(track.path()).expect("deveria carregar");
+    hal::when_volume_is_checked(hal::hide_hog_owner);
+    let error = rig.engine.play().expect_err("o dono não se lê");
+    assert!(error.contains("não consegui ler quem usa"), "{error}");
+
+    hal::take_by_other_app();
+    hal::show_hog_owner();
+    let writes = hal::writes().len();
+    rig.engine.shutdown().expect("não há mais o que devolver");
+
+    assert_eq!(hal::writes().len(), writes, "o device é de outro app");
 }
 
 /// Depois que o device some, nada mais pode ser escrito nele.

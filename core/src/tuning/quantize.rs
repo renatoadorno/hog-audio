@@ -1,8 +1,7 @@
 //! Converte as amostras filtradas para o formato que o device espera.
 //!
-//! No modo bit-perfect este módulo não existe no caminho: o decodificador já entrega no
-//! formato do DAC e ninguém toca nos bytes. Ele só aparece quando a afinação está ligada, e
-//! aí é a última etapa antes do ring buffer.
+//! Sem afinação este módulo não existe no caminho: o decodificador já entrega no formato do
+//! callback, e o player não toca nos bytes. Com ela, é a última etapa antes do ring buffer.
 //!
 //! Quando o destino é inteiro, a conversão adiciona **dither TPDF**. Truncar direto produz
 //! distorção correlacionada com o sinal — audível justamente na passagem baixa, onde ela

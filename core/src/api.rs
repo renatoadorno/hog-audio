@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use crate::bit_perfect::Verdict;
 use crate::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry};
 use crate::output_mode::OutputMode;
 use crate::queue::{QueueAction, TrackFailure, next_playable, on_navigate, on_next, on_previous};
@@ -32,6 +33,11 @@ pub struct Snapshot {
     pub output_mode: OutputMode,
     /// O device está seguro em modo exclusivo agora, que o selo mostra.
     pub hog_held: bool,
+    /// Se o que sai agora é bit-perfect e, se não, por quê (ADR 0008). Muda com o volume, no meio da faixa.
+    /// `None` quando o player não usa device nenhum, como com a faixa só carregada. Só mostre "bit-perfect" a
+    /// partir daqui.
+    #[uniffi(default = None)]
+    pub verdict: Option<Verdict>,
 }
 
 /// `id` é a identidade da linha: único no processo e nunca reaproveitado, nem depois de
@@ -340,9 +346,9 @@ impl AudioPlayer {
             .map_err(|message| PlayerError::State { message })
     }
 
-    /// Aplica o volume direto no device, nunca em software sobre as amostras — é assim que a
-    /// reprodução continua bit-perfect. `scalar` é grampeado em 0..1 antes de chegar ao
-    /// hardware, então o Swift não precisa validar o próprio input.
+    /// Pede o volume ao device: o player não o aplica nas amostras, mas o macOS pode aplicar. No fone do
+    /// Mac ele o faz depois do callback, e por isso abaixo de 100% o `verdict` do `snapshot` nunca é
+    /// bit-perfect. `scalar` é grampeado em 0..1, então o Swift não precisa validar o próprio input.
     pub fn set_volume(&self, scalar: f32) -> Result<(), PlayerError> {
         let _command = self.command_lock();
         self.ensure_running()?;
@@ -352,9 +358,10 @@ impl AudioPlayer {
             .map_err(|message| PlayerError::Device { message })
     }
 
-    /// Só lê atômicos, então nunca bloqueia — mesmo com um `play` lento segurando o mutex do
-    /// engine na aquisição do hog. É o que permite a interface consultar dez vezes por
-    /// segundo sem travar.
+    /// Nunca espera o engine, mesmo com um `play` lento segurando o mutex dele na aquisição do hog. É o que
+    /// permite a interface consultar dez vezes por segundo sem travar. O device só é lido quando avisa que
+    /// algo mudou, como o volume mexido por fora, enquanto um volume pedido não chegou a ele, quando a música
+    /// para de andar ou, se ele não avisa nada, de tempos em tempos.
     pub fn snapshot(&self) -> Snapshot {
         self.engine.poll_finished();
         let status = self.engine.status();
@@ -372,6 +379,7 @@ impl AudioPlayer {
             problem_seq: status.problem_seq(),
             output_mode: status.output_mode(),
             hog_held: status.hog_held(),
+            verdict: status.verdict(),
         }
     }
 

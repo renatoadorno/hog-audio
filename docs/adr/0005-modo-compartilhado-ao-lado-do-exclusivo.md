@@ -7,6 +7,10 @@ Data: 2026-10-31
 Aceito. Muda a premissa do README de que o player sempre
 toma o device em modo exclusivo (seção "O que ele faz"); o exclusivo continua sendo o padrão.
 
+A [ADR 0008](0008-veredito-do-core-e-conferencia-do-device.md) muda dois pontos: a negociação difere da do
+exclusivo no inteiro de 32 bits, e o volume é o do device, que no fone do Mac é aplicado por software, e não
+no hardware.
+
 ## Contexto
 
 O usuário ouve de dois jeitos ([ADR 0004](0004-arquivo-com-perda-sem-perda-do-app.md)): na

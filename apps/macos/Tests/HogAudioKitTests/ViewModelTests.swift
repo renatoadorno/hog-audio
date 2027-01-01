@@ -45,6 +45,11 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     var advances = 0
     var advanceDelay: TimeInterval = 0
     var selectionDelay: TimeInterval = 0
+    // Segura o comando depois de a faixa nova já estar no snapshot, como no engine.
+    var trackChangeGate: DispatchSemaphore?
+    // O mesmo no Play, na pausa e na troca de modo.
+    var reopenGate: DispatchSemaphore?
+    private var holdingCommand = false
     // O relógio da faixa: é o que avança a cada tique do poll enquanto toca.
     var elapsed: Double = 0
     // A perda do device: o snapshot levanta a suspeita e o `recover` confirma, como no engine.
@@ -62,6 +67,8 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     // O modo escolhido, como o engine guarda: muda mesmo quando a troca falha.
     var currentMode: OutputMode = .exclusive
     var modeFailure: Error?
+    // O core tira o veredito do volume que o device tem, e não do pedido.
+    var verdict: (_ deviceVolume: Float?) -> Verdict? = { _ in nil }
 
     // O formato do arquivo no disco. O teste o muda para trocar o arquivo depois da carga.
     var fileFormat = TrackFormat(
@@ -80,6 +87,22 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     var lastTrackRefused = false
 
     private func track() -> TrackFormat { fileFormat }
+    private func holdTrackChange() { hold(at: trackChangeGate) }
+    private func hold(at gate: DispatchSemaphore?) {
+        guard let gate else { return }
+        lock.withLock { holdingCommand = true }
+        gate.wait()
+    }
+    /// Espera o comando chegar ao portão. `false` se ele não chegou: sem prazo, um comando que nunca corre
+    /// travaria o gate em vez de reprovar.
+    func holdsTheCommand() async -> Bool {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !lock.withLock({ holdingCommand }) {
+            guard ContinuousClock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        return true
+    }
     func loadedTrack() -> TrackFormat? {
         lock.lock()
         defer { lock.unlock() }
@@ -114,6 +137,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     }
     func selectTrack(index: UInt32) throws -> TrackFormat {
         if selectionDelay > 0 { Thread.sleep(forTimeInterval: selectionDelay) }
+        defer { holdTrackChange() }
         lock.lock()
         defer { lock.unlock() }
         guard Int(index) < items.count else { throw PlayerError.State(message: "índice inválido") }
@@ -144,6 +168,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     }
     func advance() throws -> TrackFormat? {
         if advanceDelay > 0 { Thread.sleep(forTimeInterval: advanceDelay) }
+        defer { holdTrackChange() }
         lock.lock()
         defer { lock.unlock() }
         advances += 1
@@ -168,6 +193,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         return try selectTrack(index: UInt32(index))
     }
     func play() throws {
+        defer { hold(at: reopenGate) }
         lock.lock()
         calls.append("play")
         if let playFailure {
@@ -184,6 +210,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         gate?.wait()
     }
     func pause() throws {
+        defer { hold(at: reopenGate) }
         lock.lock()
         defer { lock.unlock() }
         calls.append("pause")
@@ -210,9 +237,11 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
             queueVersion: queueVersion, deviceSuspect: deviceSuspect,
             problemSeq: problemSeq, outputMode: currentMode,
             hogHeld: currentMode == .exclusive
-                && [.playing, .paused, .finished].contains(state))
+                && [.playing, .paused, .finished].contains(state),
+            verdict: verdict(actualVolume))
     }
     func setOutputMode(mode: OutputMode) throws {
+        defer { hold(at: reopenGate) }
         lock.lock()
         defer { lock.unlock() }
         calls.append("modo \(mode == .shared ? "compartilhado" : "exclusivo")")
@@ -253,6 +282,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         return items
     }
     func navigate(steps: Int32) throws -> TrackFormat {
+        defer { holdTrackChange() }
         lock.lock()
         defer { lock.unlock() }
         navigations.append(steps)
@@ -277,6 +307,7 @@ extension FakePlayer {
     /// Como o engine: removida a faixa atual, quem assume a posição é carregado aqui mesmo e
     /// o formato dela volta na resposta.
     func removeTrackId(id: UInt64) throws -> TrackFormat? {
+        defer { holdTrackChange() }
         lock.lock()
         defer { lock.unlock() }
         guard let index = items.firstIndex(where: { $0.id == id }) else {
@@ -685,6 +716,36 @@ private func playingWithVolume(_ volume: Float?) -> (PlayerViewModel, FakePlayer
     #expect(model.volume == 0.5)
 }
 
+/// O DAC sem volume toca bit-perfect, e um slider em 50% ao lado disso não diria nada de verdadeiro.
+@Test @MainActor func comODeviceSemVolumeOSliderFicaDesligadoESemPorcentagem() async {
+    let (model, fake) = playingWithVolume(0.5)
+    fake.verdict = { _ in .bitPerfect }
+    model.refresh()
+    #expect(model.hasVolume)
+    #expect(model.volumeText == "50%")
+
+    fake.actualVolume = nil
+    model.refresh()
+    #expect(!model.hasVolume)
+    #expect(model.volumeText == "—")
+    #expect(model.volumeHelp == "O player não ajusta o volume deste device")
+
+    // Na troca de faixa o core solta o device por um instante, e o slider não pode piscar.
+    let gate = DispatchSemaphore(value: 0)
+    fake.trackChangeGate = gate
+    fake.verdict = { _ in nil }
+    model.selectTrack(id: 2)
+    model.refresh()
+    #expect(!model.hasVolume)
+    gate.signal()
+    await model.pendingCommand?.value
+
+    // Sem device em uso, o próximo pode ter volume.
+    fake.state = .loaded
+    model.refresh()
+    #expect(model.hasVolume)
+}
+
 @Test @MainActor func volumeIgualAoDoDeviceNaoArredondaOSlider() async {
     let (model, _) = playingWithVolume(0.5)
 
@@ -694,6 +755,160 @@ private func playingWithVolume(_ volume: Float?) -> (PlayerViewModel, FakePlayer
     model.refresh()
 
     #expect(model.volume == 0.35)
+}
+
+private func headphonesVerdict(deviceVolume: Float?) -> Verdict {
+    deviceVolume == 1 ? .bitPerfect : .altered(cause: .headphonesVolume)
+}
+
+@Test @MainActor func oMotivoSegueOVolumeMexidoNaTelaEPorFora() async {
+    let (model, fake) = playingWithVolume(0.5)
+    fake.verdict = headphonesVerdict(deviceVolume:)
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    fake.state = .playing
+    model.refresh()
+    #expect(model.display.technicalLine == "44.1 kHz · 16 bit · flac · hog ativo · volume < 100%")
+
+    model.applyVolume(1)
+    await model.pendingCommand?.value
+    model.refresh()
+    #expect(model.display.technicalLine == "44.1 kHz · 16 bit · flac · hog ativo · bit-perfect")
+
+    fake.actualVolume = 0.94
+    model.refresh()
+    #expect(model.display.technicalLine.hasSuffix("volume < 100%"))
+    #expect(!model.display.outputModeHelp.contains("bit-perfect"))
+}
+
+/// Entre 99,5% e 100% a diferença cabe na tolerância do slider, mas não na do veredito.
+@Test @MainActor func oSliderNaoDizCemPorCentoComODeviceAbaixo() {
+    let (model, fake) = playingWithVolume(1)
+    #expect(model.volume == 1)
+
+    fake.actualVolume = 0.997
+    model.refresh()
+    #expect(model.volume < 1)
+
+    fake.actualVolume = 1
+    model.refresh()
+    #expect(model.volume == 1)
+}
+
+/// A última faixa acabou, o device continua seguro, e o motivo na linha técnica segue o volume dele.
+@Test @MainActor func oSliderSegueOVolumeDepoisDoFimDaUltimaFaixa() {
+    let (model, fake) = playingWithVolume(0.5)
+    fake.currentIndex = 1
+    fake.state = .finished
+
+    fake.actualVolume = 1
+    model.refresh()
+
+    #expect(model.volume == 1)
+}
+
+/// O core já responde pela faixa nova, e o formato na tela ainda é o da antiga: juntos, diriam "AAC" e
+/// "bit-perfect" na mesma linha.
+@Test(arguments: ["seleção", "próxima", "remoção", "auto-avanço"])
+@MainActor func naTrocaDeFaixaOVereditoEsperaOFormatoDaFaixaNova(comando: String) async {
+    let (model, fake) = playingWithVolume(1)
+    fake.fileFormat = TrackFormat(
+        sampleRate: 44100, bitDepth: nil, bitrateKbps: 339, channels: 2,
+        codec: "aac", deviceName: "Fake", totalSeconds: 10)
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    fake.fileFormat = TrackFormat(
+        sampleRate: 96000, bitDepth: 24, bitrateKbps: nil, channels: 2,
+        codec: "flac", deviceName: "Fake", totalSeconds: 10)
+
+    let gate = DispatchSemaphore(value: 0)
+    fake.trackChangeGate = gate
+    switch comando {
+    case "seleção": model.selectTrack(id: 2)
+    case "próxima": model.next()
+    case "remoção": model.removeTrack(id: 1)
+    default:
+        fake.state = .finished
+        model.refresh()
+    }
+    let troca = model.pendingCommand
+    #expect(await fake.holdsTheCommand())
+    fake.state = .playing
+    fake.verdict = { _ in .bitPerfect }
+    model.refresh()
+    #expect(model.display.technicalLine == "44.1 kHz · AAC 339 kbps · hog ativo")
+    #expect(!model.display.outputModeHelp.contains("bit-perfect"))
+
+    gate.signal()
+    await troca?.value
+    #expect(model.display.technicalLine == "96 kHz · 24 bit · flac · hog ativo · bit-perfect")
+}
+
+/// O Play e a troca de modo reabrem o arquivo, que pode ter sido trocado no disco desde a carga.
+@Test(arguments: ["play", "modo"])
+@MainActor func oArquivoReabertoTambemEsperaOFormatoNovo(comando: String) async {
+    let (model, fake) = playingWithVolume(1)
+    fake.fileFormat = TrackFormat(
+        sampleRate: 44100, bitDepth: nil, bitrateKbps: 339, channels: 2,
+        codec: "aac", deviceName: "Fake", totalSeconds: 10)
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    fake.fileFormat = TrackFormat(
+        sampleRate: 96000, bitDepth: 24, bitrateKbps: nil, channels: 2,
+        codec: "flac", deviceName: "Fake", totalSeconds: 10)
+    if comando == "play" { fake.state = .paused }
+    model.refresh()
+
+    let gate = DispatchSemaphore(value: 0)
+    fake.reopenGate = gate
+    if comando == "play" { model.toggle() } else { model.toggleOutputMode() }
+    let troca = model.pendingCommand
+    #expect(await fake.holdsTheCommand())
+    fake.state = .playing
+    fake.verdict = { _ in .bitPerfect }
+    model.refresh()
+    #expect(model.display.technicalLine.contains("AAC 339 kbps"))
+    #expect(!model.display.technicalLine.contains("bit-perfect"))
+    #expect(!model.display.outputModeHelp.contains("bit-perfect"))
+
+    gate.signal()
+    await troca?.value
+    #expect(model.display.technicalLine.contains("flac"))
+    #expect(model.display.technicalLine.hasSuffix("bit-perfect"))
+}
+
+/// A pausa não reabre nada: o veredito da faixa que tocava continua valendo.
+@Test @MainActor func aPausaNaoEscondeOVeredito() async {
+    let (model, fake) = playingWithVolume(1)
+    fake.verdict = { _ in .bitPerfect }
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    fake.state = .playing
+    model.refresh()
+
+    let gate = DispatchSemaphore(value: 0)
+    fake.reopenGate = gate
+    model.toggle()
+    let pausa = model.pendingCommand
+    #expect(await fake.holdsTheCommand())
+    model.refresh()
+    #expect(model.display.technicalLine.hasSuffix("bit-perfect"))
+
+    gate.signal()
+    await pausa?.value
+}
+
+/// Remover outra faixa não troca a que toca: o veredito dela não pode sumir.
+@Test @MainActor func removerOutraFaixaNaoEscondeOVeredito() async {
+    let (model, fake) = playingWithVolume(1)
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    fake.verdict = { _ in .bitPerfect }
+
+    model.removeTrack(id: 2)
+    await model.pendingCommand?.value
+
+    #expect(model.display.technicalLine.hasSuffix("bit-perfect"))
 }
 
 @Test @MainActor func oMudoDoDeviceApareceNaTela() {

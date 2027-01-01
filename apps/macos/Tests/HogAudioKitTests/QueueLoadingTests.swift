@@ -136,14 +136,15 @@ private actor FileBeingCopied {
     }
 }
 
-/// Uma fila de duas faixas, a primeira ainda sendo copiada. `recorder` anota as leituras da outra.
+/// Uma fila de duas faixas, com `/tmp/a.flac` ainda sendo copiada. `recorder` anota as leituras da outra.
 @MainActor
 private func modelWithFileBeingCopied(
     _ copied: FileBeingCopied,
-    _ recorder: LoadRecorder = LoadRecorder()
+    _ recorder: LoadRecorder = LoadRecorder(),
+    paths: [String] = ["/tmp/a.flac", "/tmp/b.flac"]
 ) -> (PlayerViewModel, FakePlayer) {
     let fake = FakePlayer()
-    fake.items = makeItems(["/tmp/a.flac", "/tmp/b.flac"])
+    fake.items = makeItems(paths)
     fake.queueVersion = 1
     let loadOther = makeLoader(recorder)
     let model = PlayerViewModel(
@@ -172,6 +173,47 @@ private func modelWithFileBeingCopied(
     #expect(model.entries["/tmp/a.flac"]?.problem == nil)
     #expect(model.entries["/tmp/a.flac"]?.quality == "24/96")
     #expect(await recorder.order == ["/tmp/b.flac"], "as outras não são lidas de novo")
+}
+
+/// A linha relida é a da faixa que carregou, e não a do topo da fila.
+@Test @MainActor func aFaixaDoMeioDaFilaTambemPerdeOTriangulo() async {
+    let (model, _) = modelWithFileBeingCopied(
+        FileBeingCopied(), paths: ["/tmp/b.flac", "/tmp/a.flac"])
+    await model.entryLoading?.value
+    #expect(model.entries["/tmp/a.flac"]?.problem != nil)
+
+    model.selectTrack(id: 2)
+    await model.pendingCommand?.value
+    await model.entryLoading?.value
+
+    #expect(model.entries["/tmp/a.flac"]?.problem == nil)
+}
+
+/// Com uma pasta grande ainda sendo lida, a linha da faixa que o ouvinte escolheu não espera as outras.
+@Test @MainActor func aFaixaEscolhidaPassaNaFrenteDasQueAindaNaoForamLidas() async throws {
+    let recorder = LoadRecorder()
+    let firstReads = Gate()
+    let load = makeLoader(recorder)
+    let paths = (0..<12).map { "/tmp/faixa-\($0).flac" }
+    let fake = FakePlayer()
+    fake.items = makeItems(paths)
+    fake.queueVersion = 1
+    let model = PlayerViewModel(
+        player: fake,
+        loadEntry: { path in
+            await firstReads.wait()
+            return await load(path)
+        }
+    )
+
+    model.selectTrack(id: 8)
+    await model.pendingCommand?.value
+    await firstReads.open()
+    await model.entryLoading?.value
+
+    // Quatro leituras já tinham vaga antes da escolha, e a ordem dentro de cada lote de quatro varia.
+    let position = try #require(await recorder.order.firstIndex(of: paths[7]))
+    #expect(position < 8, "foi a \(position + 1)ª a ser lida")
 }
 
 /// A primeira leitura ainda corre quando a faixa carrega, e o que ela traz já é velho.
@@ -223,6 +265,27 @@ private func modelWithFileBeingCopied(
     await model.pendingCommand?.value
     await model.entryLoading?.value
 
+    #expect(model.entries["/tmp/a.flac"]?.problem == nil)
+}
+
+/// O Play abriu o arquivo antes de o device recusar a partida.
+@Test @MainActor func oPlayQueODeviceRecusaTambemTiraOTriangulo() async {
+    let (model, fake) = modelWithFileBeingCopied(FileBeingCopied())
+    await model.entryLoading?.value
+    fake.loadFailure = PlayerError.Device(message: "o device é de outro app")
+    model.selectTrack(id: 1)
+    await model.pendingCommand?.value
+    await model.entryLoading?.value
+
+    fake.loadFailure = nil
+    fake.playFailure = PlayerError.Device(message: "o device é de outro app")
+    fake.state = .loaded
+    model.refresh()
+    model.toggle()
+    await model.pendingCommand?.value
+    await model.entryLoading?.value
+
+    #expect(model.errorMessage != nil)
     #expect(model.entries["/tmp/a.flac"]?.problem == nil)
 }
 

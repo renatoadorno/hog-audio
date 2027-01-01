@@ -254,6 +254,23 @@ fn mudar_o_volume_mexe_no_device_e_nao_nas_amostras() {
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
 }
 
+/// A CLI imprime o relatório depois da partida, com o device já noutro rate e noutro volume.
+#[test]
+fn o_relatorio_diz_o_rate_e_o_volume_que_o_device_tem_agora() {
+    let track = Track::noise(Spec::stereo24(96_000, 2));
+    let rig = Rig::with(Device::headphones().with_volume(Some(0.9)));
+    let now = || {
+        let report = rig.engine.device_report().expect("a faixa está carregada");
+        (report.nominal_rate, report.volume)
+    };
+
+    rig.engine.load(track.path()).expect("deveria carregar");
+    assert_eq!(now(), (44_100.0, 0.9));
+
+    rig.engine.play().expect("deveria tocar");
+    assert_eq!(now(), (96_000.0, 0.5), "o teto baixou a 50%");
+}
+
 #[test]
 fn trocar_de_modo_tocando_continua_do_frame_seguinte() {
     let track = Track::noise(Spec::stereo24(96_000, 40));
@@ -314,12 +331,47 @@ fn sem_duracao_declarada_a_troca_de_modo_continua_do_frame_seguinte() {
         .engine
         .set_output_mode(OutputMode::Shared)
         .expect("deveria trocar de modo");
+    let delivered = without_silence(&paused.mac.heard(), Sample::Float32).len() / FLOAT_FRAME;
+    let shown = paused.engine.status().elapsed_seconds() * 44_100.0;
+    let delivered = u32::try_from(delivered).expect("são poucos segundos");
+    assert!(
+        (shown - f64::from(delivered)).abs() < 0.5,
+        "saíram {delivered} frames, e a tela mostra o {shown}"
+    );
     paused.engine.play().expect("deveria retomar");
     paused.listen_to_end();
     assert_same(
         &without_silence(&paused.mac.heard(), Sample::Float32),
         &music,
     );
+}
+
+/// No compartilhado, o Play leva o device de volta ao rate da faixa. A posição é a do que tocou, com ou sem a
+/// duração declarada.
+#[test]
+fn com_o_rate_trocado_na_pausa_o_play_continua_do_frame_seguinte() {
+    let declared = Track::noise(Spec::stereo24(44_100, 40)).stored_as(Container::Flac);
+    let undeclared = Track::noise(Spec::stereo24(44_100, 40)).stored_as(Container::Flac);
+    undeclared.hide_duration();
+    for track in [&declared, &undeclared] {
+        let rig = Rig::with(Device::headphones());
+        rig.engine
+            .set_output_mode(OutputMode::Shared)
+            .expect("parado, a troca só escolhe");
+        rig.play(track);
+        rig.mac.listen(20);
+        rig.pause();
+
+        hal::change_rate_by_other_app(48_000.0);
+        rig.engine.play().expect("deveria retomar");
+        assert_eq!(hal::settings().rate, 44_100.0);
+        rig.listen_to_end();
+
+        assert_same(
+            &without_silence(&rig.mac.heard(), Sample::Float32),
+            &track.in_stereo(Sample::Float32),
+        );
+    }
 }
 
 /// O volume começa acima do teto: soltar o device não pode devolver os 90% de antes do hog a quem
@@ -534,6 +586,28 @@ fn depois_de_um_underrun_a_musica_continua_do_frame_seguinte() {
     assert_same(before, &music[..before.len()]);
     assert!(gap.iter().all(|&byte| byte == 0), "a falha sai em silêncio");
     assert_whole(after, &music[before.len()..]);
+}
+
+/// O silêncio da falha não é música: contá-lo na posição pularia, na troca de modo, um pedaço da faixa.
+#[test]
+fn sem_duracao_declarada_o_silencio_do_underrun_nao_conta_na_posicao() {
+    let track = Track::noise(Spec::stereo24(44_100, 40)).stored_as(Container::Flac);
+    track.hide_duration();
+    let rig = Rig::with(Device::headphones());
+    rig.play(&track);
+
+    let whole_frames = u32::try_from(wait_for_full_ring() / FLOAT_FRAME).expect("são poucos MB");
+    rig.mac.request(whole_frames + 100, Pace::Now);
+    assert_eq!(rig.engine.status().underruns(), 1);
+    rig.engine
+        .set_output_mode(OutputMode::Shared)
+        .expect("deveria trocar de modo");
+    rig.listen_to_end();
+
+    assert_same(
+        &without_silence(&rig.mac.heard(), Sample::Float32),
+        &track.in_stereo(Sample::Float32),
+    );
 }
 
 /// O filtro ainda responde às últimas amostras depois que o arquivo acaba.

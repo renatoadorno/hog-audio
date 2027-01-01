@@ -6,8 +6,8 @@
 
 <p align="center">
   Player de música hi-res, exclusivo para macOS.<br>
-  Bit-perfect: seus FLAC e ALAC tocam exatamente como estão no arquivo, na resolução original,
-  com o DAC dedicado só à sua música.
+  Entrega seus FLAC e ALAC ao macOS exatamente como estão no arquivo, na resolução original, com o
+  DAC dedicado só à sua música, e só diz "bit-perfect" quando nada que ele enxerga altera a música.
 </p>
 
 <p align="center">
@@ -29,6 +29,8 @@
 - **Bit-perfect verificável, não só prometido.** As provas deste repositório comparam a saída do
   player com a do ffmpeg, amostra por amostra, e toda mudança no caminho do áudio precisa passar
   nelas ([Como o bit-perfect é provado](#como-o-bit-perfect-é-provado)).
+- **Honesto na tela.** Quando algo altera a música depois do player, como o volume do fone, a tela diz
+  o quê ([Quando é bit-perfect](#quando-é-bit-perfect)).
 - **Nativo e leve.** Núcleo em Rust e interface em SwiftUI, usando só o Core Audio do próprio
   macOS: sem tecnologia web, sem driver e sem extensão de kernel.
 
@@ -37,18 +39,19 @@
 - **Toca em modo exclusivo, por padrão.** Assume o dispositivo de saída em hog mode
   (`kAudioDevicePropertyHogMode`): enquanto toca, nenhum outro app consegue usar o conversor.
 - **Ou em modo compartilhado, quando você quiser.** Os outros apps tocam junto, e o player entrega
-  ao dispositivo os mesmos bytes do exclusivo, sem nunca se declarar bit-perfect
-  ([Modo compartilhado](#modo-compartilhado)).
+  ao macOS os mesmos bytes do exclusivo, menos no arquivo inteiro de 32 bits, sem nunca se declarar
+  bit-perfect ([Modo compartilhado](#modo-compartilhado)).
 - **Trava o DAC na taxa de amostragem do arquivo.** O conversor muda fisicamente de frequência
-  para acompanhar a faixa. Se o dispositivo não aceita essa taxa, o player se recusa a tocar, em
-  vez de convertê-la em silêncio.
-- **Não passa pelo mixer do sistema.** Entrega ao `AudioDeviceIOProc`, diretamente, os bytes que
-  o decodificador produziu.
-- **Ajusta o volume no hardware.** Usa o controle do próprio amplificador, o mesmo do volume do
-  sistema, e não altera nenhuma amostra. Um teto de segurança protege o ouvido e o equipamento
-  ligado à saída, seja fone, caixa ou DAC externo.
-- **Toca AAC e MP3 sem acrescentar perda.** O áudio que o decodificador da Apple entrega, em
-  float32, chega intacto ao dispositivo; a única perda é a da compressão
+  para acompanhar a faixa, menos nas caixas do Mac, que só funcionam a 48 kHz. Se o dispositivo não
+  aceita essa taxa, o player se recusa a tocar, em vez de convertê-la em silêncio.
+- **Nenhum outro som entra na mistura.** No modo exclusivo, o player entrega ao `AudioDeviceIOProc`,
+  diretamente, os bytes que o decodificador produziu, e nenhum outro app toca junto.
+- **Não aplica volume na música.** O player pede o volume ao dispositivo, o mesmo do volume do sistema,
+  e entrega as amostras inteiras. No fone do Mac, quem as multiplica pelo volume é o macOS, depois: por
+  isso, ali, só há bit-perfect em 100%. Um teto de segurança protege o ouvido e o equipamento ligado à
+  saída, seja fone, caixa ou DAC externo.
+- **Toca AAC e MP3 sem acrescentar perda.** O player entrega ao macOS, intacto, o float32 que sai do
+  decodificador da Apple; a perda do arquivo é só a da compressão
   ([ADR 0004](docs/adr/0004-arquivo-com-perda-sem-perda-do-app.md)).
 - **Mantém uma fila.** Cada faixa mostra capa, título, artista, álbum, duração e um selo de
   qualidade ("24/96", "16/44.1", "AAC 256"). Quando uma faixa termina, a seguinte começa.
@@ -59,9 +62,28 @@
   volume e libera o modo exclusivo, inclusive quando é interrompido com Ctrl+C. No compartilhado,
   devolve a taxa.
 
-A tela sempre mostra o que chega ao DAC. A linha técnica diz "96 kHz · 24 bit · flac · hog
-ativo" num FLAC e "48 kHz · AAC 339 kbps · hog ativo" numa faixa com perda. No modo
-compartilhado, o selo diz "compartilhado".
+## Quando é bit-perfect
+
+Enquanto toca, a linha técnica diz o que o player entrega e se algo altera a música depois dele:
+
+- **"96 kHz · 24 bit · flac · hog ativo · bit-perfect":** nada que o player enxerga altera as amostras.
+  Pede faixa sem perda, modo exclusivo, no máximo 2 canais e volume cheio. No fone do Mac, volume cheio
+  é 100%; num DAC externo, é 100% sem ganho ou não ter volume.
+- **"… · volume < 100%", "… · com perda", "… · caixas do Mac":** não é bit-perfect, e a linha diz por
+  quê. Também não são o Bluetooth, o AirPlay, a afinação, o modo compartilhado, a reprodução que engasgou
+  e a faixa que acabou antes da hora.
+- **"… · volume do DAC < 100%", "… · 100% não é 0 dB", "… · saída desconhecida":** não dá para afirmar.
+  Num DAC externo, por exemplo, o player não sabe onde o volume é aplicado.
+
+Com o ponteiro sobre o cadeado, a tela explica o motivo numa frase. Ele muda na hora, quando você mexe no
+volume.
+
+**100% no fone é alto.** Com o fone ligado direto no Mac, pode machucar o ouvido: só faz sentido com um
+amplificador externo controlando o som.
+
+**O limite:** nem em 100% dá para provar tudo o que o macOS faz depois de receber as amostras, porque uma
+parte desse caminho não é pública. A regra inteira está na
+[ADR 0008](docs/adr/0008-veredito-do-core-e-conferencia-do-device.md).
 
 ## Por que "hog"
 
@@ -76,7 +98,7 @@ DAC enquanto toca, para que nenhum outro app interfira no som que chega a ele.
 
 ## Formatos
 
-- **Bit-perfect, em qualquer taxa que o dispositivo aceite:**
+- **Sem perda, em qualquer taxa que o dispositivo aceite:**
   - FLAC, ALAC, WAV, AIFF e CAF de até 24 bits;
   - WAV, AIFF e CAF float de 32 bits, quando o dispositivo aceita float32, como fazem as saídas
     internas do Mac.
@@ -86,10 +108,12 @@ DAC enquanto toca, para que nenhum outro app interfira no som que chega a ele.
   - taxa que o dispositivo não suporta, como um FLAC de 192 kHz ou um MP3 de 22,05 kHz na saída
     de fone do Mac;
   - HE-AAC, Opus, µ-law, A-law e os outros codecs com perda;
-  - arquivo inteiro de 32 bits num dispositivo float32 e arquivo float de 32 bits num dispositivo
-    inteiro, que não os reproduzem sem perda;
+  - arquivo inteiro de 32 bits quando o macOS só entrega float32 ao dispositivo, porque o float32 guarda
+    24 bits: nas saídas do Mac, sempre; nos DACs de 32 bits que só têm formato misturável, só no modo
+    exclusivo, e no compartilhado a faixa toca arredondada;
+  - arquivo float de 32 bits num dispositivo inteiro, que o arredondaria;
   - arquivo float de 64 bits, em qualquer dispositivo;
-  - arquivo com mais canais do que o dispositivo.
+  - arquivo com mais canais do que os formatos do dispositivo levam.
 
 ## Instalar
 
@@ -138,9 +162,10 @@ escolha entre sessões. O exclusivo é o padrão. No compartilhado, o player toc
 dispositivo, e o macOS mistura o som dele com o dos outros apps
 ([ADR 0005](docs/adr/0005-modo-compartilhado-ao-lado-do-exclusivo.md)).
 
-- **Os mesmos bytes do exclusivo até o callback.** O decodificador, o ring buffer e o IOProc são os
-  mesmos, e o `mise run verify-shared` prova que o dump dos dois modos é idêntico. Que o mixer do
-  macOS não altera nada depois do callback é hipótese.
+- **Os mesmos bytes do exclusivo até o callback, menos no inteiro de 32 bits.** O decodificador, o ring
+  buffer e o IOProc são os mesmos, e o `mise run verify-shared` prova que o dump dos dois modos é
+  idêntico. O arquivo inteiro de 32 bits sai em float32, que guarda 24. Que o mixer do macOS não altera
+  nada depois do callback é hipótese.
 - **Nunca bit-perfect na tela.** Outro som pode entrar a qualquer momento.
 - **A taxa do arquivo.** O player troca a taxa do dispositivo para a da faixa, sem mexer no formato
   físico, e recusa a que o dispositivo não suporta. Ao terminar, devolve a taxa de antes, se
@@ -168,9 +193,10 @@ mise run build
 O `--info` mostra o que seria negociado, sem ocupar o dispositivo:
 
 ```
-$ ./core/target/release/hog-audio --info "02. Sugar (feat. Francesco Yates).flac"
-fonte    : flac 96000 Hz / 24 bits / 2 canais / 219.1 s
-device   : Alto-falantes (MacBook Air)
+$ ./core/target/release/hog-audio --info core/testdata/t96_24.flac
+arquivo  : core/testdata/t96_24.flac
+fonte    : flac 96000 Hz / 24 bits / 2 canais / 6.0 s
+device   : Fones de Ouvido Externos
 rate atual: 44100 Hz
 rates    : 44100, 48000, 88200, 96000
 formatos : 4 físicos disponíveis
@@ -178,8 +204,16 @@ formatos : 4 físicos disponíveis
            88200 Hz / 32 bits float / 2 canais
            48000 Hz / 32 bits float / 2 canais
            44100 Hz / 32 bits float / 2 canais
-negociado: 96000 Hz / 32 bits float
-afinação : desligada — saída bit-perfect
+volume   : 30%
+negociado: 96000 Hz / 32 bits float / 2 canais
+afinação : desligada
+```
+
+Ele não diz se o som sairia bit-perfect, porque isso só se sabe com o dispositivo tomado e conferido. Ao
+tocar, a resposta sai numa linha própria, e de novo sempre que muda; no `--dump`, sai uma vez, na partida:
+
+```
+veredito : não é bit-perfect: abaixo de 100%, o macOS aplica o volume do fone nas amostras
 ```
 
 Outras opções:
@@ -189,7 +223,7 @@ Outras opções:
 - `--shared`: toca no modo compartilhado, em que o `--max-volume` não tem efeito;
 - `--start-at 100000`: começa a faixa num frame, contado na taxa do arquivo;
 - `--tuning curva.txt`: liga a afinação, ainda em desenvolvimento (veja abaixo);
-- `--dump arquivo.raw`: grava num arquivo os bytes que iriam ao DAC, sem reproduzir.
+- `--dump arquivo.raw`: grava num arquivo os bytes que o player entregaria ao macOS, sem reproduzir.
 
 ## Volume e segurança
 
@@ -199,8 +233,8 @@ Por isso o volume é ajustado **depois de o player assumir o dispositivo e antes
 sair**, e volta ao valor anterior no fim. Sem `--volume`, ele só é alterado se estiver acima do
 teto. Isso vale para o modo exclusivo; no compartilhado, o volume é o do sistema.
 
-Os decibéis vêm do próprio amplificador, não de uma fórmula: pedir `-30dB` resulta em exatamente
-−30,0 dB no dispositivo. O valor exibido é sempre lido do hardware, porque a conversão informada
+Os decibéis são os do controle de volume do dispositivo, não os de uma fórmula: pedir `-30dB` resulta em
+exatamente −30,0 dB nele. O valor exibido é sempre relido do dispositivo, porque a conversão informada
 pelo HAL não corresponde à curva que ele de fato aplica.
 
 O código contorna duas armadilhas do Core Audio:
@@ -237,7 +271,7 @@ medição funciona direto, e `#` marca comentário:
 - O preamp não é opcional: a curva inteira desce até o pico encostar em 0 dBFS, porque ganho
   positivo no domínio digital satura.
 - Num dispositivo de formato inteiro, a conversão de volta do float usa dither TPDF.
-- O modo bit-perfect não passa por nenhuma linha da afinação
+- Sem uma curva, a música não passa por nenhuma linha da afinação
   ([ADR 0003](docs/adr/0003-modo-afinado-ao-lado-do-bit-perfect.md)).
 
 ## Como o bit-perfect é provado
@@ -255,14 +289,14 @@ mise run verify-seek core/testdata/t96_24.flac --bits 24
 mise run verify-shared core/testdata/t96_24.flac
 ```
 
-- **`verify`:** compara, amostra por amostra, os bytes que o player mandaria ao DAC com o PCM que
+- **`verify`:** compara, amostra por amostra, os bytes que o player entregaria ao macOS com o PCM que
   o ffmpeg extrai do mesmo arquivo. O ffmpeg é o oráculo, uma implementação independente. Vale
   para arquivo estéreo, numa taxa que o dispositivo suporte. O `t96_24_ruido.flac` é ruído em toda a
   faixa de 24 bits; a prova não faz som, mas tocá-lo é tocar ruído no volume máximo.
 - **`verify-pause`:** o fluxo em que a leitura do ring buffer para por 400 ms sai idêntico ao fluxo
   sem parada; nenhum byte se perde nem se repete. O comando de pausa é provado no `mise run check`.
-- **`verify-volume`:** as amostras gravadas são idênticas com o volume em 20% e em 90%; o volume
-  muda no dispositivo, nunca no sinal.
+- **`verify-volume`:** as amostras gravadas são idênticas com o volume em 20% e em 90%: o player não
+  aplica volume nelas. O que o macOS faz depois não entra na prova.
 - **`verify-lossy`:** no AAC e no MP3, a saída do player bate byte a byte com o mesmo arquivo
   decodificado pelo `afconvert`, que usa o mesmo decodificador da Apple. Prova que o app não
   acrescenta nada depois do decodificador. Para o mesmo AAC, esse decodificador dá um de dois
@@ -278,18 +312,23 @@ pelo alinhamento de frame, mas não executa o callback de tempo real. Quem o cob
 - **`core/tests/simulated_device/`** toca faixas inteiras num dispositivo simulado e confere cada
   byte que sai do callback, com pausa, volume, troca de modo e troca de faixa no meio.
 
+Nenhuma alcança o que o macOS faz com as amostras depois do callback. É por isso que a tela não promete
+bit-perfect por causa delas, e sim pela regra de [Quando é bit-perfect](#quando-é-bit-perfect).
+
 Os arquivos de áudio de teste não ficam no repositório: o `mise run fixtures` os gera com o
 ffmpeg e o `afconvert`.
 
 ## Proteção contra ruído
 
 Se o formato que o decodificador produz não for exatamente o que o DAC espera, o resultado não é
-uma distorção leve: é ruído branco em volume total. Três barreiras impedem isso:
+uma distorção leve: é ruído branco em volume total. Quatro barreiras impedem isso:
 1. O tamanho do frame vem do próprio dispositivo, nunca de `bitsPerChannel / 8`, porque amostras
    de 24 bits podem vir em contêineres de 32 bits.
 2. Depois de configurar a entrega, o player relê o formato que o decodificador de fato assumiu e o
    compara com o do dispositivo. Se divergir, ele para antes de tocar.
-3. No callback, todo byte enviado é dado do arquivo ou zero. Buffer curto, canal a mais ou pedido
+3. No modo exclusivo, antes de qualquer som, o player confere o que o dispositivo assumiu. Se a taxa, os
+   bits ou os canais não guardam a faixa inteira, ele recusa e diz a causa.
+4. No callback, todo byte enviado é dado do arquivo ou zero. Buffer curto, canal a mais ou pedido
    maior que o previsto viram silêncio, nunca memória não inicializada.
 
 ## Por que float32 continua sendo bit-perfect
@@ -298,7 +337,7 @@ As saídas internas dos Macs com Apple Silicon só aceitam float32. Isso não co
 integridade: o float32 tem 24 bits de mantissa, então todo inteiro de até 24 bits é representado
 exatamente, e a conversão de ida e volta devolve o mesmo valor. Acima de 24 bits, o arquivo de
 amostras inteiras é recusado num dispositivo float32. O arquivo float de 32 bits e o que o
-decodificador entrega no AAC e no MP3 já são float32, e vão ao dispositivo sem conversão.
+decodificador entrega no AAC e no MP3 já são float32, e o player os entrega sem conversão.
 
 ## Se o processo morrer
 

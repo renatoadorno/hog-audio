@@ -2,11 +2,10 @@
 //! no modo novo; pausado ou no fim, o device é solto na hora, e o próximo Play adquire no modo
 //! novo. A troca nunca muda o volume que se ouve.
 
-use super::{Engine, EngineInner};
+use super::{Engine, EngineInner, RequestedVolume};
 use crate::device::HoggedDevice;
 use crate::output_mode::OutputMode;
 use crate::transitions::PlayerState;
-use crate::volume::{VolumeRequest, VolumeUnit};
 
 impl Engine {
     /// Escolhe o modo e troca na hora. `Err` quando o modo novo recusou a faixa que tocava: o
@@ -95,18 +94,20 @@ impl Engine {
         let live = inner
             .hogged
             .as_ref()
+            .filter(|hogged| self.may_adopt_volume(inner, hogged.device_id()))
             .and_then(HoggedDevice::read_volume)
             .map(|(scalar, _)| scalar);
+        // Sem o do device, vale o da tela: o pedido que já está guardado, com a origem dele, ou o volume em que a
+        // faixa partiu.
+        if live.is_none() && inner.volume.is_some() {
+            return;
+        }
         let Some(scalar) = live.or_else(|| self.status.volume()) else {
             return;
         };
-        inner.volume = Some(VolumeRequest {
-            valid: true,
-            unit: VolumeUnit::Percent,
-            value: f64::from(scalar),
-            reason: String::new(),
-        });
-        inner.volume_uid = inner.device.as_ref().map(|device| device.uid.clone());
+        let uid = inner.device_uid();
+        inner.volume = Some(RequestedVolume::read_from_device(scalar, uid));
+        self.status.set_volume(scalar);
     }
 }
 
@@ -227,7 +228,7 @@ mod tests {
             "{erro}"
         );
         assert!(
-            erro.contains("o device oferece 0"),
+            erro.contains("o device não publica nenhum formato físico em PCM"),
             "a negociação do exclusivo: {erro}"
         );
         assert_eq!(

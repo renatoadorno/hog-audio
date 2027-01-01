@@ -4,7 +4,7 @@
 //! O que o simulador copia do HAL de verdade:
 //! - escrever o hog mode ignora o valor e alterna a posse (`AudioHardware.h`);
 //! - com o hog tomado, a saída padrão do sistema aponta para outro device;
-//! - o volume, a latência e a margem de segurança do device só existem no escopo de saída;
+//! - o volume, o balanço, a fonte, a latência e a margem de segurança do device só existem no escopo de saída;
 //! - ligar o device com um callback nulo dá certo e não chama ninguém (`AudioHardware.h`);
 //! - parar o device espera o callback que estiver correndo.
 //!
@@ -71,8 +71,14 @@ struct World {
     callbacks: Vec<Callback>,
     writes: Vec<Write>,
     /// O que corre logo depois da próxima escrita igual a esta.
-    after: Option<(Write, Box<dyn FnOnce() + Send>)>,
+    after: Option<(Write, Action)>,
+    /// O que corre quando o player reler o volume que acabou de escrever.
+    on_volume_check: Option<Action>,
+    /// O que corre logo depois da próxima leitura de uma destas propriedades de um device.
+    after_read: Option<(&'static [u32], Action)>,
 }
+
+type Action = Box<dyn FnOnce() + Send>;
 
 impl World {
     /// O device de id `object`, ou o dono do stream de id `object`.
@@ -115,6 +121,8 @@ pub(crate) fn install(devices: Vec<Device>) {
         callbacks: Vec::new(),
         writes: Vec::new(),
         after: None,
+        on_volume_check: None,
+        after_read: None,
     });
 }
 
@@ -124,16 +132,142 @@ pub(crate) fn when_hog_is_taken(action: impl FnOnce() + Send + 'static) {
     after(Write::TakeHog, action);
 }
 
+/// Corre `action` quando o player trocar o rate, que nos dois modos é parte da aquisição.
+pub(crate) fn when_rate_is_changed(rate: f64, action: impl FnOnce() + Send + 'static) {
+    after(Write::Rate(rate), action);
+}
+
 /// Corre `action` quando o player soltar o device: ao pular de faixa, o arquivo da nova já foi negociado,
 /// e a partida ainda vai reabri-lo.
 pub(crate) fn when_hog_is_released(action: impl FnOnce() + Send + 'static) {
     after(Write::ReleaseHog, action);
 }
 
+/// Corre `action` quando o player destruir o callback, o último passo da soltura antes de devolver o device.
+pub(crate) fn when_callback_is_destroyed(action: impl FnOnce() + Send + 'static) {
+    after(Write::DestroyCallback, action);
+}
+
 fn after(write: Write, action: impl FnOnce() + Send + 'static) {
     let mut guard = world();
     let world = guard.as_mut().expect("o Mac simulado está instalado");
     world.after = Some((write, Box::new(action)));
+}
+
+/// Corre `action` quando o player conferir o volume que escreveu. Vem depois do pré-buffer e antes da
+/// conferência do formato.
+pub(crate) fn when_volume_is_checked(action: impl FnOnce() + Send + 'static) {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    world.on_volume_check = Some(Box::new(action));
+}
+
+/// Corre `action` quando o player acabar de perguntar se o device ainda serve: o formato físico é a última
+/// leitura que ele faz para isso.
+pub(crate) fn when_device_was_checked(action: impl FnOnce() + Send + 'static) {
+    after_read(&[kAudioStreamPropertyPhysicalFormat], action);
+}
+
+/// Corre `action` com o volume da partida já decidido e a música ainda por preparar: é quando o player lê a
+/// latência.
+pub(crate) fn when_volume_is_settled(action: impl FnOnce() + Send + 'static) {
+    after_read(&[kAudioDevicePropertyLatency], action);
+}
+
+/// Corre `action` quando o player perguntar de quem é o device.
+pub(crate) fn when_owner_is_read(action: impl FnOnce() + Send + 'static) {
+    after_read(&[kAudioDevicePropertyHogMode], action);
+}
+
+/// Corre `action` entre as duas perguntas que decidem a volta: de quem é o device e se ele está vivo.
+pub(crate) fn between_owner_and_life(action: impl FnOnce() + Send + 'static) {
+    let either = &[
+        kAudioDevicePropertyHogMode,
+        kAudioDevicePropertyDeviceIsAlive,
+    ];
+    after_read(either, action);
+}
+
+fn after_read(selectors: &'static [u32], action: impl FnOnce() + Send + 'static) {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    world.after_read = Some((selectors, Box::new(action)));
+}
+
+/// O ouvinte tira o device da tomada. O hog e os callbacks dele se perdem.
+pub(crate) fn unplug() {
+    lose_hog();
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    let device = &mut world.devices[0];
+    device.alive = false;
+    let gone = device.id;
+    world.callbacks.retain(|callback| callback.device != gone);
+}
+
+/// O mesmo device de volta, como estava.
+pub(crate) fn plug_back() {
+    turn(&[], |device| device.alive = true);
+}
+
+/// O ouvinte escolhe outra saída. Daqui em diante, o device do ouvinte é `device`.
+pub(crate) fn switch_output_to(device: Device) {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    world.devices.insert(0, device);
+}
+
+/// Ele volta à saída de antes, que ficou como estava.
+pub(crate) fn switch_output_back() {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    world.devices.remove(0);
+}
+
+/// O volume do device do ouvinte deixa de responder desta forma, ou volta a responder.
+pub(crate) fn lose_volume(fault: Fault) {
+    turn(&[], |device| device.develop(fault));
+}
+
+pub(crate) fn recover_volume(fault: Fault) {
+    turn(&[], |device| device.recover_from(fault));
+}
+
+/// Corre `command` com o device do ouvinte sem responder a nada. Ele volta como estava, ainda de quem era.
+pub(crate) fn while_not_answering(command: impl FnOnce()) {
+    turn(&[], |device| device.alive = false);
+    command();
+    plug_back();
+}
+
+/// O device do ouvinte deixa de dizer quem é o dono dele.
+pub(crate) fn hide_hog_owner() {
+    turn(&[], |device| device.develop(Fault::HogUnreadable));
+}
+
+/// Ele volta a dizer.
+pub(crate) fn show_hog_owner() {
+    turn(&[], |device| device.recover_from(Fault::HogUnreadable));
+}
+
+/// O device do ouvinte deixa de ter dono, como num reinício do `coreaudiod`.
+pub(crate) fn lose_hog() {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    let device = &mut world.devices[0];
+    let settings = Settings {
+        hogged: false,
+        ..device.settled()
+    };
+    device.adjust_by_hand(settings);
+}
+
+/// O device do ouvinte passa a entregar ao callback neste formato.
+pub(crate) fn change_callback_format(format: Format) {
+    let mut guard = world();
+    let world = guard.as_mut().expect("o Mac simulado está instalado");
+    let device = world.devices[0].clone();
+    world.devices[0] = device.with_surprise_format(format);
 }
 
 /// Sem um Mac instalado, toda chamada ao HAL é recusada.
@@ -146,16 +280,90 @@ fn inspect<T>(look: impl FnOnce(&World) -> T) -> T {
     look(guard.as_ref().expect("o Mac simulado está instalado"))
 }
 
-/// Outro app toma o hog do device que o usuário escolheu.
+/// Outro app toma o hog do device que o usuário escolheu, e o HAL avisa.
 pub(crate) fn take_by_other_app() {
+    turn(&[kAudioDevicePropertyHogMode], |device| {
+        device.other_app = true;
+    });
+}
+
+/// O outro app solta o device, e ele volta a ser a saída padrão. O hog que o player tinha antes não volta.
+pub(crate) fn give_back_by_other_app() {
+    {
+        let mut guard = world();
+        let world = guard.as_mut().expect("o Mac simulado está instalado");
+        world.devices[0].other_app = false;
+    }
+    lose_hog();
+}
+
+/// Outro app escolhe o rate, e o device o assume na hora.
+pub(crate) fn change_rate_by_other_app(rate: f64) {
+    adjust_by_hand(Settings { rate, ..settings() });
+}
+
+/// O usuário deixa o device dele assim, na Configuração de Áudio e MIDI.
+pub(crate) fn adjust_by_hand(settings: Settings) {
     let mut guard = world();
     let world = guard.as_mut().expect("o Mac simulado está instalado");
-    world.devices[0].other_app = true;
+    world.devices[0].adjust_by_hand(settings);
+}
+
+/// O ouvinte mexe no volume do device dele por fora do player, e o HAL avisa.
+pub(crate) fn turn_volume(volume: f32, muted: bool) {
+    turn(
+        &[kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyMute],
+        |device| device.turn_volume(volume, muted),
+    );
+}
+
+/// O mesmo com o balanço, nos Ajustes do Sistema.
+pub(crate) fn turn_balance(balance: f32) {
+    turn(&[kAudioDevicePropertyStereoPan], |device| {
+        device.balance = Some(balance);
+    });
+}
+
+/// O mudo do device dele para de responder, e o HAL avisa que algo mudou nele.
+pub(crate) fn hide_mute() {
+    turn(&[kAudioDevicePropertyMute], |device| {
+        device.develop(Fault::MuteUnreadable);
+    });
+}
+
+/// Corre `command` com o device respondendo `noErr` ao volume sem mudá-lo.
+pub(crate) fn while_ignoring_volume(command: impl FnOnce()) {
+    turn(&[], |device| device.develop(Fault::VolumeIgnored));
+    command();
+    turn(&[], |device| device.recover_from(Fault::VolumeIgnored));
+}
+
+fn turn(selectors: &[u32], change: impl FnOnce(&mut Device)) {
+    let device = {
+        let mut guard = world();
+        let world = guard.as_mut().expect("o Mac simulado está instalado");
+        change(&mut world.devices[0]);
+        world.devices[0].id
+    };
+    for &selector in selectors {
+        notify(
+            device,
+            AudioObjectPropertyAddress {
+                mSelector: selector,
+                mScope: kAudioObjectPropertyScopeOutput,
+                mElement: kAudioObjectPropertyElementMain,
+            },
+        );
+    }
 }
 
 /// Como está o device que o usuário escolheu.
 pub(crate) fn settings() -> Settings {
     inspect(|world| world.devices[0].settled())
+}
+
+pub(crate) fn callback_format_reads() -> u32 {
+    inspect(|world| world.devices[0].callback_format_reads)
 }
 
 pub(crate) fn writes() -> Vec<Write> {
@@ -221,7 +429,23 @@ fn read(object: AudioObjectID, selector: u32) -> Result<Vec<u8>, OSStatus> {
     let mut guard = world();
     let world = guard.as_mut().ok_or(BAD_OBJECT)?;
     if object != kAudioObjectSystemObject {
-        return world.device(object)?.read(object, selector);
+        let read = world.device(object)?.read(object, selector);
+        if selector == kAudioDevicePropertyVolumeScalar
+            && let Some(Write::Volume(_)) = world.writes.last()
+            && let Some(action) = world.on_volume_check.take()
+        {
+            drop(guard);
+            action();
+            return read;
+        }
+        if let Some((_, action)) = world
+            .after_read
+            .take_if(|(wanted, _)| wanted.contains(&selector))
+        {
+            drop(guard);
+            action();
+        }
+        return read;
     }
     #[expect(
         non_upper_case_globals,
@@ -330,7 +554,9 @@ fn change_callbacks(
         devices,
         callbacks,
         writes,
-        after: _,
+        after,
+        on_volume_check: _,
+        after_read: _,
     }) = guard.as_mut()
     else {
         return BAD_OBJECT;
@@ -340,7 +566,12 @@ fn change_callbacks(
         return BAD_OBJECT;
     };
     writes.push(logged);
-    status_of(change(device, callbacks))
+    let status = status_of(change(device, callbacks));
+    if let Some((_, action)) = after.take_if(|(write, _)| *write == logged) {
+        drop(guard);
+        action();
+    }
+    status
 }
 
 /// O callback registrado em `device` com este id, que é a própria função.
@@ -365,7 +596,18 @@ fn is_device(object: AudioObjectID) -> bool {
     devices.iter().any(|device| device.id == object)
 }
 
-/// O seletor pedido, se o HAL o conhecer em `object` naquele escopo.
+fn has_fault(object: AudioObjectID, fault: Fault) -> bool {
+    let guard = world();
+    let devices = guard.as_ref().map_or(&[][..], |world| &world.devices);
+    for device in devices {
+        if device.id == object {
+            return device.has(fault);
+        }
+    }
+    false
+}
+
+/// O seletor pedido, se o HAL o conhecer em `object` naquele escopo e naquele elemento.
 ///
 /// # Safety
 ///
@@ -378,9 +620,25 @@ unsafe fn selector_at(
     let AudioObjectPropertyAddress {
         mSelector: selector,
         mScope: scope,
-        ..
+        mElement: element,
     } = unsafe { *address };
+    // De tudo o que o player lê, só o volume e o mudo podem ser de cada canal.
+    let is_volume = selector == kAudioDevicePropertyVolumeScalar;
+    let is_mute = selector == kAudioDevicePropertyMute;
+    let only_per_channel = is_volume && has_fault(object, Fault::VolumePerChannel)
+        || is_mute && has_fault(object, Fault::MutePerChannel);
+    let also_per_channel = is_volume && has_fault(object, Fault::VolumeAlsoPerChannel);
+    let known = if element == kAudioObjectPropertyElementMain {
+        !only_per_channel
+    } else {
+        only_per_channel || also_per_channel
+    };
+    if !known {
+        return Err(UNKNOWN_PROPERTY);
+    }
     let output_only = [
+        kAudioDevicePropertyDataSource,
+        kAudioDevicePropertyStereoPan,
         kAudioDevicePropertyVolumeScalar,
         kAudioDevicePropertyVolumeDecibels,
         kAudioDevicePropertyMute,
@@ -538,6 +796,7 @@ unsafe extern "C" fn AudioObjectAddPropertyListener(
 ) -> OSStatus {
     // SAFETY: `address` é válido até a chamada voltar.
     let selector = match unsafe { selector_at(object, address) } {
+        Ok(_) if has_fault(object, Fault::ListenersRefused) => return ILLEGAL_OPERATION,
         Ok(selector) => selector,
         Err(status) => return status,
     };

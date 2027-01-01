@@ -1,5 +1,6 @@
 //! O que o arquivo guarda decide onde ele toca: as recusas e os casos em que só uma saída serve.
 
+use hog_audio::api::probe_track;
 use hog_audio::output_mode::OutputMode;
 
 use crate::device::{CallbackFormat, Device, Sample};
@@ -20,7 +21,7 @@ fn float_arrives_whole(device: Device, mode: OutputMode, track: &Track) {
         .expect("parado, a troca só escolhe");
 
     rig.play(track);
-    assert_eq!(hal::settings().physical, Sample::Float32);
+    assert_eq!(hal::settings().physical.sample, Sample::Float32);
     rig.listen_to_end();
 
     assert_whole(&rig.mac.heard(), &track.in_stereo(Sample::Float32));
@@ -69,6 +70,40 @@ fn o_dac_com_inteiro_e_float_toca_o_float32_em_float() {
     float_arrives_whole(dac, OutputMode::Exclusive, &track);
 }
 
+/// No compartilhado o player não troca o formato físico: ter o float32 na lista não basta, se o device está
+/// noutro.
+#[test]
+fn no_compartilhado_o_float32_so_toca_se_o_device_ja_esta_em_float() {
+    let track = Track::float_noise(Spec::float32(96_000, 2));
+    for sample in [Sample::Int24, Sample::Int32] {
+        let rig = Rig::with(dac_with(&[sample, Sample::Float32]));
+        rig.engine
+            .set_output_mode(OutputMode::Shared)
+            .expect("parado, a troca só escolhe");
+
+        let error = rig
+            .engine
+            .load(track.path())
+            .expect_err("o device está num formato inteiro");
+
+        let in_use = format!("com o device em inteiro de {} bits", sample.bits());
+        assert!(error.contains(&in_use), "{sample:?}: {error}");
+    }
+}
+
+/// A resolução é a do arquivo, na carga, na fila e na partida.
+#[test]
+fn a_faixa_float32_mostra_32_bits() {
+    let track = Track::float_noise(Spec::float32(96_000, 2));
+    let rig = Rig::with(Device::headphones());
+
+    let loaded = rig.engine.load(track.path()).expect("deveria carregar");
+    let probed = probe_track(track.path().to_string()).expect("deveria abrir");
+
+    assert_eq!(loaded.bit_depth, Some(32));
+    assert_eq!(probed.bit_depth, Some(32));
+}
+
 #[test]
 fn float32_em_dac_inteiro_e_recusado_nos_dois_modos() {
     let track = Track::float_noise(Spec::float32(96_000, 2));
@@ -109,6 +144,27 @@ fn float_de_64_bits_continua_recusado() {
 
         assert!(error.contains("comporta 64 bits sem perda"), "{error}");
     }
+}
+
+/// Uma pasta cheia deles na fila gastaria os arquivos que o processo pode abrir.
+#[test]
+fn a_recusa_fecha_o_arquivo() {
+    const REFUSALS: usize = 100;
+    let track = Track::noise(Spec::stereo24(44_100, 2)).stored_as(Container::MuLawWav);
+    let before = open_files();
+
+    for _ in 0..REFUSALS {
+        probe_track(track.path().to_string()).expect_err("o codec tem perda");
+    }
+
+    // No `cargo test`, os testes vizinhos também abrem arquivos neste processo.
+    let left_open = open_files().saturating_sub(before);
+    assert!(left_open < REFUSALS / 2, "{left_open} ficaram abertos");
+}
+
+fn open_files() -> usize {
+    let listed = std::fs::read_dir("/dev/fd").expect("listar os arquivos abertos");
+    listed.count()
 }
 
 #[test]

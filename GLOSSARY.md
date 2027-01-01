@@ -8,9 +8,22 @@ sistema permite, e que diz na tela, sem exceção, quando esse caminho não é b
 ### Qualidade
 
 **Bit-perfect**:
-O device recebe exatamente as amostras que o decodificador entregou, sem nada alterado nem
-misturado, pelo app ou pelo sistema.
+O device recebe exatamente as amostras de uma faixa sem perda, sem nada alterado nem misturado, pelo app
+ou pelo sistema. Só o veredito diz se é o caso. No fone do Mac, só com o volume em 100%; nas caixas do
+Mac, nunca.
 _Avoid_: lossless, sem perda (quando se fala do caminho, não do arquivo)
+
+**Veredito**:
+A resposta do player sobre o som que sai agora: é bit-perfect, não é, ou não dá para afirmar. As duas
+últimas trazem o motivo. Só existe enquanto o player usa o device, nos dois modos, e pode mudar no meio
+da faixa, como quando o ouvinte mexe no volume.
+_Avoid_: status, garantia, selo bit-perfect
+
+**Motivo**:
+O que impede o veredito de ser bit-perfect: algo que altera as amostras, como o volume do fone abaixo de
+100%, ou algo que o player não sabe se altera, como o volume de um DAC externo. Havendo vários, o que se sabe
+vence a dúvida, e depois vale o primeiro no caminho do som.
+_Avoid_: causa, erro, aviso
 
 **Faixa com perda**:
 Faixa cujo arquivo já perdeu informação na compressão (AAC-LC, MP3). A única perda aceita é a
@@ -49,6 +62,11 @@ O device deixou de servir à reprodução: sumiu, ou outro app o tomou em modo e
 solta o que restou dele; no modo exclusivo para, e no compartilhado pausa na mesma posição.
 _Avoid_: device desconectado, erro de device
 
+**Conferência**:
+A leitura do que o device assumiu, no modo exclusivo, depois de configurá-lo e antes de qualquer som. Se ele
+não guarda a faixa inteira ou deixou de ser do player, o player recusa e diz a causa.
+_Avoid_: validação, checagem
+
 **Teto de volume**:
 O limite de segurança que o modo exclusivo aplica ao volume ao começar a tocar, para proteger o
 ouvido e o equipamento ligado à saída.
@@ -69,16 +87,18 @@ A faixa fixa no rodapé da biblioteca, com a faixa atual e os controles. Abre a 
 _Avoid_: mini player
 
 **Linha técnica**:
-O texto que diz o que chega ao device: rate, bits ou bitrate, codec e o selo do modo.
+O texto que diz o que chega ao device: rate, bits ou bitrate, codec, o selo do modo e o veredito, que ali é
+"bit-perfect" ou o motivo em poucas palavras, como "volume < 100%".
 _Avoid_: status, rodapé
 
 **Selo do modo**:
 O texto curto que diz como o player usa o device: "hog ativo" no modo exclusivo, "compartilhado"
-no modo compartilhado.
+no modo compartilhado. Não diz se o som é bit-perfect: isso é do veredito.
 _Avoid_: badge, selo hog
 
 **Selo de qualidade**:
-O texto curto com a resolução da faixa: "24/96" na faixa sem perda, "AAC 339" na faixa com perda.
+O texto curto com a resolução da faixa: "24/96" na faixa sem perda, "AAC 339" na faixa com perda. Fala do
+arquivo, e não do som que sai.
 _Avoid_: badge, tag de formato
 
 **Marca de problema**:

@@ -25,6 +25,11 @@ public final class PlayerViewModel {
     /// Separado de `display` porque muda a cada tique enquanto toca.
     public private(set) var clock: ClockState
     public var volume: Double = 0.5
+    /// `false` com um device em uso cujo volume o player não lê, como o DAC que não tem nenhum: não há o que o
+    /// slider mova.
+    public private(set) var hasVolume = true
+    public var volumeText: String { hasVolume ? "\(Int(volume * 100))%" : "—" }
+    public var volumeHelp: String { hasVolume ? "" : "O player não ajusta o volume deste device" }
     public private(set) var muted = false
     public private(set) var errorMessage: String?
     public private(set) var queue: [QueueItem] = []
@@ -51,7 +56,12 @@ public final class PlayerViewModel {
     private let outputModePreference: OutputModePreference
     private let loadEntry: @Sendable (String) async -> QueueEntryInfo
     @ObservationIgnored private var metadata: TrackMetadata?
-    @ObservationIgnored private var format: TrackFormat?
+    @ObservationIgnored private var format: TrackFormat? {
+        didSet { trackChanging = false }
+    }
+    /// Um comando está trocando a faixa, ou reabrindo o arquivo dela, que pode ser outro: o core já pode
+    /// responder pelo novo, e `format` ainda é o do antigo.
+    @ObservationIgnored private var trackChanging = false
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var lastQueueVersion: UInt64?
     @ObservationIgnored private var advancing = false
@@ -129,7 +139,7 @@ public final class PlayerViewModel {
         // a taxa de poll dobraria para sempre.
         stopPolling()
         // Dez vezes por segundo: suficiente para o relógio parecer contínuo, e barato porque
-        // o snapshot só lê atômicos do lado Rust.
+        // o snapshot nunca espera o engine.
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
@@ -166,13 +176,17 @@ public final class PlayerViewModel {
             lastQueueVersion = snapshot.queueVersion
             syncEntries()
         }
+        var shown = snapshot
+        // Sem isto, a linha técnica diria "AAC" e "bit-perfect" até o comando voltar.
+        if trackChanging { shown.verdict = nil }
         display = displayState(
-            snapshot: snapshot,
+            snapshot: shown,
             metadata: shownMetadata(for: snapshot.currentIndex),
             format: format
         )
         clock = clockState(snapshot: snapshot)
         muted = snapshot.muted
+        followVolumeControl(snapshot)
         followDeviceVolume(snapshot)
 
         if snapshot.problemSeq != lastProblemSeq {
@@ -429,6 +443,7 @@ public final class PlayerViewModel {
             guard !shuttingDown else { return }
             let steps = request.steps
             guard steps != 0 else { return }
+            trackChanging = true
             do {
                 let loaded = try await timed("navegação \(steps)", queuedAt: queuedAt) {
                     [player] in try player.navigate(steps: steps)
@@ -452,6 +467,7 @@ public final class PlayerViewModel {
             await previous?.value
             guard !shuttingDown else { return }
             let removedCurrent = currentItemID == id
+            trackChanging = removedCurrent
             do {
                 // Removida a atual, o engine já carregou quem assumiu a posição e devolve o
                 // formato dela.
@@ -507,6 +523,7 @@ public final class PlayerViewModel {
         queuedAt: ContinuousClock.Instant,
         _ select: @escaping @Sendable () throws -> TrackFormat
     ) async {
+        trackChanging = true
         do {
             let loaded = try await timed(command, queuedAt: queuedAt, select)
             apply(loaded: loaded)
@@ -598,6 +615,7 @@ public final class PlayerViewModel {
             }
             await previous?.value
             guard !shuttingDown else { return }
+            trackChanging = true
             do {
                 let advanced: TrackFormat? = try await timed("auto-avanço", queuedAt: queuedAt) {
                     [player] in try player.advance()
@@ -636,6 +654,8 @@ public final class PlayerViewModel {
             let shouldPlay = display.canPlay
             let shouldPause = display.canPause
             guard shouldPlay || shouldPause else { return }
+            // A pausa não reabre o arquivo.
+            if shouldPlay { trackChanging = true }
             do {
                 try await timed(shouldPause ? "pause" : "play", queuedAt: queuedAt) { [player] in
                     if shouldPause {
@@ -677,6 +697,7 @@ public final class PlayerViewModel {
             await previous?.value
             guard !shuttingDown else { return }
             let target: OutputMode = player.snapshot().outputMode == .shared ? .exclusive : .shared
+            trackChanging = true
             do {
                 try await timed("troca de modo", queuedAt: queuedAt) { [player] in
                     try player.setOutputMode(mode: target)
@@ -751,12 +772,22 @@ public final class PlayerViewModel {
         volumeEditing = editing
     }
 
+    /// Só com o device em uso, que é quando há veredito, se sabe se ele tem volume. No meio de um comando o
+    /// core pode tê-lo soltado por um instante, e o slider piscaria.
+    private func followVolumeControl(_ snapshot: Snapshot) {
+        if snapshot.verdict != nil {
+            hasVolume = snapshot.volumeScalar != nil
+        } else if transportCommandsInFlight == 0 {
+            hasVolume = true
+        }
+    }
+
     /// O slider acompanha o volume mudado por fora só quando nada nosso mexe nele: fora de
-    /// Playing e Paused o device está sendo trocado ou já não é nosso, e durante um arrasto,
-    /// uma escrita ou um comando o hardware ainda tem o valor de antes.
+    /// Playing, Paused e Finished o device está sendo trocado ou já não é nosso, e durante um
+    /// arrasto, uma escrita ou um comando o hardware ainda tem o valor de antes.
     private func followDeviceVolume(_ snapshot: Snapshot) {
         guard let scalar = snapshot.volumeScalar,
-            snapshot.state == .playing || snapshot.state == .paused,
+            [.playing, .paused, .finished].contains(snapshot.state),
             !volumeEditing,
             !writingVolume,
             pendingVolume == nil,
@@ -765,7 +796,10 @@ public final class PlayerViewModel {
         // A mesma tolerância da confirmação de escrita do engine: abaixo dela é o volume que
         // nós mesmos pedimos, só que ida e volta por `Float`.
         let device = Double(scalar)
-        if abs(device - volume) > 0.005 {
+        // Os 100% não têm tolerância no veredito (ADR 0008): o slider em 100% com o device abaixo negaria
+        // o motivo que a linha técnica dá.
+        let onlyOneIsFull = (device >= 1) != (volume >= 1)
+        if onlyOneIsFull || abs(device - volume) > 0.005 {
             volume = device
         }
     }

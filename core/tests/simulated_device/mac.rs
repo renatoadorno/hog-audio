@@ -86,8 +86,7 @@ impl SimulatedMac {
         static TURN: Mutex<()> = Mutex::new(());
         assert!(was_checked(), "a trava de isolamento não correu");
         let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-        let speakers = Device::new("Caixas simuladas", &[48_000.0], &[Sample::Float32]);
-        hal::install(vec![device, speakers]);
+        hal::install(vec![device, Device::speakers()]);
         Self {
             sound: Mutex::new(Sound::default()),
             _turn: turn,
@@ -275,7 +274,7 @@ fn call_io_proc(callback: &Callback, format: &Format, frames: u32) -> Vec<Vec<u8
     let mut list = BufferPair {
         count,
         buffers: [AudioBuffer {
-            mNumberChannels: 2 / count,
+            mNumberChannels: format.mChannelsPerFrame / count,
             mDataByteSize: bytes,
             mData: std::ptr::null_mut(),
         }; 2],

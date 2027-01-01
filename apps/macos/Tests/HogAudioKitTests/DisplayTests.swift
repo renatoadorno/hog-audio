@@ -82,7 +82,7 @@ private func snap(
     )
     #expect(compartilhado.outputMode == .shared)
     #expect(compartilhado.outputModeLabel == "Modo compartilhado")
-    #expect(compartilhado.outputModeHelp.contains("nunca é bit-perfect"))
+    #expect(compartilhado.outputModeHelp.contains("o macOS mistura o som"))
 }
 
 @Test func tocandoMostraPausar() {
