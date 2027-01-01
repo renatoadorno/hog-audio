@@ -22,8 +22,9 @@ use crate::device_watch::{WatchState, Watched};
 use crate::format::{self, Decision, SampleRateRange};
 use crate::output_mode::OutputMode;
 use crate::playback::Playback;
+use crate::queue::TrackFailure;
 use crate::recovery::{LiveSignals, Problem, describe, request_applies, shared_verdict, verdict};
-use crate::source::AudioSource;
+use crate::source::{AudioSource, fits_in_track};
 use crate::status::SharedStatus;
 use crate::timings::{Phase, PhaseTimings, TimingLog};
 use crate::transitions::{Command, PlayerState, next_state};
@@ -47,8 +48,8 @@ const VOLUME_TOLERANCE: f32 = 0.005;
 /// Sem listeners, o intervalo entre conferências ao vivo do device no poll.
 const LIVE_CHECK_WITHOUT_WATCH: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// O que a interface precisa saber sobre a faixa recém-carregada.
-#[derive(Debug)]
+/// O que a interface precisa saber sobre a faixa carregada.
+#[derive(Clone, Debug)]
 pub struct LoadedTrack {
     pub sample_rate: f64,
     /// `None` na faixa com perda, que não tem profundidade de bits.
@@ -128,7 +129,7 @@ impl LoadFailure {
 pub(crate) struct QueueEntry {
     pub id: u64,
     pub path: String,
-    pub failure: Option<String>,
+    pub failure: Option<TrackFailure>,
 }
 
 /// De onde vêm os sinais ao vivo do device. Existe para os testes simularem a perda sem
@@ -192,6 +193,9 @@ struct EngineInner {
     source: Option<AudioSource>,
     device: Option<OutputDevice>,
     decision: Option<Decision>,
+    /// A faixa como estava no disco na última negociação, a da carga ou a da partida. `None` se ela ainda
+    /// não foi negociada.
+    track: Option<LoadedTrack>,
     client: Option<AudioStreamBasicDescription>,
     hogged: Option<HoggedDevice>,
     playback: Option<Arc<Playback>>,
@@ -220,6 +224,9 @@ struct EngineInner {
     /// O id da próxima entrada. Só cresce: um id nunca volta, nem depois de limpar a fila.
     next_queue_id: u64,
     current_index: Option<usize>,
+    /// A entrada da faixa carregada. O índice não serve para achá-la: numa remoção ele já aponta para
+    /// outra enquanto a antiga ainda toca. `None` fora da fila, como na CLI.
+    loaded_entry: Option<u64>,
     /// Os listeners do device retido e a geração do device já examinada pelo poll.
     watch: Option<Arc<WatchState>>,
     watch_seen: u64,
@@ -252,6 +259,7 @@ impl Engine {
                 source: None,
                 device: None,
                 decision: None,
+                track: None,
                 client: None,
                 hogged: None,
                 playback: None,
@@ -270,6 +278,7 @@ impl Engine {
                 queue: Vec::new(),
                 next_queue_id: 1,
                 current_index: None,
+                loaded_entry: None,
                 watch: None,
                 watch_seen: 0,
                 volume_seen: 0,
@@ -348,7 +357,7 @@ impl Engine {
             .as_ref()
             .map(AudioSource::total_frames)
             .ok_or_else(|| "nenhum arquivo carregado".to_string())?;
-        if i64::try_from(frame).map_or(true, |frame| frame > total) {
+        if !i64::try_from(frame).is_ok_and(|frame| fits_in_track(frame, total)) {
             return Err(format!(
                 "a posição {frame} fica além do fim da faixa, que tem {total} frames"
             ));
@@ -399,7 +408,6 @@ impl Engine {
         self.timings.record(Phase::Open, opening);
         let source = opened.map_err(LoadFailure::Track)?;
         let file_format = source.format();
-        let codec = source.codec_name().to_string();
         let total_frames = source.total_frames();
 
         // Quando já há um device retido (uma faixa tocando ou pausada), a negociação usa o
@@ -426,6 +434,7 @@ impl Engine {
                     // perda pausa a faixa anterior, mas a carregada é outra e começa do zero.
                     inner.path = Some(path.to_string());
                     inner.source = Some(source);
+                    inner.track = None;
                     inner.start_frame = 0;
                     inner.state = PlayerState::Loaded;
                     self.status.set_track(total_frames, file_format.sample_rate);
@@ -461,7 +470,7 @@ impl Engine {
         self.timings.record(Phase::Release, releasing);
         Self::teardown(&mut inner);
 
-        let device_name = device.name.clone();
+        let track = describe_track(&source, &device);
         // Hoje inalcançável: `next_state(_, Load)` é catch-all `Ok` (ver `transitions.rs`), e
         // este `?` nunca dispara. Mas se `Load` um dia puder ser recusado nalgum estado, ele
         // dispararia *depois* de `teardown` já ter apagado a faixa anterior — exatamente o bug
@@ -474,20 +483,19 @@ impl Engine {
         inner.source = Some(source);
         inner.device = Some(device);
         inner.decision = Some(decision);
+        inner.track = Some(track.clone());
         inner.state = target;
 
         self.status.set_track(total_frames, file_format.sample_rate);
         self.status.set_state(target);
 
-        Ok(LoadedTrack {
-            sample_rate: file_format.sample_rate,
-            bit_depth: file_format.bit_depth(),
-            bitrate_kbps: file_format.bitrate_kbps(),
-            channels: file_format.channels,
-            codec,
-            device_name,
-            total_seconds: self.status.total_seconds(),
-        })
+        Ok(track)
+    }
+
+    /// A faixa carregada. O arquivo pode ser trocado no disco depois da carga, e o que toca é o que a
+    /// partida reabriu.
+    pub(crate) fn loaded_track(&self) -> Option<LoadedTrack> {
+        self.lock().track.clone()
     }
 
     pub(crate) fn append_tracks(&self, paths: Vec<String>) -> usize {
@@ -535,13 +543,19 @@ impl Engine {
         self.lock().queue.get(index).map(|entry| entry.path.clone())
     }
 
+    /// Depois de carregar a faixa de `index`.
     pub(crate) fn set_current_index(&self, index: Option<usize>) {
         let mut inner = self.lock();
         inner.current_index = index;
+        inner.loaded_entry = index
+            .and_then(|index| inner.queue.get(index))
+            .map(|entry| entry.id);
         self.status.set_queue_state(index, inner.queue.len());
     }
 
-    pub(crate) fn mark_queue_failure(&self, index: usize, failure: Option<String>) {
+    /// A faixa que não carregou ou não partiu.
+    pub(crate) fn mark_unplayable(&self, index: usize, message: String) {
+        let failure = Some(TrackFailure::Unplayable(message));
         let mut inner = self.lock();
         let Some(entry) = inner.queue.get_mut(index) else {
             return;
@@ -553,12 +567,26 @@ impl Engine {
         self.status.bump_queue_version();
     }
 
-    pub(crate) fn failed_tracks(&self) -> Vec<bool> {
-        self.lock()
-            .queue
-            .iter()
-            .map(|entry| entry.failure.is_some())
-            .collect()
+    /// A faixa que não tocava carregou. A que acabou antes da hora segue marcada: quem apaga essa marca é
+    /// a partida.
+    pub(crate) fn clear_unplayable_mark(&self, index: usize) {
+        let mut inner = self.lock();
+        let Some(entry) = inner.queue.get_mut(index) else {
+            return;
+        };
+        if entry.failure.as_ref().is_some_and(TrackFailure::is_skipped) {
+            entry.failure = None;
+            self.status.bump_queue_version();
+        }
+    }
+
+    /// As que o auto-avanço pula.
+    pub(crate) fn unplayable_tracks(&self) -> Vec<bool> {
+        let mut unplayable = Vec::new();
+        for entry in &self.lock().queue {
+            unplayable.push(entry.failure.as_ref().is_some_and(TrackFailure::is_skipped));
+        }
+        unplayable
     }
 
     pub(crate) fn remove_queue_entry(&self, index: usize) -> Result<(bool, Option<usize>), String> {
@@ -895,6 +923,9 @@ impl Engine {
             PlayerState::Paused if holding_shared(&inner) => self.resume_shared(&mut inner)?,
             PlayerState::Paused => match self.live_problem(&inner) {
                 None => {
+                    if let Some(playback) = inner.playback.as_ref() {
+                        playback.end_pause();
+                    }
                     // O device já deveria estar retido neste estado; sem ele, o problema não é o
                     // hardware ter recusado algo, é o player estar num estado que ele mesmo não
                     // sabe mais resolver — por isso `State`, não `Device`.
@@ -940,6 +971,12 @@ impl Engine {
     pub fn pause(&self) -> Result<(), String> {
         let mut inner = self.lock();
         let target = next_state(inner.state, Command::Pause).map_err(|e| e.message.to_string())?;
+        if inner.state == PlayerState::Playing
+            && let (Some(playback), Some(client)) = (inner.playback.as_ref(), inner.client)
+        {
+            playback.begin_pause();
+            wait_for_drain(playback, client.mSampleRate);
+        }
         if let Some(hogged) = inner.hogged.as_mut() {
             hogged.stop();
         }
@@ -1012,9 +1049,34 @@ impl Engine {
             }
             inner.state = PlayerState::Finished;
             self.status.set_state(PlayerState::Finished);
+            self.report_early_end(&mut inner);
         }
         self.watch_device(&mut inner);
         self.watch_volume(&mut inner);
+    }
+
+    /// A faixa que acabou antes da hora fica marcada na fila, e a tela avisa.
+    fn report_early_end(&self, inner: &mut EngineInner) {
+        let Some(warning) = early_end(inner) else {
+            return;
+        };
+        self.mark_loaded_entry(inner, Some(&TrackFailure::EndedEarly(warning.clone())));
+        self.status.publish_problem(warning);
+    }
+
+    /// Pelo id da entrada, e não pelo índice atual: a fila pode ter mudado desde a carga.
+    fn mark_loaded_entry(&self, inner: &mut EngineInner, failure: Option<&TrackFailure>) {
+        for entry in &mut inner.queue {
+            if inner.loaded_entry == Some(entry.id) && entry.failure.as_ref() != failure {
+                entry.failure = failure.cloned();
+                self.status.bump_queue_version();
+            }
+        }
+    }
+
+    /// O aviso da faixa que acabou de acabar antes da hora.
+    pub fn early_end(&self) -> Option<String> {
+        early_end(&self.lock())
     }
 
     pub fn shutdown(&self) -> Result<(), String> {
@@ -1055,8 +1117,23 @@ impl Engine {
                 reason = "o erro que importa é o da partida, que já vai ser devolvido"
             )]
             let _ = Self::end_shared_session(inner);
+        } else {
+            self.clear_old_mark(inner, from_frame);
         }
         started
+    }
+
+    /// A faixa carregada partiu: apaga a marca que ela trouxe da vez anterior, se não vale mais.
+    fn clear_old_mark(&self, inner: &mut EngineInner, from_frame: u64) {
+        for entry in &inner.queue {
+            if inner.loaded_entry == Some(entry.id)
+                && let Some(failure) = &entry.failure
+                && failure.outlives_a_start_from(from_frame)
+            {
+                return;
+            }
+        }
+        self.mark_loaded_entry(inner, None);
     }
 
     #[expect(
@@ -1101,17 +1178,35 @@ impl Engine {
         let mut source = AudioSource::open(&path).map_err(PlayFailure::Track)?;
         self.timings.record(Phase::Reopen, reopening);
         let file_format = source.format();
+        // A posição cabia no arquivo da carga: se não cabe neste, ele mudou. O `seek` também recusaria, mas só
+        // com o device já tomado.
+        if !i64::try_from(from_frame).is_ok_and(|from| fits_in_track(from, source.total_frames())) {
+            return Err(PlayFailure::Track(
+                "o arquivo mudou no disco e agora acaba antes de onde a faixa estava; escolha a faixa \
+                 de novo na fila"
+                    .to_string(),
+            ));
+        }
 
+        // Sempre com o arquivo que acabou de reabrir: ele pode ter sido trocado no disco desde a carga,
+        // e com a decisão antiga o decodificador converteria o rate dele em silêncio.
+        //
         // Depois de perder o device a negociação foi esquecida. Só um Play explícito chega aqui
         // assim, e é ele que escolhe o device padrão atual; a recusa dele é do device, não da
-        // faixa, que não pode ser marcada como falha por isso.
-        if inner.device.is_none() || inner.decision.is_none() {
-            let device = query_default_output_device().map_err(PlayFailure::Device)?;
-            let decision =
-                negotiate_on(&device, &file_format, mode).map_err(PlayFailure::Device)?;
-            inner.device = Some(device);
-            inner.decision = Some(decision);
-        }
+        // faixa, que não pode ser marcada como falha por isso. Com o device que já tinha aceitado a
+        // faixa, quem mudou foi o arquivo. O device novo que vem de `start_on` também cai aqui, mas
+        // dali só o texto da recusa segue.
+        let (device, refused): (_, fn(String) -> PlayFailure) = match inner.device.clone() {
+            Some(device) => (device, PlayFailure::Track),
+            None => (
+                query_default_output_device().map_err(PlayFailure::Device)?,
+                PlayFailure::Device,
+            ),
+        };
+        let decision = negotiate_on(&device, &file_format, mode).map_err(refused)?;
+        inner.device = Some(device.clone());
+        inner.decision = Some(decision.clone());
+        inner.track = Some(describe_track(&source, &device));
 
         // Um volume pedido para outro device não vale neste: vira o teto. No compartilhado não
         // há teto, e o pedido só some: o volume fica o do sistema.
@@ -1134,17 +1229,6 @@ impl Engine {
         });
         // No compartilhado, o pedido explícito vale uma vez: aplicado, está consumido.
         let consumes_request = mode == OutputMode::Shared && inner.volume.is_some();
-
-        // Copiados para que `inner` fique livre: a sessão do compartilhado é gravada logo
-        // depois da aquisição, antes de qualquer outra falha poder acontecer.
-        let device = inner
-            .device
-            .clone()
-            .ok_or_else(|| PlayFailure::State("device não consultado".to_string()))?;
-        let decision = inner
-            .decision
-            .clone()
-            .ok_or_else(|| PlayFailure::State("formato não negociado".to_string()))?;
 
         let acquiring = Instant::now();
         // Registrados antes do acquire, para as esperas dele acordarem na notificação e nada
@@ -1270,6 +1354,7 @@ impl Engine {
             ring_bytes,
             &client,
             non_interleaved,
+            hogged.frames_in_flight(),
             Arc::clone(&self.status),
         ));
 
@@ -1295,7 +1380,7 @@ impl Engine {
             let device_bytes_per_frame = client.mBytesPerFrame as usize;
             let channels = client.mChannelsPerFrame as usize;
             std::thread::spawn(move || {
-                match tuned {
+                let produced = match tuned {
                     None => produce_direct(&mut source, &playback, &stop, device_bytes_per_frame),
                     Some((processor, quantizer)) => produce_tuned(
                         &mut source,
@@ -1309,10 +1394,13 @@ impl Engine {
                             device_bytes_per_frame,
                         },
                     ),
+                };
+                // Parada a pedido, a leitura também fica pela metade. Aí ninguém lê o aviso: ele só vale
+                // na faixa que tocou até o fim.
+                if let Some(warning) = source.early_end(produced.err().as_deref()) {
+                    playback.early_end.get_or_init(|| warning);
                 }
-                playback
-                    .producer_done
-                    .store(true, std::sync::atomic::Ordering::Release);
+                playback.mark_producer_done();
             })
         };
 
@@ -1320,11 +1408,7 @@ impl Engine {
         let prefilling = Instant::now();
         let half = playback.ring.capacity() / 2;
         for _ in 0..200 {
-            if playback.ring.available_to_read() >= half
-                || playback
-                    .producer_done
-                    .load(std::sync::atomic::Ordering::Acquire)
-            {
+            if playback.ring.available_to_read() >= half || playback.producer_is_done() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -1490,6 +1574,7 @@ impl Engine {
     fn teardown(inner: &mut EngineInner) {
         inner.start_frame = 0;
         inner.source = None;
+        inner.track = None;
         inner.decision = None;
         inner.device = None;
         inner.client = None;
@@ -1522,9 +1607,70 @@ impl Drop for Engine {
     }
 }
 
+/// Espera o device tocar o que já recebeu, com o callback mandando silêncio. Se ele sumiu ou parou de
+/// pedir, desiste no prazo: a pausa segura o engine, e não pode travá-lo.
+fn wait_for_drain(playback: &Playback, sample_rate: f64) {
+    let limit = drain_limit(playback.frames_in_flight, sample_rate);
+    let started = Instant::now();
+    while !playback.has_drained() && started.elapsed() < limit {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// Até quando a pausa espera que saiam os `in_flight` frames que o device guarda.
+fn drain_limit(in_flight: u64, sample_rate: f64) -> std::time::Duration {
+    use std::time::Duration;
+    /// O silêncio sai em blocos. Se o device guarda pouco mais que um, são três até a música sair.
+    const TIMES_IN_FLIGHT: u32 = 3;
+    const SLACK: Duration = Duration::from_millis(100);
+    /// O que o device guardar além disto se perde na pausa: o ouvinte não pode esperar mais por ela.
+    const LONGEST: Duration = Duration::from_secs(1);
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "são poucos segundos de frames, no máximo"
+    )]
+    let in_flight = in_flight as f64 / sample_rate;
+    Duration::try_from_secs_f64(in_flight).map_or(LONGEST, |in_flight| {
+        in_flight
+            .saturating_mul(TIMES_IN_FLIGHT)
+            .saturating_add(SLACK)
+            .min(LONGEST)
+    })
+}
+
 /// O device retido é do modo compartilhado.
 fn holding_shared(inner: &EngineInner) -> bool {
     inner.hogged.as_ref().is_some_and(HoggedDevice::is_shared)
+}
+
+/// `None` também quando a faixa já saiu da fila: o aviso não interessa a mais ninguém.
+fn early_end(inner: &EngineInner) -> Option<String> {
+    if inner.state != PlayerState::Finished {
+        return None;
+    }
+    if let Some(id) = inner.loaded_entry
+        && !inner.queue.iter().any(|entry| entry.id == id)
+    {
+        return None;
+    }
+    inner.playback.as_ref()?.early_end.get().cloned()
+}
+
+fn describe_track(source: &AudioSource, device: &OutputDevice) -> LoadedTrack {
+    let format = source.format();
+    LoadedTrack {
+        sample_rate: format.sample_rate,
+        bit_depth: format.bit_depth(),
+        bitrate_kbps: format.bitrate_kbps(),
+        channels: format.channels,
+        codec: source.codec_name().to_string(),
+        device_name: device.name.clone(),
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+        )]
+        total_seconds: source.total_frames() as f64 / format.sample_rate,
+    }
 }
 
 /// Onde a próxima partida começa. Só a faixa carregada guarda posição: tocar de novo depois do
@@ -1541,9 +1687,8 @@ fn volume_generation(watch: &WatchState) -> u64 {
     watch.generation(Watched::Volume) + watch.generation(Watched::Mute)
 }
 
-/// A negociação da carga e a do Play depois de perder o device são a mesma: a diferença é só
-/// como cada uma classifica a recusa. `Err` traz o motivo. No compartilhado o formato físico
-/// não é tocado, e só o atual entra.
+/// A negociação da carga e a da partida são a mesma: a diferença é só como cada uma classifica a
+/// recusa. `Err` traz o motivo. No compartilhado o formato físico não é tocado, e só o atual entra.
 fn negotiate_on(
     device: &OutputDevice,
     file_format: &format::FileFormat,
@@ -1662,51 +1807,60 @@ fn write_all_to_ring(playback: &Playback, stop: &AtomicBool, bytes: &[u8]) -> bo
     true
 }
 
-/// Modo bit-perfect: do decodificador para o ring, sem tocar em nenhum byte.
+/// Modo bit-perfect: do decodificador para o ring, sem tocar em nenhum byte. `Err` quando a leitura
+/// falha no meio.
 fn produce_direct(
     source: &mut AudioSource,
     playback: &Playback,
     stop: &AtomicBool,
     bytes_per_frame: usize,
-) {
+) -> Result<(), String> {
     let mut chunk = vec![0u8; 64 * 1024];
     #[expect(clippy::cast_possible_truncation, reason = "o bloco tem 64 KiB")]
     let frames_per_chunk = (chunk.len() / bytes_per_frame) as u32;
     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-        let got = source.read(&mut chunk, frames_per_chunk);
+        let got = source.read(&mut chunk, frames_per_chunk)?;
         if got == 0 {
             break;
         }
         let bytes = got as usize * bytes_per_frame;
         if !write_all_to_ring(playback, stop, &chunk[..bytes]) {
-            return;
+            break;
         }
     }
+    Ok(())
 }
 
-/// Modo afinado: decodificador em float32, filtro, volta ao formato do device, ring.
+/// Modo afinado: decodificador em float32, filtro, volta ao formato do device, ring. `Err` quando a
+/// leitura, o filtro ou a volta ao formato falha no meio.
 fn produce_tuned(
     source: &mut AudioSource,
     playback: &Playback,
     stop: &AtomicBool,
     status: &SharedStatus,
     mut production: TunedProduction,
-) {
+) -> Result<(), String> {
     let channels = production.channels;
     let mut raw = vec![0u8; TUNED_BLOCK_FRAMES * channels * 4];
     let mut samples = vec![0f32; TUNED_BLOCK_FRAMES * channels];
     let mut out = vec![0u8; TUNED_BLOCK_FRAMES * production.device_bytes_per_frame];
     let mut published_clips = 0u64;
+    let mut read = Ok(());
 
     loop {
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
-            return;
+            return Ok(());
         }
         #[expect(clippy::cast_possible_truncation, reason = "a constante vale 8192")]
-        let got = source.read(&mut raw, TUNED_BLOCK_FRAMES as u32);
-        if got == 0 {
-            break;
-        }
+        let got = match source.read(&mut raw, TUNED_BLOCK_FRAMES as u32) {
+            Ok(0) => break,
+            Ok(got) => got,
+            // O filtro ainda responde às últimas amostras que chegaram: a cauda sai antes do erro.
+            Err(error) => {
+                read = Err(error);
+                break;
+            }
+        };
         let count = got as usize * channels;
         decode_float32(&raw[..count * 4], &mut samples[..count]);
 
@@ -1716,8 +1870,8 @@ fn produce_tuned(
             &mut production,
             &mut samples[..count],
             &mut out,
-        ) {
-            return;
+        )? {
+            return Ok(());
         }
         published_clips = publish_clips(status, &production, published_clips);
     }
@@ -1730,15 +1884,14 @@ fn produce_tuned(
         let frames = (tail - drained).min(TUNED_BLOCK_FRAMES);
         let count = frames * channels;
         production.processor.drain_tail(&mut samples[..count]);
-        let Ok(bytes) = production.quantizer.write(&samples[..count], &mut out) else {
-            return;
-        };
+        let bytes = production.quantizer.write(&samples[..count], &mut out)?;
         if !write_all_to_ring(playback, stop, &out[..bytes]) {
-            return;
+            return Ok(());
         }
         drained += frames;
     }
     publish_clips(status, &production, published_clips);
+    read
 }
 
 fn decode_float32(raw: &[u8], samples: &mut [f32]) {
@@ -1748,20 +1901,17 @@ fn decode_float32(raw: &[u8], samples: &mut [f32]) {
     }
 }
 
+/// Devolve `false` se a parada foi pedida no meio, como `write_all_to_ring`.
 fn filter_and_write(
     playback: &Playback,
     stop: &AtomicBool,
     production: &mut TunedProduction,
     samples: &mut [f32],
     out: &mut [u8],
-) -> bool {
-    if production.processor.process(samples).is_err() {
-        return false;
-    }
-    let Ok(bytes) = production.quantizer.write(samples, out) else {
-        return false;
-    };
-    write_all_to_ring(playback, stop, &out[..bytes])
+) -> Result<bool, String> {
+    production.processor.process(samples)?;
+    let bytes = production.quantizer.write(samples, out)?;
+    Ok(write_all_to_ring(playback, stop, &out[..bytes]))
 }
 
 fn publish_clips(status: &SharedStatus, production: &TunedProduction, published: u64) -> u64 {
@@ -2206,7 +2356,7 @@ pub(crate) mod testing {
                 mBitsPerChannel: 32,
                 mReserved: 0,
             };
-            let playback = Playback::new(1 << 20, &client, false, self.status());
+            let playback = Playback::new(1 << 20, &client, false, 0, self.status());
             playback.ring.write(&vec![0u8; WRITTEN as usize * 8]);
             playback.ring.read(&mut vec![0u8; DELIVERED as usize * 8]);
             inner.playback = Some(Arc::new(playback));
@@ -2397,6 +2547,139 @@ mod tests {
         assert!(engine.remove_queue_entry(7).is_err());
         assert_eq!(engine.queue_entries(), before);
         assert_eq!(engine.status().queue_version(), version);
+    }
+
+    /// Uma fila de duas faixas com a primeira tocando, e a produtora já sabendo que ela veio curta.
+    fn engine_with_a_short_track() -> Engine {
+        let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Playing);
+        engine.append_tracks(vec!["/tmp/a.flac".to_string(), "/tmp/b.flac".to_string()]);
+        engine.set_current_index(Some(0));
+        let playback = engine.lock().playback.clone().expect("playback de teste");
+        playback.early_end.get_or_init(|| "veio curta".to_string());
+        engine
+    }
+
+    fn marks(engine: &Engine) -> Vec<Option<TrackFailure>> {
+        let mut marks = Vec::new();
+        for entry in engine.queue_entries() {
+            marks.push(entry.failure);
+        }
+        marks
+    }
+
+    /// Quando a música já saiu, a pausa não gasta o resto do prazo. Aqui ele é o maior, o do rate
+    /// desconhecido, e quem o esperasse levaria 1 s.
+    #[test]
+    fn a_pausa_acaba_assim_que_o_device_toca_tudo() {
+        let (engine, _sonda, _watch) = exclusive_engine(PlayerState::Playing);
+        let playback = engine.lock().playback.clone().expect("playback de teste");
+        playback.begin_pause();
+        let mut block = [0u8; 64];
+        let mut list = coreaudio_sys::AudioBufferList {
+            mNumberBuffers: 1,
+            mBuffers: [coreaudio_sys::AudioBuffer {
+                mNumberChannels: 2,
+                mDataByteSize: 64,
+                mData: block.as_mut_ptr().cast(),
+            }],
+        };
+        // SAFETY: `playback`, `list` e `block` vivem até a chamada voltar, e `mData` aponta para os
+        // `mDataByteSize` bytes de `block`.
+        unsafe {
+            crate::playback::io_proc(
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                &raw mut list,
+                std::ptr::null(),
+                Arc::as_ptr(&playback) as *mut std::ffi::c_void,
+            );
+        }
+
+        let started = Instant::now();
+        wait_for_drain(&playback, 0.0);
+
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    /// No device de verdade o silêncio sai no ritmo do som, e um prazo curto demais cortaria a música. O
+    /// device simulado não acusa: ele pede os blocos muito mais depressa.
+    #[test]
+    fn o_prazo_da_pausa_cobre_o_que_o_device_guarda_ate_um_segundo() {
+        for (in_flight, sample_rate, milliseconds) in [
+            (720, 48_000.0, 145),      // guarda 15 ms, como o fone do Mac
+            (9_600, 48_000.0, 700),    // 200 ms
+            (24_000, 48_000.0, 1_000), // 500 ms
+            (240_000, 48_000.0, 1_000),
+            (720, 0.0, 1_000),
+        ] {
+            assert_eq!(
+                drain_limit(in_flight, sample_rate),
+                std::time::Duration::from_millis(milliseconds),
+                "{in_flight} frames a {sample_rate} Hz"
+            );
+        }
+    }
+
+    #[test]
+    fn a_faixa_curta_so_e_marcada_quando_o_som_acaba() {
+        let engine = engine_with_a_short_track();
+        engine.poll_finished();
+        assert_eq!(marks(&engine), [None, None], "ainda toca");
+        assert_eq!(engine.early_end(), None);
+        let version = engine.status().queue_version();
+
+        engine.force_finished_for_test();
+
+        let short = TrackFailure::EndedEarly("veio curta".to_string());
+        assert_eq!(marks(&engine), [Some(short), None]);
+        assert_eq!(engine.status().problem().as_deref(), Some("veio curta"));
+        assert_ne!(engine.status().queue_version(), version, "a tela relê");
+    }
+
+    #[test]
+    fn partir_do_meio_so_apaga_a_marca_de_que_nao_toca() {
+        let engine = engine_with_a_short_track();
+        engine.force_finished_for_test();
+        let short = marks(&engine);
+        assert!(short[0].is_some());
+
+        engine.clear_old_mark(&mut engine.lock(), 1);
+        assert_eq!(marks(&engine), short);
+
+        engine.mark_unplayable(0, "não abre".to_string());
+        engine.clear_old_mark(&mut engine.lock(), 1);
+        assert_eq!(marks(&engine), [None, None]);
+    }
+
+    /// Entre a remoção e a carga da seguinte, o índice atual já é o da outra faixa.
+    #[test]
+    fn a_faixa_curta_que_saiu_da_fila_nao_marca_a_que_ficou_no_lugar() {
+        let engine = engine_with_a_short_track();
+        engine.remove_queue_entry(0).expect("a faixa está na fila");
+        assert_eq!(engine.queue_position(), (Some(0), 1));
+
+        engine.force_finished_for_test();
+
+        assert_eq!(marks(&engine), [None]);
+        assert_eq!(engine.status().problem(), None);
+        assert_eq!(engine.early_end(), None);
+    }
+
+    /// O mesmo na partida: quem partiu foi a faixa que saiu, e da que ficou no lugar nada se sabe.
+    #[test]
+    fn a_partida_da_faixa_que_saiu_da_fila_nao_apaga_a_marca_da_que_ficou_no_lugar() {
+        let engine = engine_with_a_short_track();
+        engine.mark_unplayable(1, "não abre".to_string());
+        engine.remove_queue_entry(0).expect("a faixa está na fila");
+        assert_eq!(engine.queue_position(), (Some(0), 1));
+        let marked = marks(&engine);
+        assert!(marked[0].is_some());
+
+        engine.clear_old_mark(&mut engine.lock(), 0);
+
+        assert_eq!(marks(&engine), marked);
     }
 
     #[test]
@@ -3112,6 +3395,51 @@ mod tuning_tests {
         assert_eq!(processor.clipped(), 0, "a curva saturou o fundo de escala");
         let pico = samples.iter().fold(0.0f32, |max, &v| max.max(v.abs()));
         assert!(pico <= 0.55, "pico de {pico} acima do sinal de entrada");
+    }
+
+    /// Cada um devolve o motivo, que é o que vira aviso. Calados, a faixa acabaria no meio como se
+    /// tivesse chegado ao fim.
+    #[test]
+    fn filtro_ou_quantizador_que_para_no_meio_diz_por_que() {
+        let client = client_float32(2);
+        let flat = curve(&[(20.0, 0.0), (20000.0, 0.0)]);
+        let tune = || build_tuning(&flat, &client).expect("deveria montar");
+        let fir = design(&flat, 48000.0, DEFAULT_TAPS).expect("deveria desenhar");
+        let small_blocks = Processor::new(&fir, 2, 100).expect("deveria montar");
+
+        for (production, reason) in [
+            (
+                TunedProduction {
+                    processor: small_blocks,
+                    quantizer: tune().1,
+                    channels: 2,
+                    device_bytes_per_frame: 8,
+                },
+                "excede o máximo",
+            ),
+            (
+                TunedProduction {
+                    processor: tune().0,
+                    quantizer: tune().1,
+                    channels: 2,
+                    device_bytes_per_frame: 1,
+                },
+                "não comporta",
+            ),
+        ] {
+            let path = crate::fixtures::path("t44_16.flac");
+            let mut source = AudioSource::open(&path).expect("abrir");
+            source.set_client_format(&client).expect("formato");
+            let status = Arc::new(SharedStatus::new());
+            let playback = Playback::new(1 << 20, &client, false, 0, Arc::clone(&status));
+            let running = AtomicBool::new(false);
+
+            let produced = produce_tuned(&mut source, &playback, &running, &status, production);
+
+            let error = produced.expect_err("deveria parar com o motivo");
+            assert!(error.contains(reason), "{error}");
+            assert_eq!(playback.ring.available_to_read(), 0, "{reason}");
+        }
     }
 
     #[test]

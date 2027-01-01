@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::engine::{Engine, LoadFailure, LoadedTrack, PlayFailure, QueueEntry};
 use crate::output_mode::OutputMode;
-use crate::queue::{QueueAction, next_playable, on_navigate, on_next, on_previous};
+use crate::queue::{QueueAction, TrackFailure, next_playable, on_navigate, on_next, on_previous};
 use crate::source::AudioSource;
 use crate::transitions::PlayerState;
 use crate::volume::{VolumeRequest, VolumeUnit, parse_volume};
@@ -25,7 +25,8 @@ pub struct Snapshot {
     pub queue_version: u64,
     /// O device parece perdido: a interface chama `recover` para confirmar e parar.
     pub device_suspect: bool,
-    /// Avança a cada problema novo; o texto vem de `last_problem`.
+    /// Avança a cada aviso publicado, até no repetido: o da faixa que acabou antes da hora sai de novo
+    /// depois que a próxima começa. O texto vem de `last_problem`.
     pub problem_seq: u64,
     /// O modo escolhido, que o botão mostra.
     pub output_mode: OutputMode,
@@ -161,6 +162,13 @@ impl AudioPlayer {
             .map(|entries| entries.into_iter().map(queue_item).collect())
     }
 
+    /// O formato da faixa carregada, ou `None` se nenhuma foi negociada com um device. Leia de novo depois
+    /// de um comando que faz tocar, porque ele pode reabrir o arquivo, trocado no disco desde a carga, e
+    /// depois de um que falha. Espera o comando em curso, e por isso não serve ao poll.
+    pub fn loaded_track(&self) -> Option<TrackFormat> {
+        self.engine.loaded_track().map(track_format)
+    }
+
     /// Next/Previous somados: `steps` positivo avança, negativo volta, com a regra de
     /// rebobinar valendo só para o primeiro passo para trás. Carrega uma faixa só, por mais
     /// cliques que a interface tenha juntado.
@@ -237,18 +245,26 @@ impl AudioPlayer {
         let _command = self.command_lock();
         self.ensure_running()?;
         self.engine.reset_timings();
+        // A partida da próxima faixa apaga o aviso da que acabou, e a tela só o mostraria por uns
+        // décimos de segundo. Por isso ele sai de novo depois dela.
+        let early_end = self.engine.early_end();
         let (current, len) = self.engine.queue_position();
         let Some(current) = current else {
             return Ok(None);
         };
         let mut from = current.saturating_add(1);
         loop {
-            let failed = self.engine.failed_tracks();
-            let Some(index) = next_playable(from, &failed, len) else {
+            let unplayable = self.engine.unplayable_tracks();
+            let Some(index) = next_playable(from, &unplayable, len) else {
                 return Ok(None);
             };
             match self.load_queue_index(index, true, false) {
-                Ok(track) => return Ok(Some(track)),
+                Ok(track) => {
+                    if let Some(warning) = early_end {
+                        self.engine.status().publish_problem(warning);
+                    }
+                    return Ok(Some(track));
+                }
                 Err(PlayerError::Load { .. }) => from = index.saturating_add(1),
                 Err(error) => return Err(error),
             }
@@ -291,10 +307,11 @@ impl AudioPlayer {
         result
     }
 
-    /// Começa ou retoma a reprodução. As duas causas de falha chegam com tipos diferentes de
+    /// Começa ou retoma a reprodução. As três causas de falha chegam com tipos diferentes de
     /// propósito: `PlayerError::State` quando o pedido não faz sentido no estado atual (nada
-    /// carregado, ou uma falha anterior que só se resolve recarregando) — nada que reter o
-    /// hardware; `PlayerError::Device` quando o device recusou ou não respondeu.
+    /// carregado, ou uma falha anterior que só se resolve recarregando); `PlayerError::Load` quando o
+    /// problema é do arquivo, que pode ter mudado no disco desde a carga, e aí a faixa fica marcada;
+    /// `PlayerError::Device` quando o device recusou ou não respondeu.
     pub fn play(&self) -> Result<(), PlayerError> {
         let _command = self.command_lock();
         self.ensure_running()?;
@@ -304,7 +321,7 @@ impl AudioPlayer {
             Err(PlayFailure::State(message)) => Err(PlayerError::State { message }),
             Err(PlayFailure::Track(message)) => {
                 if let Some(index) = self.engine.queue_position().0 {
-                    self.engine.mark_queue_failure(index, Some(message.clone()));
+                    self.engine.mark_unplayable(index, message.clone());
                 }
                 Err(PlayerError::Load { message })
             }
@@ -486,7 +503,7 @@ impl AudioPlayer {
         let loaded = match self.engine.load_classified(&path) {
             Ok(track) => track,
             Err(LoadFailure::Track(message)) => {
-                self.engine.mark_queue_failure(index, Some(message.clone()));
+                self.engine.mark_unplayable(index, message.clone());
                 if stop_on_track_failure {
                     #[expect(
                         clippy::let_underscore_must_use,
@@ -508,12 +525,12 @@ impl AudioPlayer {
         };
 
         self.engine.set_current_index(Some(index));
-        self.engine.mark_queue_failure(index, None);
+        self.engine.clear_unplayable_mark(index);
         if should_play {
             match self.engine.play_classified() {
                 Ok(()) => {}
                 Err(PlayFailure::Track(message)) => {
-                    self.engine.mark_queue_failure(index, Some(message.clone()));
+                    self.engine.mark_unplayable(index, message.clone());
                     if stop_on_track_failure {
                         #[expect(
                             clippy::let_underscore_must_use,
@@ -532,7 +549,7 @@ impl AudioPlayer {
                 }
             }
         }
-        Ok(track_format(loaded))
+        Ok(self.loaded_track().unwrap_or_else(|| track_format(loaded)))
     }
 }
 
@@ -540,7 +557,7 @@ fn queue_item(entry: QueueEntry) -> QueueItem {
     QueueItem {
         id: entry.id,
         path: entry.path,
-        failure: entry.failure,
+        failure: entry.failure.map(TrackFailure::into_message),
     }
 }
 

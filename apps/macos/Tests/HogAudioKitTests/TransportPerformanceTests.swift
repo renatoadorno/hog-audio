@@ -4,9 +4,9 @@ import Testing
 
 @testable import HogAudioKit
 
-/// Segura uma carga de metadados até o teste mandar soltar — é o que prova que o transporte
-/// não espera por ela, sem depender de relógio.
-private actor Gate {
+/// Segura uma leitura até o teste mandar soltar — é o que prova que o transporte não espera por
+/// ela, sem depender de relógio.
+actor Gate {
     private var isOpen = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 

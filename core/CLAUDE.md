@@ -11,6 +11,15 @@
 
 O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão do usuário.
 
+## Arquivo
+
+- **A partida reabre o arquivo e negocia de novo.** Ele pode ter sido trocado no disco desde a carga. O
+  formato do que toca é o de `loaded_track()`, e não o que a carga devolveu.
+- **`total_frames` 0 é duração não declarada,** e não faixa vazia. Para saber se uma posição cabe na faixa,
+  use `fits_in_track`.
+- **No formato do arquivo, os flags e o `mBitsPerChannel` mudam de sentido com o codec.** Só `classify` os
+  interpreta.
+
 ## Device
 
 - **A ordem da aquisição é hog → rate → formato → volume.** O `mise run verify` compara bytes e
@@ -42,6 +51,8 @@ O core depende só de `coreaudio-sys` e `uniffi`. Dependência nova é decisão 
 
 - **Os `mise run verify*` rodam em `--dump`, que não executa o `io_proc`.** Mudança no callback precisa
   de teste direto em `playback.rs`, com um `AudioBufferList` sintético.
+- **Mexeu no `ring.rs` ou no `playback.rs`:** rode `mise run //core:miri`. Ele acusa a barreira que
+  falta e o ponteiro inválido; no Apple Silicon, os testes comuns passam assim, ou só reprovam às vezes.
 - **`tests/simulated_device/` toca faixas inteiras sem tomar o device.** Mudança na partida, na soltura,
   num comando ou no fim da faixa ganha teste ali.
 - **Função nova do HAL no core reprova todos esses testes** até ser definida em `simulated_device/hal.rs`.

@@ -226,10 +226,33 @@ public final class PlayerViewModel {
             guard !shuttingDown else { return }
             // A única falha possível é o player já estar encerrando.
             _ = try? await Task.detached { [player] in try player.recover() }.value
+            await reloadFormat()
             refresh()
         }
         serializedCommand = task
         pendingCommand = task
+    }
+
+    /// O comando que põe a faixa para tocar pode reabrir o arquivo dela, trocado no disco desde a carga, e
+    /// o que falha pode deixar outra faixa carregada: a linha técnica mostra a que está no core. Fora da
+    /// main actor, porque espera o engine.
+    private func reloadFormat() async {
+        format = await Task.detached { [player] in player.loadedTrack() }.value
+    }
+
+    private func show(failure: any Error) async {
+        errorMessage = "\(failure)"
+        await showLoadedTrack()
+    }
+
+    /// Um comando que não fez tocar a faixa que pediu pode ter mudado a fila mesmo assim, ou tê-la
+    /// esvaziado: formato, título e capa passam a ser os da faixa em que ela parou.
+    private func showLoadedTrack() async {
+        await reloadFormat()
+        refresh()
+        reloadMetadataForCurrentTrack()
+        // Com formato, a carga deu certo, e quem falhou foi a partida.
+        if format != nil { reloadEntryForCurrentTrack() }
     }
 
     public func open(url: URL) {
@@ -278,7 +301,19 @@ public final class PlayerViewModel {
             pendingEntryPaths.append(item.path)
             known.insert(item.path)
         }
+        startEntryLoads()
+    }
 
+    /// A faixa carregou, e o arquivo pode não ser mais o que a fila leu: a cópia dele não tinha acabado,
+    /// ou ele foi trocado depois. A linha antiga fica até a nova chegar, para a tela não piscar.
+    private func reloadEntryForCurrentTrack() {
+        guard let path = currentPath else { return }
+        pendingEntryPaths.removeAll { $0 == path }
+        pendingEntryPaths.insert(path, at: 0)
+        startEntryLoads()
+    }
+
+    private func startEntryLoads() {
         guard entryLoading == nil, !pendingEntryPaths.isEmpty, !shuttingDown else { return }
         entryLoading = Task {
             await drainEntryLoads()
@@ -290,8 +325,13 @@ public final class PlayerViewModel {
         await withTaskGroup(of: (String, QueueEntryInfo).self) { group in
             var running = 0
             while true {
-                while running < maxConcurrentEntryLoads, !shuttingDown, !pendingEntryPaths.isEmpty {
-                    let path = pendingEntryPaths.removeFirst()
+                // A faixa que carregou com a leitura dela em curso espera essa acabar, e é lida de novo.
+                while running < maxConcurrentEntryLoads, !shuttingDown,
+                    let next = pendingEntryPaths.firstIndex(where: {
+                        !loadingEntryPaths.contains($0)
+                    })
+                {
+                    let path = pendingEntryPaths.remove(at: next)
                     loadingEntryPaths.insert(path)
                     group.addTask { [loadEntry] in (path, await loadEntry(path)) }
                     running += 1
@@ -395,8 +435,7 @@ public final class PlayerViewModel {
                 }
                 apply(loaded: loaded)
             } catch {
-                errorMessage = "\(error)"
-                refresh()
+                await show(failure: error)
             }
         }
         serializedCommand = task
@@ -432,8 +471,7 @@ public final class PlayerViewModel {
                     refresh()
                 }
             } catch {
-                errorMessage = "\(error)"
-                refresh()
+                await show(failure: error)
             }
         }
         serializedCommand = task
@@ -455,10 +493,10 @@ public final class PlayerViewModel {
                 metadataPath = nil
                 format = nil
                 errorMessage = nil
+                refresh()
             } catch {
-                errorMessage = "\(error)"
+                await show(failure: error)
             }
-            refresh()
         }
         serializedCommand = task
         pendingCommand = task
@@ -473,8 +511,7 @@ public final class PlayerViewModel {
             let loaded = try await timed(command, queuedAt: queuedAt, select)
             apply(loaded: loaded)
         } catch {
-            errorMessage = "\(error)"
-            refresh()
+            await show(failure: error)
         }
     }
 
@@ -486,6 +523,7 @@ public final class PlayerViewModel {
         clearErrorFromBeforeCommand()
         refresh()
         reloadMetadataForCurrentTrack()
+        reloadEntryForCurrentTrack()
     }
 
     private func reloadMetadataForCurrentTrack() {
@@ -567,11 +605,10 @@ public final class PlayerViewModel {
                 if let loaded = advanced {
                     apply(loaded: loaded)
                 } else {
-                    refresh()
+                    await showLoadedTrack()
                 }
             } catch {
-                errorMessage = "\(error)"
-                refresh()
+                await show(failure: error)
             }
         }
         serializedCommand = task
@@ -613,6 +650,7 @@ public final class PlayerViewModel {
             } catch {
                 errorMessage = "\(error)"
             }
+            if shouldPlay { await reloadFormat() }
             // Só o `play()` publica volume no `SharedStatus` do lado Rust — quando o teto de
             // segurança agiu, é aqui, ao fim do comando, que o slider precisa reler o valor
             // real do hardware.
@@ -620,6 +658,7 @@ public final class PlayerViewModel {
                 volume = Double(scalar)
             }
             refresh()
+            if shouldPlay, format != nil { reloadEntryForCurrentTrack() }
         }
         serializedCommand = task
         pendingCommand = task
@@ -646,6 +685,7 @@ public final class PlayerViewModel {
             } catch {
                 errorMessage = "\(error)"
             }
+            await reloadFormat()
             // Mesmo recusada, a escolha fica no core: guarda-se a dele.
             let snapshot = player.snapshot()
             outputModePreference.save(snapshot.outputMode)

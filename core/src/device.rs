@@ -882,6 +882,54 @@ impl HoggedDevice {
         self.stream_format
     }
 
+    /// Dos frames que o callback entrega, quantos o device ainda não tocou, no pior caso: o buffer que
+    /// ele pede adiantado, a margem de segurança, e as latências dele e do stream, que se somam
+    /// (`AudioHardwareBase.h`).
+    pub fn frames_in_flight(&self) -> u64 {
+        /// O mínimo que se supõe quando uma das leituras falha. O fone do Mac guarda 15 ms, e as
+        /// caixas, 28 (medido em 29/12/2026).
+        const UNKNOWN_SECONDS: f64 = 0.2;
+        /// Acima disto o valor é absurdo: o device que guardasse horas nunca deixaria a faixa acabar.
+        /// A folga é para uma saída sem fio, que pode guardar segundos (nenhuma foi medida). No fim da
+        /// faixa quem conta é o callback, e a espera não trava nada; a pausa tem o prazo dela, em
+        /// `drain_limit`.
+        const MOST_SECONDS: f64 = 5.0;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "são poucos segundos de frames; um rate negativo vira zero"
+        )]
+        let frames_in = |seconds: f64| (self.stream_format.mSampleRate * seconds) as u64;
+
+        let mut supposed = 0;
+        let mut read = |object, address: &AudioObjectPropertyAddress| {
+            if let Ok(frames) = get_property::<u32>(object, address) {
+                return u64::from(frames);
+            }
+            supposed = frames_in(UNKNOWN_SECONDS);
+            0
+        };
+
+        let (device, stream) = (self.device_id, self.stream_id);
+        let block = property_address(kAudioDevicePropertyBufferFrameSize, SCOPE_GLOBAL);
+        let mut block = read(device, &block);
+        // No device de bloco variável, o tamanho acima é o do menor bloco, e este, o do maior
+        // (`AudioHardware.h`). Os outros não o publicam, e isso não é falha de leitura.
+        let largest = kAudioDevicePropertyUsesVariableBufferFrameSizes;
+        let largest = property_address(largest, SCOPE_GLOBAL);
+        if has_property(device, &largest) {
+            block = block.max(read(device, &largest));
+        }
+        let safety = property_address(kAudioDevicePropertySafetyOffset, SCOPE_OUTPUT);
+        let device_latency = property_address(kAudioDevicePropertyLatency, SCOPE_OUTPUT);
+        let stream_latency = property_address(kAudioStreamPropertyLatency, SCOPE_GLOBAL);
+        let known = block
+            + read(device, &safety)
+            + read(device, &device_latency)
+            + read(stream, &stream_latency);
+        known.max(supposed).min(frames_in(MOST_SECONDS))
+    }
+
     pub fn virtual_format_locked(&self) -> bool {
         self.virtual_format_locked
     }
@@ -1293,6 +1341,9 @@ mod tests {
     /// Só lê: a primeira leitura nunca vale sozinha, porque a saída pode estar mudando.
     #[test]
     fn a_saida_padrao_so_vale_na_segunda_leitura_igual() {
+        // A primeira consulta de um processo abre a conversa com o Core Audio: 75 ms com o Mac parado, e às
+        // vezes mais que o prazo inteiro com ele ocupado. O player só chega aqui com ela já aberta.
+        default_output_id().expect("o Mac tem uma saída padrão");
         let inicio = Instant::now();
 
         let assentada = settled_default_output(None);

@@ -36,7 +36,7 @@ pub struct SampleRateRange {
 /// entrega float32, e o app não pode alterá-lo (ADR 0004).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Resolution {
-    Lossless { bits: u32 },
+    Lossless { sample_type: SampleType, bits: u32 },
     Lossy { bitrate_kbps: Option<u32> },
 }
 
@@ -50,7 +50,10 @@ pub struct FileFormat {
 impl FileFormat {
     pub fn bit_depth(&self) -> Option<u32> {
         match self.resolution {
-            Resolution::Lossless { bits } => Some(bits),
+            Resolution::Lossless {
+                sample_type: _,
+                bits,
+            } => Some(bits),
             Resolution::Lossy { .. } => None,
         }
     }
@@ -147,15 +150,23 @@ fn rate_is_supported(rate: f64, rates: &[SampleRateRange]) -> bool {
 // perda. Acima disso a conversão deixaria de ser exata e o formato é recusado.
 const FLOAT_EXACT_BITS: u32 = 24;
 
-// Com perda, o decodificador entrega float32: só um formato físico float32 o recebe sem que o
-// app arredonde nada (ADR 0004).
+/// O float que o decodificador entrega na faixa com perda, e o único do arquivo sem perda que toca.
+const FLOAT32_BITS: u32 = 32;
+
+// O float32, do decodificador na faixa com perda (ADR 0004) ou do próprio arquivo, só chega intacto a um
+// formato físico float32: num inteiro o app arredondaria, e cortaria os picos acima de 0 dB.
 fn preserves_every_bit(fmt: &PhysicalFormatDesc, resolution: Resolution) -> bool {
-    const DECODER_FLOAT_BITS: u32 = 32;
-    match (resolution, fmt.sample_type) {
-        (Resolution::Lossless { bits }, SampleType::Float) => bits <= FLOAT_EXACT_BITS,
-        (Resolution::Lossless { bits }, SampleType::Integer) => fmt.bits_per_channel >= bits,
-        (Resolution::Lossy { .. }, SampleType::Float) => fmt.bits_per_channel == DECODER_FLOAT_BITS,
-        (Resolution::Lossy { .. }, SampleType::Integer) => false,
+    let source = match resolution {
+        Resolution::Lossless { sample_type, bits } => (sample_type, bits),
+        Resolution::Lossy { bitrate_kbps: _ } => (SampleType::Float, FLOAT32_BITS),
+    };
+    match (source, fmt.sample_type) {
+        ((SampleType::Integer, bits), SampleType::Float) => bits <= FLOAT_EXACT_BITS,
+        ((SampleType::Integer, bits), SampleType::Integer) => fmt.bits_per_channel >= bits,
+        ((SampleType::Float, bits), SampleType::Float) => {
+            bits == FLOAT32_BITS && fmt.bits_per_channel == FLOAT32_BITS
+        }
+        ((SampleType::Float, _), SampleType::Integer) => false,
     }
 }
 
@@ -227,7 +238,17 @@ pub fn negotiate(file: &FileFormat, caps: &DeviceCaps) -> Decision {
     let Some(best) = best else {
         let rate = rate_text(file.sample_rate);
         d.reason = match file.resolution {
-            Resolution::Lossless { bits } => format!(
+            Resolution::Lossless {
+                sample_type: SampleType::Float,
+                bits: FLOAT32_BITS,
+            } => format!(
+                "nenhum formato físico do device em {rate} Hz é float32; entregar em inteiro \
+                 arredondaria o arquivo e cortaria os picos acima de 0 dB"
+            ),
+            Resolution::Lossless {
+                sample_type: _,
+                bits,
+            } => format!(
                 "nenhum formato físico do device em {rate} Hz comporta {bits} bits sem perda"
             ),
             Resolution::Lossy { .. } => format!(
@@ -390,8 +411,22 @@ mod tests {
     fn file(rate: f64, bits: u32, channels: u32) -> FileFormat {
         FileFormat {
             sample_rate: rate,
-            resolution: Resolution::Lossless { bits },
+            resolution: Resolution::Lossless {
+                sample_type: SampleType::Integer,
+                bits,
+            },
             channels,
+        }
+    }
+
+    fn float_file(rate: f64, bits: u32) -> FileFormat {
+        FileFormat {
+            sample_rate: rate,
+            resolution: Resolution::Lossless {
+                sample_type: SampleType::Float,
+                bits,
+            },
+            channels: 2,
         }
     }
 
@@ -571,6 +606,60 @@ mod tests {
 
         assert!(!d.play);
         assert_eq!(d.physical_format_index, -1);
+    }
+
+    fn caps_at_96k(physical_formats: Vec<PhysicalFormatDesc>) -> DeviceCaps {
+        DeviceCaps {
+            rates: vec![discrete(96000.0)],
+            physical_formats,
+            output_channels: 2,
+        }
+    }
+
+    #[test]
+    fn arquivo_float32_so_toca_em_float32() {
+        let float64 = PhysicalFormatDesc {
+            bits_per_channel: 64,
+            ..float_format(1, 96000.0)
+        };
+        let int32 = int_format(0, 96000.0, 32);
+        let file = float_file(96000.0, 32);
+
+        let both = negotiate(
+            &file,
+            &caps_at_96k(vec![int32, float64, float_format(2, 96000.0)]),
+        );
+        assert!(both.play, "{}", both.reason);
+        assert_eq!(both.physical_format_index, 2);
+
+        for other in [int32, float64] {
+            let refused = negotiate(&file, &caps_at_96k(vec![other]));
+            assert!(!refused.play, "{other:?}");
+            assert_eq!(
+                refused.reason,
+                "nenhum formato físico do device em 96000 Hz é float32; entregar em inteiro \
+                 arredondaria o arquivo e cortaria os picos acima de 0 dB"
+            );
+        }
+    }
+
+    #[test]
+    fn arquivo_float_de_outra_largura_nao_toca_em_lugar_nenhum() {
+        for bits in [16, 64] {
+            for sample_type in [SampleType::Integer, SampleType::Float] {
+                for physical_bits in [24, 32, 64] {
+                    let physical = PhysicalFormatDesc {
+                        sample_type,
+                        ..int_format(0, 96000.0, physical_bits)
+                    };
+                    let d = negotiate(&float_file(96000.0, bits), &caps_at_96k(vec![physical]));
+
+                    assert!(!d.play, "float de {bits} em {physical:?}");
+                    let expected = format!("comporta {bits} bits sem perda");
+                    assert!(d.reason.contains(&expected), "{}", d.reason);
+                }
+            }
+        }
     }
 
     #[test]

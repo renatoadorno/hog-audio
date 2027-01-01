@@ -97,6 +97,8 @@ consertos.
 **Conferência, depois de configurar o device:**
 - o formato físico e o que chega ao callback têm de preservar rate, bits e canais da faixa. Se não, o modo exclusivo recusa
   com a causa, em vez de tocar alterado;
+- quando a aquisição falha e a volta também, os dois erros aparecem, e o `shutdown` seguinte não responde que deu certo com o
+  device noutro formato;
 - a negociação passa a olhar os canais de cada formato, não escolhe 20 bits quando a partida o recusaria e separa float de
   inteiro.
 

@@ -4,10 +4,7 @@
 
 use coreaudio_sys::AudioObjectID;
 
-use super::{
-    Engine, EngineInner, PlayFailure, VolumeOutcome, VolumeStart, begin_explicit_volume,
-    negotiate_on,
-};
+use super::{Engine, EngineInner, PlayFailure, VolumeOutcome, VolumeStart, begin_explicit_volume};
 use crate::device::{HoggedDevice, OutputDevice, process_name};
 use crate::recovery::{Problem, describe_shared};
 use crate::transitions::{Command, PlayerState, next_state};
@@ -78,8 +75,12 @@ impl Engine {
             .consumed()
             .checked_div(playback.bytes_per_frame as usize)
             .unwrap_or(0) as u64;
-        let total = u64::try_from(self.status.total_frames()).unwrap_or(0);
-        (inner.origin_frame + delivered).min(total)
+        let position = inner.origin_frame + delivered;
+        match u64::try_from(self.status.total_frames()) {
+            // Um FLAC pode não declarar a duração, e ela chega como 0: não é um limite.
+            Ok(0) | Err(_) => position,
+            Ok(total) => position.min(total),
+        }
     }
 
     /// Outro app trocou o rate: o player pausa, mantém o device e a posição, e avisa uma vez.
@@ -191,21 +192,14 @@ impl Engine {
         Some(message)
     }
 
-    /// Negocia com `device` no modo escolhido e parte dele, de `from`.
+    /// Parte de `from` em `device`, no modo escolhido.
     pub(super) fn start_on(
         &self,
         inner: &mut EngineInner,
         device: OutputDevice,
         from: u64,
     ) -> Result<(), String> {
-        let file_format = inner
-            .source
-            .as_ref()
-            .map(crate::source::AudioSource::format)
-            .ok_or_else(|| "nenhum arquivo carregado".to_string())?;
-        let decision = negotiate_on(&device, &file_format, inner.mode)?;
         inner.device = Some(device);
-        inner.decision = Some(decision);
         self.start_common(inner, true, from)
             .map_err(PlayFailure::into_message)
     }
@@ -218,6 +212,9 @@ impl Engine {
                 let held = inner.hogged.as_mut().ok_or_else(|| {
                     PlayFailure::State("pausado sem device; recarregue a faixa".to_string())
                 })?;
+                if let Some(playback) = inner.playback.as_ref() {
+                    playback.end_pause();
+                }
                 held.resume().map_err(PlayFailure::Device)
             }
             // O Play é o pedido explícito de voltar ao rate da faixa, na mesma posição. Se o

@@ -5,15 +5,20 @@
 use coreaudio_sys::*;
 
 use crate::ffi::{os_status_text, size_of_u32};
-use crate::format::{FileFormat, Resolution};
+use crate::format::{FileFormat, Resolution, SampleType};
 
 #[derive(Debug)]
 pub struct AudioSource {
     file: ExtAudioFileRef,
+    file_name: String,
     format: FileFormat,
     total_frames: i64,
     codec_name: String,
     client_bytes_per_frame: u32,
+    /// O frame do arquivo em que a leitura começou.
+    start: i64,
+    /// O frame do arquivo que a próxima leitura entrega.
+    position: i64,
 }
 
 // SAFETY: o `ExtAudioFileRef` é um ponteiro opaco, que o Rust trata como não enviável por precaução.
@@ -49,17 +54,26 @@ fn four_cc(value: u32) -> String {
         .to_string()
 }
 
-/// A profundidade que o arquivo declara, ou 0 quando ele não tem uma. FLAC e ALAC deixam
-/// `mBitsPerChannel` zerado e a guardam nos format flags; noutros codecs os flags significam
-/// outra coisa (no AAC, o tipo de objeto MPEG-4) e não podem ser lidos assim.
+/// A profundidade que o arquivo declara, ou 0 quando ele não tem uma. `mBitsPerChannel` só é resolução no
+/// PCM linear: no µ-law e no A-law é o tamanho do código. FLAC e ALAC a guardam nos format flags; noutros
+/// codecs os flags significam outra coisa (no AAC, o tipo de objeto MPEG-4) e não podem ser lidos assim.
 fn declared_bit_depth(format_id: u32, flags: u32, bits_per_channel: u32) -> u32 {
-    if bits_per_channel != 0 {
+    if format_id == kAudioFormatLinearPCM {
         return bits_per_channel;
     }
     if reads_depth_from_flags(format_id) {
         bit_depth_from_source_flags(flags)
     } else {
         0
+    }
+}
+
+/// Só no PCM linear o flag diz que a amostra é float. No FLAC e no ALAC o mesmo bit quer dizer "16 bits".
+fn declared_sample_type(format_id: u32, flags: u32) -> SampleType {
+    if format_id == kAudioFormatLinearPCM && flags & kAudioFormatFlagIsFloat != 0 {
+        SampleType::Float
+    } else {
+        SampleType::Integer
     }
 }
 
@@ -76,7 +90,7 @@ fn is_supported_lossy(format_id: u32) -> bool {
 
 #[derive(Debug, PartialEq)]
 enum Kind {
-    Lossless(u32),
+    Lossless { sample_type: SampleType, bits: u32 },
     Lossy,
 }
 
@@ -85,7 +99,10 @@ enum Kind {
 fn classify(format_id: u32, flags: u32, bits_per_channel: u32) -> Result<Kind, String> {
     let bits = declared_bit_depth(format_id, flags, bits_per_channel);
     if bits != 0 {
-        return Ok(Kind::Lossless(bits));
+        return Ok(Kind::Lossless {
+            sample_type: declared_sample_type(format_id, flags),
+            bits,
+        });
     }
     if is_supported_lossy(format_id) {
         return Ok(Kind::Lossy);
@@ -103,6 +120,38 @@ fn classify(format_id: u32, flags: u32, bits_per_channel: u32) -> Result<Kind, S
         "{codec_name}: sem profundidade de bits e fora dos codecs com perda suportados \
          (AAC-LC e MP3)"
     ))
+}
+
+/// Se dá para começar em `frame` na faixa de `total` frames; o fim exato conta. Um FLAC pode não declarar a
+/// duração, e ela chega como 0: aí só o decodificador sabe onde a faixa acaba.
+pub(crate) fn fits_in_track(frame: i64, total: i64) -> bool {
+    frame >= 0 && (total <= 0 || frame <= total)
+}
+
+/// Quantos frames a leitura que parou em `reached` deixou de entregar. `None` quando nenhum, ou quando
+/// a duração declarada não serve de prova.
+fn missing_frames(resolution: Resolution, total: i64, reached: i64) -> Option<i64> {
+    match resolution {
+        Resolution::Lossless { .. } => (reached < total).then_some(total - reached),
+        Resolution::Lossy { .. } => None,
+    }
+}
+
+/// "0,02 s" ou "3:45". Um defeito pode tirar poucos milésimos, e por isso os centésimos.
+fn duration_text(seconds: f64) -> String {
+    if seconds < 0.01 {
+        return "menos de 0,01 s".to_string();
+    }
+    if seconds < 60.0 {
+        return format!("{seconds:.2} s").replace('.', ",");
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "é a duração de uma faixa, e já passou de zero"
+    )]
+    let seconds = seconds as u64;
+    format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
 /// Bit/s em kbps, arredondado. Zero vira `None`: a tela mostra só o codec, nunca "0 kbps".
@@ -204,7 +253,7 @@ impl AudioSource {
 
         let codec_name = four_cc(asbd.mFormatID);
         let resolution = match classify(asbd.mFormatID, asbd.mFormatFlags, asbd.mBitsPerChannel) {
-            Ok(Kind::Lossless(bits)) => Resolution::Lossless { bits },
+            Ok(Kind::Lossless { sample_type, bits }) => Resolution::Lossless { sample_type, bits },
             Ok(Kind::Lossy) => Resolution::Lossy {
                 bitrate_kbps: read_bitrate_kbps(file),
             },
@@ -235,8 +284,10 @@ impl AudioSource {
             ));
         }
 
+        let file_name = std::path::Path::new(path).file_name().unwrap_or_default();
         Ok(Self {
             file,
+            file_name: file_name.to_string_lossy().into_owned(),
             format: FileFormat {
                 sample_rate: asbd.mSampleRate,
                 resolution,
@@ -245,6 +296,8 @@ impl AudioSource {
             total_frames,
             codec_name,
             client_bytes_per_frame: 0,
+            start: 0,
+            position: 0,
         })
     }
 
@@ -307,7 +360,7 @@ impl AudioSource {
     /// Posiciona a próxima leitura em `frame`, contado no rate do arquivo. A entrega é sempre
     /// no rate do arquivo, então é também o frame que o device recebe.
     pub fn seek(&mut self, frame: i64) -> Result<(), String> {
-        if !(0..=self.total_frames).contains(&frame) {
+        if !fits_in_track(frame, self.total_frames) {
             return Err(format!(
                 "a posição {frame} fica fora da faixa, que tem {} frames",
                 self.total_frames
@@ -331,13 +384,61 @@ impl AudioSource {
                 "o decodificador posicionou a faixa no frame {position}, e não em {frame}"
             ));
         }
+        self.start = frame;
+        self.position = frame;
         Ok(())
     }
 
+    /// O aviso de que a leitura acabou antes da hora, com o motivo quando ela falhou. `None` quando a
+    /// faixa saiu inteira ou quando não há com o que comparar: a duração da faixa com perda pode ser
+    /// estimada, e há arquivo que não declara nenhuma. Deste ainda se sabe quando ele já tinha acabado
+    /// onde a leitura começou.
+    pub fn early_end(mut self, failure: Option<&str>) -> Option<String> {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a contagem de frames fica muito abaixo de 2^53, até onde o `f64` é exato"
+        )]
+        let time = move |frames: i64| duration_text(frames as f64 / self.format.sample_rate);
+        if let Some(failure) = failure {
+            return Some(format!(
+                "“{}” parou em {}: {failure}",
+                self.file_name,
+                time(self.position)
+            ));
+        }
+        let (start, reached) = (self.start, self.position);
+        if reached == start && self.ends_before(start) {
+            return Some(format!(
+                "“{}” acaba antes de {}, de onde deveria tocar",
+                self.file_name,
+                time(start)
+            ));
+        }
+        let missing = missing_frames(self.format.resolution, self.total_frames, reached)?;
+        Some(format!(
+            "“{}” tocou com {} a menos do que declara: o arquivo pode estar danificado",
+            self.file_name,
+            time(missing)
+        ))
+    }
+
+    /// Se a faixa acaba antes de `start`, de onde a leitura partiu e não trouxe nada. Só na que não declara
+    /// a duração: nas outras, o `seek` já recusou a posição. Partir do fim exato também não traz nada, mas
+    /// aí a música saiu inteira. Quem separa os dois é o frame anterior: se ele não vem, nem que seja por
+    /// erro, nada prova que a música saiu.
+    fn ends_before(&mut self, start: i64) -> bool {
+        if self.total_frames > 0 || start == 0 {
+            return false;
+        }
+        let mut last = vec![0u8; self.client_bytes_per_frame as usize];
+        let read = self.seek(start - 1).and_then(|()| self.read(&mut last, 1));
+        read != Ok(1)
+    }
+
     /// Lê até `frames` para dentro de `dst`. Devolve quantos frames leu; 0 significa fim.
-    pub fn read(&mut self, dst: &mut [u8], frames: u32) -> u32 {
+    pub fn read(&mut self, dst: &mut [u8], frames: u32) -> Result<u32, String> {
         if self.client_bytes_per_frame == 0 {
-            return 0; // set_client_format ainda não rodou
+            return Err("o formato de entrega ainda não foi escolhido".to_string());
         }
         // `mDataByteSize` é `UInt32`: um pedido grande demais transbordaria e descreveria um
         // buffer menor do que o que seria escrito.
@@ -349,7 +450,7 @@ impl AudioSource {
         let capacity_frames = (dst.len() / self.client_bytes_per_frame as usize) as u32;
         let frames = frames.min(max_frames).min(capacity_frames);
         if frames == 0 {
-            return 0;
+            return Ok(0);
         }
 
         let mut list = AudioBufferList {
@@ -366,9 +467,13 @@ impl AudioSource {
         // `set_client_format`. `self.file` fica aberto até o `Drop`.
         let status = unsafe { ExtAudioFileRead(self.file, &raw mut frames_read, &raw mut list) };
         if status != 0 {
-            return 0;
+            return Err(format!(
+                "o decodificador falhou: {}",
+                os_status_text(status)
+            ));
         }
-        frames_read
+        self.position += i64::from(frames_read);
+        Ok(frames_read)
     }
 }
 
@@ -391,6 +496,13 @@ mod tests {
 
     use super::*;
 
+    fn integer(bits: u32) -> Resolution {
+        Resolution::Lossless {
+            sample_type: SampleType::Integer,
+            bits,
+        }
+    }
+
     #[test]
     fn le_formato_do_flac_de_teste() {
         let path = crate::fixtures::path("t96_24.flac");
@@ -398,7 +510,7 @@ mod tests {
         let f = source.format();
 
         assert_eq!(f.sample_rate, 96000.0);
-        assert_eq!(f.resolution, Resolution::Lossless { bits: 24 });
+        assert_eq!(f.resolution, integer(24));
         assert_eq!(f.channels, 2);
         assert_eq!(source.codec_name(), "flac");
         assert!(source.total_frames() > 0);
@@ -435,7 +547,7 @@ mod tests {
         let mut all = Vec::new();
         let mut block = vec![0u8; 4096 * bytes_per_frame];
         loop {
-            let frames = source.read(&mut block, 4096) as usize;
+            let frames = source.read(&mut block, 4096).expect("ler") as usize;
             if frames == 0 {
                 return all;
             }
@@ -511,6 +623,71 @@ mod tests {
         );
     }
 
+    /// O total 0 é o de um FLAC que não declara a duração: ali não há fim a comparar.
+    #[test]
+    fn sem_total_declarado_qualquer_posicao_a_partir_do_inicio_cabe() {
+        assert!(fits_in_track(1_000, 1_000));
+        assert!(!fits_in_track(1_001, 1_000));
+        assert!(!fits_in_track(-1, 1_000));
+        assert!(fits_in_track(1_001, 0));
+        assert!(!fits_in_track(-1, 0));
+    }
+
+    #[test]
+    fn so_falta_frame_na_faixa_sem_perda_que_declara_a_duracao() {
+        let lossless = integer(16);
+        let float = Resolution::Lossless {
+            sample_type: SampleType::Float,
+            bits: 32,
+        };
+        let lossy = Resolution::Lossy { bitrate_kbps: None };
+
+        assert_eq!(missing_frames(lossless, 1_000, 1_000), None);
+        assert_eq!(missing_frames(lossless, 1_000, 999), Some(1));
+        assert_eq!(missing_frames(float, 1_000, 999), Some(1));
+        assert_eq!(missing_frames(lossless, 1_000, 0), Some(1_000));
+        // Mais do que o declarado: nada faltou.
+        assert_eq!(missing_frames(lossless, 1_000, 1_001), None);
+        // Um FLAC pode não declarar a duração, e ela chega como 0.
+        assert_eq!(missing_frames(lossless, 0, 1_000), None);
+        assert_eq!(missing_frames(lossy, 1_000, 10), None);
+    }
+
+    #[test]
+    fn o_tempo_que_faltou_se_le_do_milesimo_ao_minuto() {
+        assert_eq!(duration_text(0.0001), "menos de 0,01 s");
+        assert_eq!(duration_text(0.023), "0,02 s");
+        assert_eq!(duration_text(4.1), "4,10 s");
+        assert_eq!(duration_text(65.9), "1:05");
+        assert_eq!(duration_text(3_600.0), "60:00");
+    }
+
+    /// Nenhuma fixture íntegra pode ser dada como incompleta, do início ou do meio.
+    #[test]
+    fn arquivo_integro_nao_tem_o_que_avisar() {
+        for name in [
+            "t44_16.flac",
+            "t48_16_mono.flac",
+            "t44_alac.m4a",
+            "t44_aac.m4a",
+            "t44_mp3.mp3",
+        ] {
+            for start in [None, Some(100_003)] {
+                let (mut source, bytes_per_frame) = opened_at(name, start);
+                read_to_end(&mut source, bytes_per_frame);
+
+                assert_eq!(source.early_end(None), None, "{name}, de {start:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ler_antes_de_escolher_o_formato_e_erro_e_nao_fim() {
+        let mut source = AudioSource::open(&crate::fixtures::path("t44_16.flac")).expect("abrir");
+
+        assert!(source.read(&mut [0; 64], 8).is_err());
+    }
+
     #[test]
     fn arquivo_inexistente_devolve_erro() {
         assert!(AudioSource::open("/tmp/nao-existe-mesmo.flac").is_err());
@@ -531,6 +708,52 @@ mod tests {
     fn flags_do_aac_nao_viram_profundidade_de_bits() {
         assert_eq!(declared_bit_depth(kAudioFormatMPEG4AAC, 2, 0), 0);
         assert_eq!(declared_bit_depth(kAudioFormatMPEGLayer3, 0, 0), 0);
+    }
+
+    // O µ-law e o A-law declaram 8 bits por canal, que é o tamanho do código. Lidos como resolução, a tela
+    // os mostrava como faixa sem perda de 8 bits.
+    #[test]
+    fn os_8_bits_do_mu_law_e_do_a_law_nao_sao_resolucao() {
+        for (format_id, name) in [(kAudioFormatULaw, "ulaw"), (kAudioFormatALaw, "alaw")] {
+            assert_eq!(
+                classify(format_id, 0, 8),
+                Err(format!(
+                    "{name}: sem profundidade de bits e fora dos codecs com perda suportados \
+                     (AAC-LC e MP3)"
+                ))
+            );
+        }
+        assert_eq!(
+            classify(kAudioFormatLinearPCM, 0, 8),
+            Ok(Kind::Lossless {
+                sample_type: SampleType::Integer,
+                bits: 8
+            })
+        );
+    }
+
+    // O flag de float do PCM e o de 16 bits do FLAC e do ALAC são o mesmo bit: lido fora do PCM, todo FLAC
+    // de CD viraria float.
+    #[test]
+    fn so_o_pcm_linear_diz_que_a_amostra_e_float() {
+        let lossless = |sample_type, bits| Ok(Kind::Lossless { sample_type, bits });
+        let sixteen = kAppleLosslessFormatFlag_16BitSourceData;
+        assert_eq!(sixteen, kAudioFormatFlagIsFloat);
+
+        assert_eq!(
+            classify(kAudioFormatLinearPCM, kAudioFormatFlagIsFloat, 32),
+            lossless(SampleType::Float, 32)
+        );
+        assert_eq!(
+            classify(kAudioFormatLinearPCM, kAudioFormatFlagIsSignedInteger, 32),
+            lossless(SampleType::Integer, 32)
+        );
+        for format_id in [kAudioFormatFLAC, kAudioFormatAppleLossless] {
+            assert_eq!(
+                classify(format_id, sixteen, 0),
+                lossless(SampleType::Integer, 16)
+            );
+        }
     }
 
     #[test]
@@ -619,10 +842,7 @@ mod tests {
             .expect("deveria abrir o ALAC");
 
         assert_eq!(source.codec_name(), "alac");
-        assert_eq!(
-            source.format().resolution,
-            Resolution::Lossless { bits: 16 }
-        );
+        assert_eq!(source.format().resolution, integer(16));
     }
 
     // Um FLAC de 8 bits chega sem profundidade reconhecida ("from UNKNOWN source bit depth" no
@@ -655,7 +875,10 @@ mod tests {
                 kAppleLosslessFormatFlag_24BitSourceData,
                 0
             ),
-            Ok(Kind::Lossless(24))
+            Ok(Kind::Lossless {
+                sample_type: SampleType::Integer,
+                bits: 24
+            })
         );
         assert_eq!(classify(kAudioFormatMPEG4AAC, 0, 0), Ok(Kind::Lossy));
         assert_eq!(classify(kAudioFormatMPEGLayer3, 0, 0), Ok(Kind::Lossy));

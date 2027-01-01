@@ -6,8 +6,8 @@
 //! intermitentes, que não aparecem em teste.
 
 use std::cell::UnsafeCell;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use coreaudio_sys::*;
 
@@ -18,8 +18,22 @@ use crate::status::SharedStatus;
 #[derive(Debug)]
 pub struct Playback {
     pub ring: RingBuffer,
-    pub producer_done: AtomicBool,
+    /// Só por `mark_producer_done` e `producer_is_done`: é nas barreiras deles que o Miri confere que o
+    /// último bloco não se perde.
+    producer_done: AtomicBool,
+    /// O aviso da faixa que acabou antes da hora. A produtora o grava antes de `producer_done`, e o
+    /// callback nunca o toca.
+    pub early_end: OnceLock<String>,
     pub finished: AtomicBool,
+    /// O player quer pausar: o callback manda silêncio e não toca no ring, para a música continuar do
+    /// frame seguinte.
+    pausing: AtomicBool,
+    /// Pausando, o device já tocou toda a música que recebeu, e pode parar.
+    drained: AtomicBool,
+    /// Os frames de silêncio entregues depois do último de música. Só o callback o usa.
+    silence: AtomicU64,
+    /// Quantos frames entregues o device ainda não tocou, no pior caso.
+    pub frames_in_flight: u64,
     pub status: Arc<SharedStatus>,
     pub bytes_per_frame: u32,
     pub bytes_per_sample: u32, // por canal, incluindo o padding do container
@@ -66,10 +80,13 @@ pub unsafe extern "C" fn io_proc(
     //    se as duas chamadas falharem. Que nenhum callback corra depois disso vem do
     //    comportamento do Core Audio; o cabeçalho dele não promete.
     // 2. `output_data`, e cada `mBuffers[i].mData` dentro dele, vêm do Core Audio válidos por
-    //    `mDataByteSize` bytes enquanto a chamada durar. `mBuffers` é array de tamanho
-    //    variável: `mNumberBuffers` elementos contíguos seguem o primeiro. O ramo não
-    //    intercalado conta com todos do mesmo tamanho, que é como esse formato se define, e
-    //    não confere.
+    //    `mDataByteSize` bytes enquanto a chamada durar. O cabeçalho (`AudioHardware.h`) prevê
+    //    `mData` nulo em stream desligado, e o player não desliga nenhum: isso se faz escrevendo
+    //    `kAudioDevicePropertyIOProcStreamUsage`, que ele não usa. `mBuffers` é array de
+    //    tamanho variável: são `mNumberBuffers` elementos contíguos, e o tipo só declara o
+    //    primeiro. Por isso `buffers` sai de `output_data` sem passar por uma referência ao
+    //    array, que só daria acesso a esse primeiro. O ramo não intercalado conta com todos do
+    //    mesmo tamanho, que é como esse formato se define, e não confere.
     // 3. `scratch` só é tocado aqui, e o Core Audio chama o IOProc numa thread por vez (ver o
     //    `unsafe impl Sync for Playback` acima).
     unsafe {
@@ -79,7 +96,28 @@ pub unsafe extern "C" fn io_proc(
         }
 
         let buffer_count = (*output_data).mNumberBuffers as usize;
-        let buffers = (*output_data).mBuffers.as_mut_ptr();
+        let buffers = (&raw mut (*output_data).mBuffers).cast::<AudioBuffer>();
+
+        if p.pausing.load(Ordering::Acquire) {
+            for i in 0..buffer_count {
+                let b = &mut *buffers.add(i);
+                std::ptr::write_bytes(b.mData.cast::<u8>(), 0, b.mDataByteSize as usize);
+            }
+            let bytes_per_frame = if p.non_interleaved {
+                p.bytes_per_sample
+            } else {
+                p.bytes_per_frame
+            };
+            let frames = (*buffers).mDataByteSize / bytes_per_frame;
+            if p.music_has_left(0, frames as usize) {
+                p.drained.store(true, Ordering::Release);
+            }
+            return 0;
+        }
+
+        // Antes de ler o ring, e não depois: a produtora pode gravar o último bloco e terminar entre
+        // as duas coisas, e ele se perderia. Se ela já tinha terminado, a leitura abaixo vê tudo.
+        let producer_done = p.producer_is_done();
 
         if !p.non_interleaved {
             let b = &mut *buffers;
@@ -93,10 +131,14 @@ pub unsafe extern "C" fn io_proc(
                 // Silêncio é o único preenchimento seguro: lixo de memória enviado ao DAC vira
                 // ruído branco em volume total.
                 std::ptr::write_bytes(dst.as_mut_ptr().add(got), 0, need - got);
-                if p.producer_done.load(Ordering::Acquire) {
-                    p.finished.store(true, Ordering::Release);
-                } else {
+            }
+            let frame = p.bytes_per_frame as usize;
+            let music_has_left = p.music_has_left(got / frame, (need - got) / frame);
+            if got < need {
+                if !producer_done {
                     p.status.add_underrun();
+                } else if music_has_left {
+                    p.finished.store(true, Ordering::Release);
                 }
             }
             return 0;
@@ -111,6 +153,7 @@ pub unsafe extern "C" fn io_proc(
                 let b = &mut *buffers.add(i);
                 std::ptr::write_bytes(b.mData.cast::<u8>(), 0, b.mDataByteSize as usize);
             }
+            p.music_has_left(0, frames);
             p.status.add_underrun();
             return 0;
         }
@@ -143,11 +186,12 @@ pub unsafe extern "C" fn io_proc(
             }
         }
 
+        let music_has_left = p.music_has_left(got / frame, (need - got) / frame);
         if got < need {
-            if p.producer_done.load(Ordering::Acquire) {
-                p.finished.store(true, Ordering::Release);
-            } else {
+            if !producer_done {
                 p.status.add_underrun();
+            } else if music_has_left {
+                p.finished.store(true, Ordering::Release);
             }
         }
         0
@@ -159,12 +203,18 @@ impl Playback {
         capacity_bytes: usize,
         client: &AudioStreamBasicDescription,
         non_interleaved: bool,
+        frames_in_flight: u64,
         status: Arc<SharedStatus>,
     ) -> Self {
         Self {
             ring: RingBuffer::new(capacity_bytes),
             producer_done: AtomicBool::new(false),
+            early_end: OnceLock::new(),
             finished: AtomicBool::new(false),
+            pausing: AtomicBool::new(false),
+            drained: AtomicBool::new(false),
+            silence: AtomicU64::new(0),
+            frames_in_flight,
             status,
             bytes_per_frame: client.mBytesPerFrame,
             bytes_per_sample: client.mBytesPerFrame / client.mChannelsPerFrame,
@@ -172,6 +222,49 @@ impl Playback {
             non_interleaved,
             scratch: UnsafeCell::new(vec![0u8; capacity_bytes]),
         }
+    }
+
+    /// A última coisa que a produtora faz: daqui em diante ela não grava mais nada, nem no ring nem em
+    /// `early_end`. Quem a chamasse com música por gravar faria a faixa acabar cedo.
+    pub(crate) fn mark_producer_done(&self) {
+        self.producer_done.store(true, Ordering::Release);
+    }
+
+    /// Quem recebe `true` vê tudo o que a produtora gravou, no ring e em `early_end`.
+    pub fn producer_is_done(&self) -> bool {
+        self.producer_done.load(Ordering::Acquire)
+    }
+
+    /// Chamado pelo callback, com os frames de música e de silêncio que ele entrega. Devolve se o
+    /// device já tocou toda a música que recebeu.
+    ///
+    /// Vale o silêncio entregue antes desta chamada: o bloco de agora ainda nem começou a tocar. Quando
+    /// `frames_in_flight` frames de silêncio já entraram atrás da música, ela saiu.
+    fn music_has_left(&self, music: usize, silence: usize) -> bool {
+        let before = if music > 0 {
+            0
+        } else {
+            self.silence.load(Ordering::Relaxed)
+        };
+        self.silence
+            .store(before + silence as u64, Ordering::Relaxed);
+        music == 0 && before >= self.frames_in_flight
+    }
+
+    /// Daqui em diante o callback só manda silêncio, e `has_drained` diz quando o device pode parar.
+    pub(crate) fn begin_pause(&self) {
+        self.drained.store(false, Ordering::Relaxed);
+        self.pausing.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn has_drained(&self) -> bool {
+        self.drained.load(Ordering::Acquire)
+    }
+
+    /// Antes de religar o device, e não logo depois de pará-lo: um callback atrasado levaria música que
+    /// ninguém ouviria.
+    pub(crate) fn end_pause(&self) {
+        self.pausing.store(false, Ordering::Release);
     }
 }
 
@@ -264,7 +357,7 @@ mod tests {
     fn ramo_intercalado_entrega_bytes_do_ring_na_ordem_certa() {
         let status = Arc::new(SharedStatus::new());
         let client = client_format(4, 2);
-        let playback = Playback::new(64, &client, false, Arc::clone(&status));
+        let playback = Playback::new(64, &client, false, 0, Arc::clone(&status));
 
         let pattern: Vec<u8> = (0u8..32).collect(); // 8 frames de 4 bytes, ring cheio o bastante
         assert_eq!(playback.ring.write(&pattern), pattern.len());
@@ -281,7 +374,7 @@ mod tests {
         let status = Arc::new(SharedStatus::new());
         status.set_track(1_000, 100.0);
         let client = client_format(4, 2);
-        let playback = Playback::new(64, &client, false, Arc::clone(&status));
+        let playback = Playback::new(64, &client, false, 0, Arc::clone(&status));
 
         let pattern: Vec<u8> = (0u8..8).collect(); // só 2 frames disponíveis
         assert_eq!(playback.ring.write(&pattern), pattern.len());
@@ -307,7 +400,7 @@ mod tests {
         for non_interleaved in [false, true] {
             let status = Arc::new(SharedStatus::new());
             let client = client_format(4, 2);
-            let playback = Playback::new(64, &client, non_interleaved, Arc::clone(&status));
+            let playback = Playback::new(64, &client, non_interleaved, 0, Arc::clone(&status));
             playback.ring.write(&[7u8; 8]); // 2 frames; o device pede 4
 
             let mut left = vec![0u8; 8];
@@ -337,7 +430,7 @@ mod tests {
         for non_interleaved in [false, true] {
             let status = Arc::new(SharedStatus::new());
             let client = client_format(6, 2);
-            let playback = Playback::new(64, &client, non_interleaved, Arc::clone(&status));
+            let playback = Playback::new(64, &client, non_interleaved, 0, Arc::clone(&status));
             let music: Vec<u8> = (1..=30).collect(); // 5 frames
             let mut heard = Vec::new();
 
@@ -373,7 +466,7 @@ mod tests {
     fn ramo_nao_intercalado_cala_o_pedido_que_nao_cabe_no_rascunho() {
         let status = Arc::new(SharedStatus::new());
         let client = client_format(4, 2);
-        let playback = Playback::new(64, &client, true, Arc::clone(&status));
+        let playback = Playback::new(64, &client, true, 0, Arc::clone(&status));
         playback.ring.write(&[7u8; 64]);
 
         let mut left = vec![0xFFu8; 40]; // 20 frames, 80 bytes intercalados
@@ -386,12 +479,33 @@ mod tests {
         assert_eq!(playback.ring.consumed(), 0, "a música não se perde");
     }
 
+    /// O pedido que não cabe também empurra a música para fora do device, com o silêncio dele. Sem entrar
+    /// na conta, a faixa demoraria mais para acabar.
+    #[test]
+    fn o_silencio_do_pedido_que_nao_cabe_conta_para_o_fim() {
+        const IN_FLIGHT: u64 = 20;
+        let status = Arc::new(SharedStatus::new());
+        let client = client_format(4, 2);
+        let playback = Playback::new(64, &client, true, IN_FLIGHT, Arc::clone(&status));
+        playback.mark_producer_done();
+
+        let mut left = vec![0xFFu8; 40]; // 20 frames, 80 bytes intercalados
+        let mut right = vec![0xFFu8; 40];
+        let mut list = SyntheticBufferList::new(&[buffer(&mut left), buffer(&mut right)]);
+        call_io_proc(&playback, list.as_mut_ptr());
+        assert!(!playback.finished.load(Ordering::Acquire));
+
+        ask_four_frames(&playback);
+
+        assert!(playback.finished.load(Ordering::Acquire));
+    }
+
     #[test]
     fn ramo_intercalado_marca_fim_sem_contar_underrun_quando_produtora_terminou() {
         let status = Arc::new(SharedStatus::new());
         let client = client_format(4, 2);
-        let playback = Playback::new(64, &client, false, Arc::clone(&status));
-        playback.producer_done.store(true, Ordering::Release);
+        let playback = Playback::new(64, &client, false, 0, Arc::clone(&status));
+        playback.mark_producer_done();
         // ring vazio de propósito: é o fim real da faixa, não uma falha de alimentação
 
         let mut out = vec![0xFFu8; 32];
@@ -403,13 +517,165 @@ mod tests {
         assert_eq!(status.underruns(), 0);
     }
 
+    /// A produtora grava o último bloco e termina enquanto o callback corre. O fim só pode aparecer
+    /// depois que esse bloco saiu: marcado antes, o player pararia o device com ele ainda no ring.
+    ///
+    /// O pedido grande é o que faz o teste reprovar: o silêncio que o completa ocupa quase todo o
+    /// callback, e é entre a leitura do ring e o fim dele que a produtora tem de cair.
+    #[test]
+    fn o_fim_nao_aparece_com_musica_ainda_no_ring() {
+        // O Miri interpreta cada instrução, e não precisa do pedido grande: ele escolhe a ordem das threads
+        // e entrega valores velhos a quem lê sem barreira.
+        const ROUNDS: usize = if cfg!(miri) { 4 } else { 60 };
+        const LAST_BLOCK: usize = if cfg!(miri) { 8 } else { 64 };
+        const ASKED: usize = if cfg!(miri) { 16 } else { 64 << 10 };
+        for non_interleaved in [false, true] {
+            for round in 0..ROUNDS {
+                let status = Arc::new(SharedStatus::new());
+                let client = client_format(4, 2);
+                let playback = Playback::new(ASKED, &client, non_interleaved, 0, status);
+                let started = AtomicBool::new(false);
+                std::thread::scope(|threads| {
+                    threads.spawn(|| {
+                        while !started.load(Ordering::Acquire) {
+                            std::hint::spin_loop();
+                        }
+                        playback.ring.write(&[7u8; LAST_BLOCK]);
+                        playback.mark_producer_done();
+                    });
+                    let mut left = vec![0u8; ASKED / 2];
+                    let mut right = vec![0u8; ASKED / 2];
+                    let mut whole = vec![0u8; ASKED];
+                    while !playback.finished.load(Ordering::Acquire) {
+                        let mut list = if non_interleaved {
+                            SyntheticBufferList::new(&[buffer(&mut left), buffer(&mut right)])
+                        } else {
+                            SyntheticBufferList::new(&[buffer(&mut whole)])
+                        };
+                        call_io_proc(&playback, list.as_mut_ptr());
+                        started.store(true, Ordering::Release);
+                    }
+                });
+
+                assert_eq!(
+                    playback.ring.consumed(),
+                    LAST_BLOCK,
+                    "o último bloco ficou no ring (não intercalado: {non_interleaved}, {round})"
+                );
+            }
+        }
+    }
+
+    /// Pede 4 frames estéreo de 4 bytes e devolve o que saiu, intercalado.
+    fn ask_four_frames(playback: &Playback) -> Vec<u8> {
+        let mut left = vec![0xFFu8; 8];
+        let mut right = vec![0xFFu8; 8];
+        let mut whole = vec![0xFFu8; 16];
+        if !playback.non_interleaved {
+            let mut list = SyntheticBufferList::new(&[buffer(&mut whole)]);
+            call_io_proc(playback, list.as_mut_ptr());
+            return whole;
+        }
+        let mut list = SyntheticBufferList::new(&[buffer(&mut left), buffer(&mut right)]);
+        call_io_proc(playback, list.as_mut_ptr());
+        let mut out = Vec::new();
+        for (left, right) in left.chunks(2).zip(right.chunks(2)) {
+            out.extend(left);
+            out.extend(right);
+        }
+        out
+    }
+
+    /// Com 10 frames ainda dentro do device, a música só saiu quando 10 de silêncio entraram atrás
+    /// dela. O bloco de agora não conta: ele nem começou a tocar.
+    #[test]
+    fn o_fim_espera_o_silencio_empurrar_a_musica_para_fora_do_device() {
+        for non_interleaved in [false, true] {
+            let status = Arc::new(SharedStatus::new());
+            let client = client_format(4, 2);
+            let playback = Playback::new(64, &client, non_interleaved, 10, Arc::clone(&status));
+            let music: Vec<u8> = (1..=24).collect(); // 6 frames
+            playback.ring.write(&music);
+            playback.mark_producer_done();
+
+            let mut heard = Vec::new();
+            let mut silence_before = Vec::new();
+            while !playback.finished.load(Ordering::Acquire) {
+                silence_before.push((heard.len() / 4).saturating_sub(6));
+                heard.extend(ask_four_frames(&playback));
+            }
+
+            assert_eq!(silence_before, [0, 0, 2, 6, 10], "{non_interleaved}");
+            assert_eq!(heard[..24], music, "{non_interleaved}");
+            assert!(heard[24..].iter().all(|&b| b == 0), "{non_interleaved}");
+            assert_eq!(status.underruns(), 0, "{non_interleaved}");
+        }
+    }
+
+    /// O silêncio do underrun saiu antes desse resto, e não o empurra para fora do device.
+    #[test]
+    fn um_resto_curto_depois_de_um_underrun_recomeca_a_conta_do_silencio() {
+        for non_interleaved in [false, true] {
+            let status = Arc::new(SharedStatus::new());
+            let client = client_format(4, 2);
+            let playback = Playback::new(64, &client, non_interleaved, 10, Arc::clone(&status));
+            for _ in 0..3 {
+                ask_four_frames(&playback); // 12 frames de silêncio, mais do que o device guarda
+            }
+            playback.ring.write(&[7u8; 4]); // 1 frame, e a faixa acaba
+            playback.mark_producer_done();
+
+            let mut silence_before = Vec::new();
+            let mut heard = 0usize;
+            while !playback.finished.load(Ordering::Acquire) {
+                silence_before.push(heard.saturating_sub(1));
+                heard += ask_four_frames(&playback).len() / 4;
+            }
+
+            assert_eq!(silence_before, [0, 3, 7, 11], "{non_interleaved}");
+        }
+    }
+
+    #[test]
+    fn pausando_o_callback_manda_silencio_e_guarda_a_musica() {
+        for non_interleaved in [false, true] {
+            let status = Arc::new(SharedStatus::new());
+            let client = client_format(4, 2);
+            let playback = Playback::new(64, &client, non_interleaved, 6, Arc::clone(&status));
+            let music: Vec<u8> = (1..=32).collect(); // 8 frames
+            playback.ring.write(&music);
+            assert_eq!(ask_four_frames(&playback), music[..16]);
+
+            for pause in 0..2 {
+                playback.begin_pause();
+                assert!(!playback.has_drained(), "{non_interleaved}, {pause}");
+                let mut blocks = 0;
+                while !playback.has_drained() {
+                    assert_eq!(ask_four_frames(&playback), [0; 16], "{non_interleaved}");
+                    blocks += 1;
+                }
+                // 0, 4 e 8 frames de silêncio antes de cada bloco. Na segunda pausa eles já estavam lá.
+                assert_eq!(blocks, if pause == 0 { 3 } else { 1 }, "{non_interleaved}");
+            }
+            assert_eq!(status.frames_rendered(), 4, "a pausa não move o relógio");
+            assert_eq!(status.underruns(), 0, "{non_interleaved}");
+
+            playback.end_pause();
+            assert_eq!(
+                ask_four_frames(&playback),
+                music[16..],
+                "{non_interleaved}: continua do frame seguinte"
+            );
+        }
+    }
+
     #[test]
     fn ramo_nao_intercalado_desintercala_lr_para_buffers_separados() {
         let status = Arc::new(SharedStatus::new());
         // 2 bytes por amostra, de propósito: com largura 1 o offset `ch * sample` é igual a
         // `ch`, e um bug que esquecesse de multiplicar pela largura passaria despercebido.
         let client = client_format(4, 2);
-        let playback = Playback::new(64, &client, true, Arc::clone(&status));
+        let playback = Playback::new(64, &client, true, 0, Arc::clone(&status));
 
         // LRLRLR..., 3 frames de 2 bytes por canal; os dois bytes de cada amostra são
         // diferentes entre si, para que inverter a ordem deles também reprove o teste.
@@ -433,7 +699,7 @@ mod tests {
     fn ramo_nao_intercalado_zera_buffers_alem_dos_canais_existentes() {
         let status = Arc::new(SharedStatus::new());
         let client = client_format(4, 2); // 2 canais, 2 bytes por amostra
-        let playback = Playback::new(64, &client, true, Arc::clone(&status));
+        let playback = Playback::new(64, &client, true, 0, Arc::clone(&status));
 
         let interleaved = [
             0x10, 0x11, 0x20, 0x21, 0x12, 0x13, 0x22, 0x23, 0x14, 0x15, 0x24, 0x25,
@@ -457,7 +723,7 @@ mod tests {
         let status = Arc::new(SharedStatus::new());
         status.set_track(1_000, 100.0);
         let client = client_format(4, 2);
-        let playback = Playback::new(64, &client, true, Arc::clone(&status));
+        let playback = Playback::new(64, &client, true, 0, Arc::clone(&status));
 
         // só 2 dos 4 frames que o device vai pedir estão disponíveis no ring
         let interleaved = [0x10, 0x11, 0x20, 0x21, 0x12, 0x13, 0x22, 0x23];
@@ -482,8 +748,8 @@ mod tests {
     fn ramo_nao_intercalado_marca_fim_sem_contar_underrun_quando_produtora_terminou() {
         let status = Arc::new(SharedStatus::new());
         let client = client_format(4, 2);
-        let playback = Playback::new(64, &client, true, Arc::clone(&status));
-        playback.producer_done.store(true, Ordering::Release);
+        let playback = Playback::new(64, &client, true, 0, Arc::clone(&status));
+        playback.mark_producer_done();
         // ring vazio de propósito: é o fim real da faixa, não uma falha de alimentação
 
         let mut left = vec![0xFFu8; 4]; // device pede 2 frames

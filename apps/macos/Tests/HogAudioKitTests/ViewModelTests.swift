@@ -57,14 +57,33 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
     // voltar.
     var warningOnPlay: String?
     var playGate: DispatchSemaphore?
+    // O engine republica o aviso da faixa que acabou antes da hora depois de começar a seguinte.
+    var problemAgainOnAdvance = false
     // O modo escolhido, como o engine guarda: muda mesmo quando a troca falha.
     var currentMode: OutputMode = .exclusive
     var modeFailure: Error?
 
-    private func track() -> TrackFormat {
-        TrackFormat(
-            sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, channels: 2,
-            codec: "flac", deviceName: "Fake", totalSeconds: 10)
+    // O formato do arquivo no disco. O teste o muda para trocar o arquivo depois da carga.
+    var fileFormat = TrackFormat(
+        sampleRate: 44100, bitDepth: 16, bitrateKbps: nil, channels: 2,
+        codec: "flac", deviceName: "Fake", totalSeconds: 10)
+
+    // A carga que falha já com a fila na faixa nova, que fica sem formato: é o que o engine faz quando
+    // o arquivo não abre ou o device se perde.
+    var loadFailure: Error?
+    // A carga dá certo e a partida falha: a faixa fica no core, com o formato dela.
+    var startFailure: Error?
+    var playFailure: Error?
+    // O device não aceita voltar ao que era. A fila se esvazia do mesmo jeito.
+    var releaseFailure: Error?
+    // O avanço chega à última faixa, a partida a recusa, e não há outra para tentar.
+    var lastTrackRefused = false
+
+    private func track() -> TrackFormat { fileFormat }
+    func loadedTrack() -> TrackFormat? {
+        lock.lock()
+        defer { lock.unlock() }
+        return items.isEmpty || loadFailure != nil ? nil : fileFormat
     }
     /// Como no engine, cada entrada nova ganha um id acima de todos os que já existem.
     private func newItem(_ path: String) -> QueueItem {
@@ -100,7 +119,9 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         guard Int(index) < items.count else { throw PlayerError.State(message: "índice inválido") }
         calls.append("select")
         currentIndex = index
+        if let loadFailure { throw loadFailure }
         if state != .playing { state = .loaded }
+        if let startFailure { throw startFailure }
         return track()
     }
     func nextTrack() throws -> TrackFormat {
@@ -128,7 +149,13 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         advances += 1
         guard let current = currentIndex, Int(current + 1) < items.count else { return nil }
         currentIndex = current + 1
+        if let loadFailure { throw loadFailure }
+        if lastTrackRefused {
+            state = .loaded
+            return nil
+        }
         state = .playing
+        if problemAgainOnAdvance { problemSeq += 1 }
         return track()
     }
     func selectTrackId(id: UInt64) throws -> TrackFormat {
@@ -140,43 +167,13 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         guard let index else { throw PlayerError.State(message: "a faixa não está mais na fila") }
         return try selectTrack(index: UInt32(index))
     }
-    /// Como o engine: removida a faixa atual, quem assume a posição é carregado aqui mesmo e
-    /// o formato dela volta na resposta.
-    func removeTrackId(id: UInt64) throws -> TrackFormat? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let index = items.firstIndex(where: { $0.id == id }) else {
-            throw PlayerError.State(message: "a faixa não está mais na fila")
-        }
-        calls.append("remove")
-        let currentBefore = currentIndex.map(Int.init)
-        items.remove(at: index)
-        queueVersion += 1
-        if currentBefore == index {
-            guard index < items.count else {
-                currentIndex = nil
-                state = .idle
-                return nil
-            }
-            currentIndex = UInt32(index)
-            return track()
-        }
-        if let currentBefore, index < currentBefore {
-            currentIndex = UInt32(currentBefore - 1)
-        }
-        return nil
-    }
-    func clearQueue() {
-        lock.lock()
-        defer { lock.unlock() }
-        items.removeAll()
-        currentIndex = nil
-        state = .idle
-        queueVersion += 1
-    }
     func play() throws {
         lock.lock()
         calls.append("play")
+        if let playFailure {
+            lock.unlock()
+            throw playFailure
+        }
         state = .playing
         if let warning = warningOnPlay {
             problem = warning
@@ -264,6 +261,7 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         }
         let target = min(max(Int(current) + Int(steps), 0), items.count - 1)
         currentIndex = UInt32(target)
+        if let loadFailure { throw loadFailure }
         if state != .playing { state = .loaded }
         return track()
     }
@@ -271,6 +269,47 @@ final class FakePlayer: AudioPlayerProtocol, @unchecked Sendable {
         TransitionTimings(
             openMs: 0, releaseMs: 0, reopenMs: 0, acquireMs: 0,
             volumeMs: 0, prefillMs: 0, startMs: 0)
+    }
+}
+
+/// O que tira faixas da fila.
+extension FakePlayer {
+    /// Como o engine: removida a faixa atual, quem assume a posição é carregado aqui mesmo e
+    /// o formato dela volta na resposta.
+    func removeTrackId(id: UInt64) throws -> TrackFormat? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let index = items.firstIndex(where: { $0.id == id }) else {
+            throw PlayerError.State(message: "a faixa não está mais na fila")
+        }
+        calls.append("remove")
+        let currentBefore = currentIndex.map(Int.init)
+        items.remove(at: index)
+        queueVersion += 1
+        if currentBefore == index {
+            guard index < items.count else {
+                currentIndex = nil
+                state = .idle
+                if let releaseFailure { throw releaseFailure }
+                return nil
+            }
+            currentIndex = UInt32(index)
+            if let loadFailure { throw loadFailure }
+            return track()
+        }
+        if let currentBefore, index < currentBefore {
+            currentIndex = UInt32(currentBefore - 1)
+        }
+        return nil
+    }
+    func clearQueue() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        items.removeAll()
+        currentIndex = nil
+        state = .idle
+        queueVersion += 1
+        if let releaseFailure { throw releaseFailure }
     }
 }
 
@@ -710,6 +749,26 @@ private func playingWithVolume(_ volume: Float?) -> (PlayerViewModel, FakePlayer
     portao.signal()
     await model.pendingCommand?.value
     #expect(model.errorMessage == "o volume voltou ao teto")
+}
+
+@Test @MainActor func avisoDaFaixaCurtaContinuaNaTelaDepoisDoAutoAvanco() async {
+    let fake = FakePlayer()
+    fake.items = makeItems(["/tmp/a.flac", "/tmp/b.flac"])
+    fake.currentIndex = 0
+    fake.state = .playing
+    let model = PlayerViewModel(player: fake)
+
+    fake.state = .finished
+    fake.problem = "a.flac veio curta"
+    fake.problemSeq = 1
+    fake.problemAgainOnAdvance = true
+    model.refresh()
+    #expect(model.errorMessage == "a.flac veio curta")
+    await model.pendingCommand?.value
+
+    #expect(fake.advances == 1)
+    #expect(model.currentIndex == 1)
+    #expect(model.errorMessage == "a.flac veio curta")
 }
 
 @Test @MainActor func problemaDeAntesDeAbrirNaoAparece() {
